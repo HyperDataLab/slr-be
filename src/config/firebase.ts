@@ -8,6 +8,8 @@ if (!admin.apps.length) {
   try {
     const serviceAccountPath = path.resolve(process.cwd(), 'service-account.json');
     
+    const defaultBucket = env.FIREBASE_STORAGE_BUCKET || `${env.FIREBASE_PROJECT_ID}.appspot.com`;
+
     // 1. Explicit Email/Key from env
     if (env.FIREBASE_CLIENT_EMAIL && env.FIREBASE_PRIVATE_KEY) {
       admin.initializeApp({
@@ -16,26 +18,27 @@ if (!admin.apps.length) {
           clientEmail: env.FIREBASE_CLIENT_EMAIL,
           privateKey: env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
         }),
-        storageBucket: env.FIREBASE_STORAGE_BUCKET,
+        storageBucket: defaultBucket,
       });
-      logger.info('Firebase Admin initialized with explicit env credentials');
+      logger.info(`Firebase Admin initialized with explicit env credentials. Storage Bucket: ${defaultBucket}`);
     } 
     // 2. Service Account JSON file in backend/
     else if (fs.existsSync(serviceAccountPath)) {
       const serviceAccount = JSON.parse(fs.readFileSync(serviceAccountPath, 'utf8'));
+      const accountBucket = env.FIREBASE_STORAGE_BUCKET || `${serviceAccount.project_id}.appspot.com`;
       admin.initializeApp({
         credential: admin.credential.cert(serviceAccount),
-        storageBucket: env.FIREBASE_STORAGE_BUCKET || `${serviceAccount.project_id}.appspot.com`,
+        storageBucket: accountBucket,
       });
-      logger.info('Firebase Admin initialized with service-account.json file');
+      logger.info(`Firebase Admin initialized with service-account.json file. Storage Bucket: ${accountBucket}`);
     }
     // 3. Emulators or GOOGLE_APPLICATION_CREDENTIALS fallback
     else {
       admin.initializeApp({
         projectId: env.FIREBASE_PROJECT_ID,
-        storageBucket: env.FIREBASE_STORAGE_BUCKET,
+        storageBucket: defaultBucket,
       });
-      logger.info(`Firebase Admin initialized with default/emulator mode. Project ID: ${env.FIREBASE_PROJECT_ID}`);
+      logger.info(`Firebase Admin initialized with default/emulator mode. Storage Bucket: ${defaultBucket}`);
     }
   } catch (error) {
     logger.error({ err: error }, 'Failed to initialize Firebase Admin');

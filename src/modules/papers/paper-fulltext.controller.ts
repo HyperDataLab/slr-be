@@ -1,6 +1,6 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
-import { uploadToCloudinary } from '../../config/cloudinary.js';
+import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
 import { db } from '../../config/firebase.js';
 import { NotFoundError, BadRequestError } from '../../shared/errors/app-error.js';
 
@@ -17,13 +17,15 @@ export class PaperFulltextController {
         throw new BadRequestError('ProjectId and PaperId are required in FormData');
       }
 
-      // 1. Upload to Cloudinary
+      // 1. Upload to Firebase Storage
       const folderName = `slr-system/projects/${projectId}/papers`;
-      const uploadResult = await uploadToCloudinary(file.buffer, {
-        folder: folderName,
-        resource_type: 'raw', // for PDF files
-        public_id: `${paperId}-${Date.now()}`,
-      });
+      const fileName = `${paperId}-${Date.now()}.pdf`;
+      const uploadResult = await uploadToFirebaseStorage(
+        file.buffer,
+        folderName,
+        fileName,
+        file.mimetype || 'application/pdf'
+      );
 
       const pdfUrl = uploadResult.secure_url;
       const pdfFileName = file.originalname;
@@ -83,7 +85,7 @@ export class PaperFulltextController {
         success: true,
         isSuccess: true, // FE compatibility
         data: responseData,
-        message: 'PDF uploaded successfully to Cloudinary',
+        message: 'PDF uploaded successfully to Firebase Storage',
       });
     } catch (error) {
       next(error);

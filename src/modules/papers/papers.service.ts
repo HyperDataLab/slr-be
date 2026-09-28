@@ -1,5 +1,5 @@
 import { db } from '../../config/firebase.js';
-import { uploadToCloudinary } from '../../config/cloudinary.js';
+import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
 import { Paper, PaperStatus } from './papers.types.js';
 import { NotFoundError } from '../../shared/errors/app-error.js';
 import { DeduplicationService } from '../deduplication/deduplication.service.js';
@@ -203,11 +203,13 @@ export class PapersService {
       throw new NotFoundError('Paper not found');
     }
 
-    const uploadResult = await uploadToCloudinary(fileBuffer, {
-      folder: `slr-system/projects/${projectId}/papers`,
-      resource_type: 'raw',
-      public_id: `${paperId}-${Date.now()}`,
-    });
+    const fileNameOnStorage = `${paperId}-${Date.now()}.pdf`;
+    const uploadResult = await uploadToFirebaseStorage(
+      fileBuffer,
+      `slr-system/projects/${projectId}/papers`,
+      fileNameOnStorage,
+      'application/pdf'
+    );
 
     const now = new Date().toISOString();
     const pdfMetadata = {

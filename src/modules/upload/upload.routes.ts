@@ -1,12 +1,12 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { upload } from '../../middleware/upload.middleware.js';
-import { uploadToCloudinary } from '../../config/cloudinary.js';
+import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
 import { BadRequestError } from '../../shared/errors/app-error.js';
 
 const router = Router();
 
 /**
- * General file upload to Cloudinary
+ * General file upload to Firebase Storage
  * POST /api/upload
  */
 router.post('/', upload.single('file'), async (req: Request, res: Response, next: NextFunction) => {
@@ -17,12 +17,14 @@ router.post('/', upload.single('file'), async (req: Request, res: Response, next
     }
 
     const folder = (req.body.folder as string) || 'slr-system/uploads';
-    const resourceType = req.body.resourceType || 'auto';
+    const fileName = `${Date.now()}-${file.originalname}`;
 
-    const result = await uploadToCloudinary(file.buffer, {
+    const result = await uploadToFirebaseStorage(
+      file.buffer,
       folder,
-      resource_type: resourceType as any,
-    });
+      fileName,
+      file.mimetype
+    );
 
     res.status(200).json({
       success: true,
@@ -31,11 +33,10 @@ router.post('/', upload.single('file'), async (req: Request, res: Response, next
         url: result.secure_url,
         secure_url: result.secure_url,
         public_id: result.public_id,
-        format: result.format,
-        bytes: result.bytes,
+        bytes: file.size,
         original_filename: file.originalname,
       },
-      message: 'File uploaded successfully to Cloudinary',
+      message: 'File uploaded successfully to Firebase Storage',
     });
   } catch (error) {
     next(error);
