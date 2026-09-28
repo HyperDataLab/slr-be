@@ -1,37 +1,62 @@
-name: CI/CD Deploy Backend to Server
+name: CI/CD Build & Deploy Backend (Docker & GHCR)
 
 on:
   push:
     branches:
       - main
 
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
 jobs:
-  # 1. CI Job: Kiểm tra build và test trước khi deploy
-  build-and-test:
+  # 1. Build and Push Docker Image lên GitHub Container Registry (GHCR)
+  build-and-push:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
         with:
-          node-version: 20
-          cache: 'npm'
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Extract metadata (tags, labels) for Docker
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=
 
-      - name: Type Check & Build Validation
-        run: npm run build
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-  # 2. CD Job: Tự động SSH vào Server để deploy
+  # 2. Deploy lên Server qua SSH bằng Docker Compose
   deploy:
-    needs: build-and-test
+    needs: build-and-push
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
     steps:
-      - name: Execute deployment commands on VPS via SSH
+      - name: Deploy to Server via SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.SERVER_HOST }}
@@ -39,12 +64,6 @@ jobs:
           password: ${{ secrets.SERVER_PASSWORD }}
           port: ${{ secrets.SERVER_PORT || 22 }}
           script: |
-            # Load environment path / NVM nếu có (tránh lỗi command not found trên VPS)
-            export NVM_DIR="$HOME/.nvm"
-            [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
-            export PATH=$PATH:/usr/local/bin:$HOME/.local/bin
-
-            # Thư mục chứa project trên VPS (lấy từ Secret hoặc mặc định)
             TARGET_DIR="${{ secrets.SERVER_PROJECT_PATH }}"
             if [ -z "$TARGET_DIR" ]; then
               TARGET_DIR="~/slr-be"
@@ -53,17 +72,19 @@ jobs:
             echo "Navigating to $TARGET_DIR..."
             cd "$TARGET_DIR" || exit 1
 
-            echo "Pulling latest code from GitHub..."
+            echo "Pulling latest docker-compose.yml and repository changes..."
             git pull origin main
 
-            echo "Installing dependencies..."
-            npm install --production=false
+            echo "Logging in to GHCR on server..."
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
-            echo "Building TypeScript project..."
-            npm run build
+            echo "Pulling latest Docker image from GHCR..."
+            docker compose pull || docker-compose pull
 
-            echo "Restarting application with PM2..."
-            pm2 restart slr-be || pm2 start dist/server.js --name "slr-be"
-            pm2 save
+            echo "Restarting containers with Docker Compose..."
+            docker compose up -d --remove-orphans || docker-compose up -d --remove-orphans
+
+            echo "Cleaning up dangling images..."
+            docker image prune -f
 
             echo "Deployment completed successfully!"

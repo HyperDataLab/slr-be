@@ -1,0 +1,38 @@
+# Stage 1: Build stage
+FROM node:20-alpine AS builder
+
+WORKDIR /app
+
+# Copy package files
+COPY package*.json tsconfig.json ./
+
+# Install all dependencies (including devDependencies for TypeScript build)
+RUN npm ci
+
+# Copy source code
+COPY src ./src
+
+# Build TypeScript to JavaScript
+RUN npm run build
+
+# Stage 2: Production stage
+FROM node:20-alpine AS runner
+
+WORKDIR /app
+
+# Set node environment
+ENV NODE_ENV=production
+ENV PORT=5000
+
+# Copy package files and install only production dependencies
+COPY package*.json ./
+RUN npm ci --only=production
+
+# Copy compiled files from builder stage
+COPY --from=builder /app/dist ./dist
+
+# Expose backend port
+EXPOSE 5000
+
+# Start server
+CMD ["node", "dist/server.js"]
