@@ -1,0 +1,75 @@
+# Systematic Literature Review System Backend
+
+A fully redesigned, Firebase-native backend for the Systematic Literature Review (SLR) system. 
+Replaces the old C#/ASP.NET Core/EF Core monolithic architecture with a lightweight Node.js/TypeScript/Express/Firestore setup.
+
+## Features & Philosophy
+- **Firebase-Native NoSQL:** Optimized for Cloud Firestore with high read-efficiency and minimal nesting.
+- **Stateless & Scalable:** Driven by Express.js and Firebase Admin SDK.
+- **Schema Validation:** Strong compile-time and run-time validation using Zod.
+- **RBAC (Role Based Access Control):** Managed via Firebase custom claims and project-level members collections.
+- **Live PRISMA Calculation:** Instant PRISMA flowchart calculation using native Firestore `count()` aggregations.
+- **AI & PDF Processing Ready:** Integrated providers for Semantic Scholar, GROBID, and AI (Gemini).
+
+## Project Structure
+\`\`\`
+backend/
+├── src/
+│   ├── config/             # Environment, Firebase Admin, Logger
+│   ├── middleware/         # Auth, Role RBAC, Zod Validation, Errors
+│   ├── modules/            # Domain-driven feature modules (projects, screening, etc.)
+│   ├── shared/             # Errors, Types, Constants
+│   ├── app.ts              # Express App setup
+│   ├── routes.ts           # Master Router
+│   └── server.ts           # Entry point
+├── docs/                   # Migration, Domain Model, API Design, and Analysis
+├── firestore.rules         # Security rules for Firestore
+├── firestore.indexes.json  # Required compound indexes for Firestore queries
+├── storage.rules           # Security rules for Firebase Storage
+└── package.json            # Node.js dependencies
+\`\`\`
+
+## Installation
+
+### Prerequisites
+- Node.js 18+ (Node 22 recommended)
+- Firebase Project setup
+- Firebase Emulator Suite (optional but highly recommended for local development)
+
+### Setup
+1. Clone the repository and navigate to `backend/`.
+2. Install dependencies:
+   \`\`\`bash
+   npm install
+   \`\`\`
+3. Create your environment file:
+   \`\`\`bash
+   cp .env.example .env
+   \`\`\`
+4. Provide your Firebase Service Account JSON values inside the `.env` file (or use Emulator variables).
+
+## Running Locally
+**To run in development mode (with hot reload):**
+\`\`\`bash
+npm run dev
+\`\`\`
+
+**To build and run in production:**
+\`\`\`bash
+npm run build
+npm start
+\`\`\`
+
+**To type-check:**
+\`\`\`bash
+npm run typecheck
+\`\`\`
+
+## Architecture & Migration
+Read the documentation in the `/docs` folder for detailed analysis of how the old relational architecture maps to the new NoSQL workflow.
+- `docs/OLD_SYSTEM_ANALYSIS.md`
+- `docs/MIGRATION_MAPPING.md`
+- `docs/DOMAIN_MODEL.md`
+- `docs/FIRESTORE_DATA_MODEL.md`
+- `docs/API_DESIGN.md`
+- `docs/SECURITY_MODEL.md`

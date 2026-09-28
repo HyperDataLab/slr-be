@@ -1,0 +1,42 @@
+import { z } from 'zod';
+
+export const createProjectSchema = z.object({
+  body: z.object({
+    name: z.string().min(1, 'Project name is required').max(200),
+    description: z.string().max(2000).optional(),
+    domain: z.string().optional(),
+  }),
+});
+
+export const updateProjectSchema = z.object({
+  params: z.object({
+    projectId: z.string().min(1),
+  }),
+  body: z.object({
+    name: z.string().min(1).max(200).optional(),
+    description: z.string().max(2000).optional(),
+    domain: z.string().optional(),
+    status: z.enum(['PLANNING', 'IDENTIFICATION', 'SCREENING', 'EXTRACTION', 'SYNTHESIS', 'COMPLETED']).optional(),
+  }),
+});
+
+export const addMemberSchema = z.object({
+  params: z.object({
+    projectId: z.string().min(1),
+  }),
+  body: z.object({
+    userId: z.string().min(1),
+    role: z.enum(['ADMIN', 'REVIEWER', 'VIEWER']),
+    email: z.string().email().optional(),
+  }),
+});
+
+export const updateMemberRoleSchema = z.object({
+  params: z.object({
+    projectId: z.string().min(1),
+    userId: z.string().min(1),
+  }),
+  body: z.object({
+    role: z.enum(['ADMIN', 'REVIEWER', 'VIEWER']),
+  }),
+});

@@ -1,0 +1,68 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Check if user is signed in
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Check if user has global ADMIN role
+    function isGlobalAdmin() {
+      return isAuthenticated() && request.auth.token.roles != null && 'ADMIN' in request.auth.token.roles;
+    }
+    
+    // Check if user is a member of a project
+    function isProjectMember(projectId) {
+      return isAuthenticated() && exists(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid));
+    }
+    
+    // Get member role
+    function getProjectRole(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)).data.role;
+    }
+    
+    // Check specific roles
+    function isProjectOwnerOrAdmin(projectId) {
+      let role = getProjectRole(projectId);
+      return role == 'OWNER' || role == 'ADMIN' || isGlobalAdmin();
+    }
+    
+    function hasReviewerAccess(projectId) {
+      let role = getProjectRole(projectId);
+      return role == 'OWNER' || role == 'ADMIN' || role == 'REVIEWER' || isGlobalAdmin();
+    }
+
+    match /users/{userId} {
+      // Users can read/write their own profile, Admins can read/write all
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && (request.auth.uid == userId || isGlobalAdmin());
+      
+      match /notifications/{notificationId} {
+        allow read, write: if isAuthenticated() && request.auth.uid == userId;
+      }
+    }
+
+    match /projects/{projectId} {
+      // Members can read project
+      allow read: if isProjectMember(projectId) || isGlobalAdmin();
+      // Only global admins or owners can create/delete
+      allow create: if isAuthenticated();
+      allow update: if isProjectOwnerOrAdmin(projectId);
+      allow delete: if isProjectOwnerOrAdmin(projectId) && getProjectRole(projectId) == 'OWNER';
+
+      match /{document=**} {
+        // Broad rule: If you have reviewer access, you can read and write most subcollections
+        allow read: if isProjectMember(projectId) || isGlobalAdmin();
+        allow write: if hasReviewerAccess(projectId);
+      }
+      
+      match /auditLogs/{auditId} {
+        // Audit logs are append-only. Only backend should ideally write, but if from client:
+        allow read: if isProjectOwnerOrAdmin(projectId);
+        allow create: if isProjectMember(projectId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

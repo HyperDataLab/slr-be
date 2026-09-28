@@ -1,0 +1,208 @@
+import { db } from '../../config/firebase.js';
+import { NotFoundError, ForbiddenError } from '../../shared/errors/app-error.js';
+import { ProjectRole } from '../../middleware/role.middleware.js';
+
+export interface ProjectData {
+  id: string;
+  name: string;
+  description?: string;
+  domain?: string;
+  status: 'PLANNING' | 'IDENTIFICATION' | 'SCREENING' | 'EXTRACTION' | 'SYNTHESIS' | 'COMPLETED';
+  ownerId: string;
+  memberUserIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export class ProjectsService {
+  async createProject(userId: string, data: { name: string; description?: string; domain?: string }): Promise<ProjectData> {
+    const projectRef = db.collection('projects').doc();
+    const now = new Date().toISOString();
+
+    const projectData: ProjectData = {
+      id: projectRef.id,
+      name: data.name,
+      description: data.description || '',
+      domain: data.domain || '',
+      status: 'PLANNING',
+      ownerId: userId,
+      memberUserIds: [userId],
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const batch = db.batch();
+    batch.set(projectRef, projectData);
+
+    // Add owner to members subcollection
+    const memberRef = projectRef.collection('members').doc(userId);
+    batch.set(memberRef, {
+      userId,
+      role: 'OWNER',
+      joinedAt: now,
+    });
+
+    // Initialize default protocol document
+    const protocolRef = projectRef.collection('protocol').doc('main');
+    batch.set(protocolRef, {
+      researchQuestions: [],
+      pico: {
+        population: [],
+        intervention: [],
+        comparison: [],
+        outcome: [],
+        context: [],
+      },
+      inclusionCriteria: [],
+      exclusionCriteria: [],
+      updatedAt: now,
+    });
+
+    await batch.commit();
+
+    return projectData;
+  }
+
+  async listUserProjects(userId: string): Promise<ProjectData[]> {
+    const snapshot = await db
+      .collection('projects')
+      .where('memberUserIds', 'array-contains', userId)
+      .get();
+
+    return snapshot.docs.map((doc) => doc.data() as ProjectData);
+  }
+
+  async getProject(projectId: string): Promise<ProjectData> {
+    const doc = await db.collection('projects').doc(projectId).get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+    return doc.data() as ProjectData;
+  }
+
+  async updateProject(
+    projectId: string,
+    data: Partial<Pick<ProjectData, 'name' | 'description' | 'domain' | 'status'>>
+  ): Promise<ProjectData> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const doc = await projectRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+
+    const updates = {
+      ...data,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await projectRef.update(updates);
+    return { ...(doc.data() as ProjectData), ...updates };
+  }
+
+  async deleteProject(projectId: string, userId: string): Promise<void> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const doc = await projectRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+
+    const project = doc.data() as ProjectData;
+    if (project.ownerId !== userId) {
+      throw new ForbiddenError('Only the project owner can delete the project');
+    }
+
+    await projectRef.delete();
+  }
+
+  // --- Member Management ---
+
+  async listMembers(projectId: string) {
+    const snapshot = await db
+      .collection('projects')
+      .doc(projectId)
+      .collection('members')
+      .get();
+
+    return snapshot.docs.map((doc) => ({
+      id: doc.id,
+      ...doc.data(),
+    }));
+  }
+
+  async addMember(
+    projectId: string,
+    newMember: { userId: string; role: ProjectRole; email?: string }
+  ) {
+    const projectRef = db.collection('projects').doc(projectId);
+    const projectDoc = await projectRef.get();
+    if (!projectDoc.exists) {
+      throw new NotFoundError('Project not found');
+    }
+
+    const projectData = projectDoc.data() as ProjectData;
+    const memberRef = projectRef.collection('members').doc(newMember.userId);
+
+    const batch = db.batch();
+    batch.set(memberRef, {
+      userId: newMember.userId,
+      role: newMember.role,
+      email: newMember.email || '',
+      joinedAt: new Date().toISOString(),
+    });
+
+    if (!projectData.memberUserIds.includes(newMember.userId)) {
+      batch.update(projectRef, {
+        memberUserIds: [...projectData.memberUserIds, newMember.userId],
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    await batch.commit();
+    return { userId: newMember.userId, role: newMember.role };
+  }
+
+  async updateMemberRole(projectId: string, targetUserId: string, role: ProjectRole) {
+    const memberRef = db
+      .collection('projects')
+      .doc(projectId)
+      .collection('members')
+      .doc(targetUserId);
+
+    const doc = await memberRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError('Member not found in project');
+    }
+
+    await memberRef.update({
+      role,
+      updatedAt: new Date().toISOString(),
+    });
+
+    return { userId: targetUserId, role };
+  }
+
+  async removeMember(projectId: string, targetUserId: string) {
+    const projectRef = db.collection('projects').doc(projectId);
+    const projectDoc = await projectRef.get();
+    if (!projectDoc.exists) {
+      throw new NotFoundError('Project not found');
+    }
+
+    const projectData = projectDoc.data() as ProjectData;
+    if (projectData.ownerId === targetUserId) {
+      throw new ForbiddenError('Cannot remove project owner from members');
+    }
+
+    const memberRef = projectRef.collection('members').doc(targetUserId);
+
+    const batch = db.batch();
+    batch.delete(memberRef);
+    batch.update(projectRef, {
+      memberUserIds: projectData.memberUserIds.filter((id) => id !== targetUserId),
+      updatedAt: new Date().toISOString(),
+    });
+
+    await batch.commit();
+    return { success: true };
+  }
+}

@@ -1,0 +1,87 @@
+import { Response, NextFunction } from 'express';
+import { AuthenticatedRequest } from '../../shared/types/common.types.js';
+import { PapersService } from './papers.service.js';
+import { PaperStatus } from './papers.types.js';
+
+export class PapersController {
+  private papersService = new PapersService();
+
+  create = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      const paper = await this.papersService.createPaper(projectId, req.body);
+      res.status(201).json({ success: true, data: paper });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  importBatch = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      const { source, papers } = req.body;
+      const result = await this.papersService.importBatch(projectId, source, papers);
+      res.status(201).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  list = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      const { status, limit, cursor } = req.query;
+
+      const result = await this.papersService.listPapers(projectId, {
+        status: status as PaperStatus | undefined,
+        limit: limit ? Number(limit) : undefined,
+        cursor: cursor as string | undefined,
+      });
+
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getById = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId, paperId } = req.params;
+      const paper = await this.papersService.getPaper(projectId, paperId);
+      res.status(200).json({ success: true, data: paper });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  uploadPdf = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId, paperId } = req.params;
+      const file = req.file;
+      if (!file) {
+        res.status(400).json({ success: false, message: 'No PDF file uploaded' });
+        return;
+      }
+      const updatedPaper = await this.papersService.uploadPaperPdf(
+        projectId,
+        paperId,
+        file.buffer,
+        file.originalname,
+        file.size
+      );
+      res.status(200).json({ success: true, isSuccess: true, data: updatedPaper, message: 'PDF uploaded successfully to Cloudinary' });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  delete = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId, paperId } = req.params;
+      await this.papersService.deletePaper(projectId, paperId);
+      res.status(200).json({ success: true, message: 'Paper deleted successfully' });
+    } catch (error) {
+      next(error);
+    }
+  };
+}

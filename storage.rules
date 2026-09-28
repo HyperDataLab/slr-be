@@ -1,0 +1,25 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Validates that the user is a member of the project in Firestore
+    // Note: requires Firestore linked to Storage via Firebase Rules
+    function isProjectMember(projectId) {
+      return firestore.exists(/databases/(default)/documents/projects/$(projectId)/members/$(request.auth.uid));
+    }
+    
+    match /projects/{projectId}/papers/{paperId}/{fileName} {
+      allow read: if isAuthenticated() && isProjectMember(projectId);
+      allow write: if isAuthenticated() && isProjectMember(projectId);
+    }
+    
+    match /projects/{projectId}/exports/{fileName} {
+      allow read: if isAuthenticated() && isProjectMember(projectId);
+      allow write: if isAuthenticated() && isProjectMember(projectId);
+    }
+  }
+}

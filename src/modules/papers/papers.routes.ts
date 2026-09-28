@@ -1,0 +1,26 @@
+import { Router } from 'express';
+import { PapersController } from './papers.controller.js';
+import { requireAuth } from '../../middleware/auth.middleware.js';
+import { requireProjectRole } from '../../middleware/role.middleware.js';
+import { validate } from '../../middleware/validation.middleware.js';
+import {
+  createPaperSchema,
+  importPapersBatchSchema,
+  listPapersQuerySchema,
+} from './papers.schemas.js';
+
+import { upload } from '../../middleware/upload.middleware.js';
+
+const router = Router({ mergeParams: true });
+const controller = new PapersController();
+
+router.use(requireAuth);
+
+router.get('/', requireProjectRole('VIEWER'), validate(listPapersQuerySchema), controller.list);
+router.post('/', requireProjectRole('REVIEWER'), validate(createPaperSchema), controller.create);
+router.post('/import', requireProjectRole('REVIEWER'), validate(importPapersBatchSchema), controller.importBatch);
+router.get('/:paperId', requireProjectRole('VIEWER'), controller.getById);
+router.post('/:paperId/pdf', requireProjectRole('REVIEWER'), upload.single('file'), controller.uploadPdf);
+router.delete('/:paperId', requireProjectRole('ADMIN'), controller.delete);
+
+export default router;
