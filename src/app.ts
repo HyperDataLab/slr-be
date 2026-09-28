@@ -5,13 +5,15 @@ import routes from './routes.js';
 import compatibilityRoutes from './modules/compatibility/compatibility.routes.js';
 import { errorHandler } from './middleware/error.middleware.js';
 import { NotFoundError } from './shared/errors/app-error.js';
+import { env } from './config/env.js';
 
 export const createApp = () => {
   const app = express();
 
   // Global Middlewares
+  const origins = env.FRONTEND_URL.split(',').map(url => url.trim());
   app.use(cors({
-    origin: ['http://localhost:5173', 'http://localhost:3000'],
+    origin: origins,
     credentials: true,
   }));
   app.use(express.json({ limit: '10mb' }));

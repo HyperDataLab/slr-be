@@ -7,6 +7,9 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().default(5000),
 
+  // CORS
+  FRONTEND_URL: z.string().default('http://localhost:5173,http://localhost:3000'),
+
   // Firebase Admin Credentials
   FIREBASE_PROJECT_ID: z.string().optional().default('slr-system-dev'),
   FIREBASE_CLIENT_EMAIL: z.string().optional(),
