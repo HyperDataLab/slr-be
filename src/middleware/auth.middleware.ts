@@ -4,24 +4,26 @@ import { UnauthorizedError } from '../shared/errors/app-error.js';
 import { AuthenticatedRequest } from '../shared/types/common.types.js';
 import { logger } from '../config/logger.js';
 import { env } from '../config/env.js';
+import { findDevAuthAccountByLogin, findDevAuthAccountByUid } from '../modules/auth/dev-auth.js';
 
 const createDevUser = (uid?: string) => {
   if (!env.DEV_AUTH_ENABLED || env.NODE_ENV === 'production') {
     return null;
   }
 
-  const resolvedUid = uid?.trim() || env.DEV_AUTH_UID?.trim();
-  const email = env.DEV_AUTH_EMAIL?.trim();
+  const account = uid?.trim()
+    ? findDevAuthAccountByUid(uid.trim())
+    : findDevAuthAccountByLogin(env.DEV_AUTH_EMAIL || 'admin');
 
-  if (!resolvedUid || !email) {
+  if (!account) {
     return null;
   }
 
   return {
-    uid: resolvedUid,
-    email,
-    displayName: env.DEV_AUTH_DISPLAY_NAME?.trim() || resolvedUid,
-    roles: [env.DEV_AUTH_ROLE],
+    uid: account.uid,
+    email: account.email,
+    displayName: account.displayName,
+    roles: [account.globalRole],
   };
 };
 

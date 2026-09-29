@@ -13,6 +13,9 @@ const envSchema = z.object({
   DEV_AUTH_EMAIL: z.string().email().optional(),
   DEV_AUTH_DISPLAY_NAME: z.string().optional(),
   DEV_AUTH_ROLE: z.enum(['ADMIN', 'USER']).default('USER'),
+  DEV_AUTH_REVIEWER_UID: z.string().default('reviewer_user'),
+  DEV_AUTH_REVIEWER_EMAIL: z.string().email().default('reviewer@slr.local'),
+  DEV_AUTH_REVIEWER_DISPLAY_NAME: z.string().default('Jane Doe (Reviewer)'),
   ENABLE_COMPATIBILITY_ROUTES: booleanEnv,
 
   // CORS
