@@ -1,8 +1,8 @@
 ---
 title: Software Requirements Specification (SRS)
 system: Systematic Review Support System (SRSS)
-version: 1.2.0
-status: Draft - Implementation status updated
+version: 1.3.0
+status: Draft - Role workflows documented
 date: 2026-09-29
 scope: slr-be and slr-fe
 ---
@@ -586,6 +586,7 @@ Các điểm sau cần được Product Owner/Technical Lead xác nhận trướ
 | 1.0.0 | 2026-09-29 | Draft | Baseline SRS tổng hợp từ codebase và tài liệu domain/API/security hiện có. |
 | 1.1.0 | 2026-09-29 | Draft | Bổ sung báo cáo trạng thái triển khai, gap thực tế và thứ tự hoàn thiện. |
 | 1.2.0 | 2026-09-29 | Draft | Cập nhật trạng thái checklist template, bằng chứng kiểm chứng và các gap còn lại của reviewer screening. |
+| 1.3.0 | 2026-09-29 | Draft | Bổ sung full flow theo vai trò Owner/Admin, Reviewer và Viewer cùng ma trận quyền thực tế. |
 
 ## 13. Báo cáo hiện trạng triển khai
 
@@ -602,7 +603,7 @@ Các quyết định kiến trúc hiện đang được sử dụng:
 3. Một số frontend service vẫn dùng contract cũ như `/api/papers/...`, `/api/works` và các route legacy; adapter tương thích đang được giữ trong giai đoạn migration.
 4. Role project chuẩn là `OWNER`, `ADMIN`, `REVIEWER`, `VIEWER`.
 
-### 13.2 Bảng chức năng đã làm và mức độ hoàn thiện
+### 13.2 Bảng chức năng đã làm, mức độ hoàn thiện và full flow theo vai trò
 
 | Nhóm chức năng | Trạng thái | Đã làm được | Hạn chế hiện tại |
 |---|---|---|---|
@@ -629,6 +630,104 @@ Các quyết định kiến trúc hiện đang được sử dụng:
 | Notification/collaboration | 🟡 Một phần | Có notification list, unread count và mark-as-read API; frontend có refresh/invalidation. | Realtime SignalR chưa có backend hub tương ứng; collaboration hiện chưa phải realtime đầy đủ. |
 | Admin | 🟡 Một phần | Có admin dashboard, user management, audit log, project/member/template UI; checklist template đã có create/list/detail/activate. | Một số admin API như master source/settings chưa đồng bộ hoàn toàn với frontend. |
 | Testing | 🟡 Một phần | Backend có 10 test files với 31 tests đang pass, bao gồm auth guard, projects, governance, deduplication, paper import mapping, PRISMA, study selection và checklist template schema. | Chưa có bộ FE E2E đầy đủ cho workflow chính; chưa có regression test cho RIS/BibTeX, checklist reviewer flow và toàn bộ role matrix. |
+
+#### 13.2.1 Full flow theo vai trò
+
+Phần này mô tả luồng sử dụng thực tế hiện tại. Ký hiệu `✅` là đã có implementation và đã kiểm chứng ở mức cơ bản, `🟡` là đã có một phần hoặc cần kiểm thử thêm, `❌` là chưa có implementation hoàn chỉnh.
+
+##### 13.2.1.1 Owner/Project Administrator
+
+| Bước | Thao tác | Trạng thái |
+|---:|---|:---:|
+| 1 | Đăng nhập bằng tài khoản được xác thực. | ✅ |
+| 2 | Tạo project với tiêu đề, mô tả và domain nghiên cứu. | ✅ |
+| 3 | Vào **Project Settings/Setup**, khai báo topic, objective, domain, PICOC/PICO và research questions. | 🟡 |
+| 4 | Activate project để chuyển từ Draft/Planning sang workflow Identification. | ✅ |
+| 5 | Vào workspace/library, tạo search source hoặc dùng Crossref API Search. | 🟡 |
+| 6 | Import paper bằng DOI hoặc batch JSON; RIS/BibTeX hiện chưa có backend parser. | 🟡 |
+| 7 | Lọc, xem metadata, kiểm tra full-text và chạy deduplication. | 🟡 |
+| 8 | Chọn paper hợp lệ và chuyển paper vào review process. | ✅ |
+| 9 | Tạo checklist template, tạo version và activate version áp dụng cho project. | ✅ |
+| 10 | Mời/thêm thành viên, gán role và phân công paper cho reviewer. | 🟡 |
+| 11 | Theo dõi tiến độ title/abstract và full-text screening. | 🟡 |
+| 12 | Xem và resolve conflict, chốt final decision. | 🟡 |
+| 13 | Cấu hình quality assessment/data extraction template và phân công giai đoạn tiếp theo. | 🟡 |
+| 14 | Theo dõi synthesis, PRISMA live report và tạo snapshot report. | 🟡 |
+
+Owner/Admin có quyền quản trị dữ liệu và cấu hình. Các thao tác thay đổi dữ liệu quan trọng phải được kiểm tra lại bằng audit log và permission test trước khi nghiệm thu production.
+
+##### 13.2.1.2 Reviewer
+
+| Bước | Thao tác | Trạng thái |
+|---:|---|:---:|
+| 1 | Nhận lời mời hoặc được thêm vào project với role `REVIEWER`. | ✅ |
+| 2 | Đăng nhập và mở project/review process được cấp quyền. | ✅ |
+| 3 | Xem danh sách paper và chỉ xử lý paper được phân công. | ✅ |
+| 4 | Ở **Title & Abstract Screening**, đọc metadata/abstract và checklist Active. | 🟡 |
+| 5 | Chọn `Include`, `Exclude` hoặc `Uncertain`; khi loại phải chọn exclusion reason nếu stage yêu cầu. | 🟡 |
+| 6 | Chờ reviewer thứ hai; nếu có conflict thì xem trạng thái conflict nhưng không tự chốt final decision. | 🟡 |
+| 7 | Ở **Full-Text Screening**, upload PDF khi được phép và đọc full-text. | 🟡 |
+| 8 | Gửi quyết định full-text và lý do loại. | 🟡 |
+| 9 | Thực hiện quality assessment trên paper được giao. | 🟡 |
+| 10 | Nhập và submit data extraction record, kèm evidence/context nếu workspace hỗ trợ. | 🟡 |
+| 11 | Tạo theme và liên kết evidence trong synthesis khi được cấp quyền. | 🟡 |
+| 12 | Theo dõi tiến độ và kết quả của các paper mình được phân công. | 🟡 |
+
+Reviewer không được sửa project setup, đổi role thành viên, activate project, resolve conflict hoặc xóa paper. Backend hiện enforce role bằng middleware; một số workspace frontend vẫn cần kiểm thử E2E và đồng bộ canonical route.
+
+##### 13.2.1.3 Viewer
+
+| Bước | Thao tác | Trạng thái |
+|---:|---|:---:|
+| 1 | Nhận quyền `VIEWER` trong project và mở project được cấp quyền. | ✅ |
+| 2 | Xem project overview, protocol, PICOC/PICO và research questions. | ✅ |
+| 3 | Xem paper repository, metadata, DOI, abstract và trạng thái paper. | ✅ |
+| 4 | Xem nguồn tìm kiếm, filter metadata và các kết quả identification đã lưu. | 🟡 |
+| 5 | Xem trạng thái screening, reviewer decisions và conflict details. | 🟡 |
+| 6 | Xem checklist template/version đang Active và chi tiết template. | ✅ |
+| 7 | Xem quality assessment, data extraction, synthesis và PRISMA report. | 🟡 |
+| 8 | Không được import/create paper, upload PDF, submit screening, resolve conflict, sửa setup hoặc thay đổi thành viên. | ✅ |
+
+Viewer hiện dùng cùng project workspace với quyền read-only, chưa có một dashboard Viewer riêng. Do đó cần kiểm thử thêm việc ẩn/khóa toàn bộ nút mutation ở frontend; backend mới là lớp quyết định quyền cuối cùng.
+
+##### 13.2.1.4 Ma trận quyền thực tế
+
+| Thao tác | Owner/Admin | Reviewer | Viewer |
+|---|:---:|:---:|:---:|
+| Xem project, protocol, PICOC/PICO và research questions | ✅ | ✅ | ✅ |
+| Tạo/sửa project setup | ✅ | ❌ | ❌ |
+| Activate project | ✅ | ❌ | ❌ |
+| Tạo search source/search strategy | ✅ | ✅ | ❌ |
+| Search Crossref/Semantic Scholar | ✅ | ✅ | ❌ |
+| Import DOI hoặc tạo/import paper | ✅ | ✅ | ❌ |
+| Xem paper repository và metadata | ✅ | ✅ | ✅ |
+| Upload PDF full-text | ✅ | ✅ | ❌ |
+| Chạy/resolution deduplication | ✅ | Xem/resolve theo policy | ❌ |
+| Tạo/activate checklist template | ✅ | ❌ | ❌ |
+| Phân công reviewer | ✅ | ❌ | ❌ |
+| Submit screening decision | ✅ | ✅ | ❌ |
+| Resolve screening conflict | ✅ | ❌ | ❌ |
+| Tạo quality/extraction template | ✅ | ❌ | ❌ |
+| Submit quality assessment/data extraction | ✅ | ✅ | ❌ |
+| Tạo synthesis theme/evidence | ✅ | ✅ | ❌ |
+| Xem PRISMA/report | ✅ | ✅ | ✅ |
+| Quản lý thành viên và role | ✅ | ❌ | ❌ |
+| Xem audit log | ✅ | Theo policy | Theo policy |
+
+##### 13.2.1.5 Tiêu chí nghiệm thu full flow
+
+Full flow chỉ được xem là đạt khi kiểm thử được tối thiểu các kịch bản sau:
+
+1. Owner tạo project, hoàn tất setup, activate project và tạo review process.
+2. Owner/Admin import paper bằng DOI, xử lý duplicate và chuyển paper vào process.
+3. Owner/Admin tạo và activate checklist template.
+4. Hai reviewer khác nhau cùng đánh giá một paper; hệ thống lưu được hai quyết định độc lập.
+5. Hệ thống tạo conflict khi hai quyết định khác nhau và chỉ Owner/Admin resolve được conflict.
+6. Viewer xem được dữ liệu và kết quả nhưng mọi thao tác mutation đều bị chặn ở backend.
+7. Paper được include mới được chuyển sang full-text, quality assessment và data extraction theo đúng điều kiện workflow.
+8. PRISMA live report và snapshot phản ánh đúng số lượng paper ở từng trạng thái.
+
+Hiện tại các bước 1–3 đã được kiểm chứng qua UI trong project thử nghiệm. Các bước 4–8 vẫn cần test E2E đầy đủ với nhiều tài khoản và dữ liệu thật trước khi đánh dấu hoàn thành production.
 
 ### 13.3 Các chức năng chưa hoàn thiện hoặc đang chặn nghiệm thu
 
