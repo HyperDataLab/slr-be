@@ -3,6 +3,7 @@ import {
   calculateSelectionCompletion,
   getProjectIdFromStudySelectionId,
   mapPaperSelectionStatus,
+  toAssignmentPaperSummary,
 } from '../src/modules/study-selection/study-selection.service.js';
 
 describe('study selection compatibility helpers', () => {
@@ -22,5 +23,25 @@ describe('study selection compatibility helpers', () => {
   it('calculates selection completion from resolved assigned papers', () => {
     expect(calculateSelectionCompletion(4, 1, 1)).toBe(50);
     expect(calculateSelectionCompletion(0, 0, 0)).toBe(0);
+  });
+
+  it('maps assignment papers to the stable frontend list contract', () => {
+    expect(toAssignmentPaperSummary({
+      paperId: 'paper-1',
+      title: 'A paper',
+      authors: 'Author One',
+      publicationYear: 2024,
+      source: 'CROSSREF',
+      statusText: 'Pending',
+    })).toEqual({
+      id: 'paper-1',
+      title: 'A paper',
+      author: 'Author One',
+      year: '2024',
+      source: 'CROSSREF',
+      status: 'Pending',
+      isAssigned: true,
+      assignedReviewers: [],
+    });
   });
 });

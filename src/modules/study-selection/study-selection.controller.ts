@@ -100,6 +100,29 @@ export class StudySelectionController {
     }
   };
 
+  getAssignmentPapers = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const query = req.query;
+      const status = query.decisionStatus === undefined ? undefined : Number(query.decisionStatus);
+      const year = query.year === undefined ? undefined : Number(query.year);
+      const data = await this.service.getAssignmentPapers(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        {
+          search: typeof query.search === 'string' ? query.search : undefined,
+          year: Number.isFinite(year) ? year : undefined,
+          status: Number.isFinite(status) ? status : undefined,
+          pageNumber: Number(query.pageNumber) || undefined,
+          pageSize: Number(query.pageSize) || undefined,
+        },
+      );
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getPaper = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const data = await this.service.getPaper(

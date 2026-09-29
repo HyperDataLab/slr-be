@@ -25,6 +25,7 @@ router.post('/:projectId/activate', requireProjectRole('ADMIN'), controller.acti
 router.delete('/:projectId', requireProjectRole('OWNER'), controller.delete);
 router.get('/:projectId/review-processes', requireProjectRole('VIEWER'), controller.getReviewProcesses);
 router.get('/:projectId/picos', requireProjectRole('VIEWER'), controller.getPicocs);
+router.get('/:projectId/picocs', requireProjectRole('VIEWER'), controller.getPicocs);
 router.get('/:projectId/research-questions', requireProjectRole('VIEWER'), controller.getResearchQuestions);
 router.get('/:projectId/search-questions', requireProjectRole('VIEWER'), controller.getResearchQuestions);
 

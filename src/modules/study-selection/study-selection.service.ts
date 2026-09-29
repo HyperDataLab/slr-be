@@ -63,6 +63,27 @@ export function calculateSelectionCompletion(total: number, included: number, ex
   return Math.round(((included + excluded) / total) * 100);
 }
 
+export function toAssignmentPaperSummary(paper: {
+  paperId: string;
+  title: string;
+  authors: string | null;
+  publicationYear: number | null;
+  source: string | null;
+  statusText: string;
+  assignedReviewers?: unknown[];
+}) {
+  return {
+    id: paper.paperId,
+    title: paper.title,
+    author: paper.authors || 'Unknown authors',
+    year: paper.publicationYear === null ? '' : String(paper.publicationYear),
+    source: paper.source || '',
+    status: paper.statusText,
+    isAssigned: true,
+    assignedReviewers: paper.assignedReviewers || [],
+  };
+}
+
 const toAuthorText = (authors: Paper['authors']): string | null => {
   if (!authors?.length) return null;
   return authors
@@ -210,7 +231,7 @@ export class StudySelectionService {
       metadataSources: null,
       extractionResult: null,
       assignedReviewers: [],
-      fullTextSections: null,
+      fullTextSections: [],
     };
   }
 
@@ -261,6 +282,15 @@ export class StudySelectionService {
       items,
       currentPhase: 0,
       currentPhaseText: 'Title/Abstract',
+    };
+  }
+
+  async getAssignmentPapers(processId: string, userId: string, isGlobalAdmin: boolean, options: StudySelectionPagination) {
+    const detailed = await this.getAssignedPapers(processId, userId, isGlobalAdmin, options);
+
+    return {
+      ...detailed,
+      items: detailed.items.map(toAssignmentPaperSummary),
     };
   }
 

@@ -19,6 +19,7 @@ import invitationsRoutes from './modules/invitations/invitations.routes.js';
 import paperImportRoutes, { worksRouter as paperWorksRoutes } from './modules/paper-import/paper-import.routes.js';
 import paperDiscoveryRoutes from './modules/papers/paper-discovery.routes.js';
 import paperPoolRoutes, { paperPoolTopLevelRoutes } from './modules/paper-pool/paper-pool.routes.js';
+import phaseCompatibilityRoutes from './modules/compatibility/phase-compatibility.routes.js';
 import { PaperFulltextController } from './modules/papers/paper-fulltext.controller.js';
 import { ScreeningController } from './modules/screening/screening.controller.js';
 import { PapersController } from './modules/papers/papers.controller.js';
@@ -51,6 +52,7 @@ router.use('/users', usersRoutes);
 router.use('/notifications', notificationsRoutes);
 router.use('/upload', uploadRoutes);
 router.use('/invitations', invitationsRoutes);
+router.use(phaseCompatibilityRoutes);
 // Legacy paper import/search contract used by the current frontend.
 router.use('/papers', paperImportRoutes);
 router.use('/papers', paperDiscoveryRoutes);
