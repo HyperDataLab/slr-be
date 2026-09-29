@@ -205,4 +205,19 @@ export class ProjectsService {
     await batch.commit();
     return { success: true };
   }
+
+  async getMember(projectId: string, userId: string) {
+    const memberDoc = await db.collection('projects').doc(projectId).collection('members').doc(userId).get();
+    if (!memberDoc.exists) {
+      return null;
+    }
+    const data = memberDoc.data()!;
+    return {
+      userId,
+      role: data.role as ProjectRole,
+      email: data.email || '',
+      joinedAt: data.joinedAt,
+    };
+  }
 }
+

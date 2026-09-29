@@ -22,8 +22,11 @@ router.post('/', validate(createProjectSchema), controller.create);
 router.get('/:projectId', requireProjectRole('VIEWER'), controller.getById);
 router.put('/:projectId', requireProjectRole('ADMIN'), validate(updateProjectSchema), controller.update);
 router.delete('/:projectId', requireProjectRole('OWNER'), controller.delete);
+router.get('/:projectId/review-processes', requireProjectRole('VIEWER'), controller.getReviewProcesses);
+router.get('/:projectId/ai-setup/setup-details', requireProjectRole('VIEWER'), controller.getAiSetupDetails);
 
 // Member operations
+router.get('/:projectId/my-membership', controller.getMyMembership);
 router.get('/:projectId/members', requireProjectRole('VIEWER'), controller.listMembers);
 router.post('/:projectId/members', requireProjectRole('ADMIN'), validate(addMemberSchema), controller.addMember);
 router.put('/:projectId/members/:userId', requireProjectRole('ADMIN'), validate(updateMemberRoleSchema), controller.updateMemberRole);

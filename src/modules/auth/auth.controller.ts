@@ -7,7 +7,7 @@ export class AuthController {
   login = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { keyLogin, password } = req.body;
-      const data = await this.authService.login(keyLogin || 'admin', password);
+      const data = await this.authService.login(keyLogin, password);
       
       // Send both standard format and FE legacy isSuccess format
       res.status(200).json({

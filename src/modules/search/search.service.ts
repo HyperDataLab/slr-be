@@ -11,7 +11,7 @@ export class SearchService {
     limit = 20,
     offset = 0
   ): Promise<{ total: number; data: SearchResultPaper[] }> {
-    const url = 'https://api.semanticscholar.org/graph/v1/paper/search';
+    const url = env.SEMANTIC_SCHOLAR_BASE_URL;
 
     try {
       const headers: Record<string, string> = {};
