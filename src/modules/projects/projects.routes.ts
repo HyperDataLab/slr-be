@@ -21,6 +21,7 @@ router.get('/my', controller.list);
 router.post('/', validate(createProjectSchema), controller.create);
 router.get('/:projectId', requireProjectRole('VIEWER'), controller.getById);
 router.put('/:projectId', requireProjectRole('ADMIN'), validate(updateProjectSchema), controller.update);
+router.post('/:projectId/activate', requireProjectRole('ADMIN'), controller.activate);
 router.delete('/:projectId', requireProjectRole('OWNER'), controller.delete);
 router.get('/:projectId/review-processes', requireProjectRole('VIEWER'), controller.getReviewProcesses);
 

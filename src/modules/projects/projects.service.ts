@@ -14,6 +14,10 @@ export interface ProjectData {
   updatedAt: string;
 }
 
+export function getActivatedProjectStatus(status: ProjectData['status']): ProjectData['status'] {
+  return status === 'PLANNING' ? 'IDENTIFICATION' : status;
+}
+
 export function formatProject(p: any): ProjectData & {
   title: string;
   code: string;
@@ -24,7 +28,13 @@ export function formatProject(p: any): ProjectData & {
   const modifiedAt = p.modifiedAt || p.updatedAt || p.createdAt || new Date().toISOString();
   const createdAt = p.createdAt || new Date().toISOString();
   const code = p.code || (p.id ? p.id.slice(0, 8).toUpperCase() : 'PRJ');
-  const statusText = p.statusText || (p.status === 'COMPLETED' ? 'Completed' : 'Active');
+  const statusText = p.statusText || (
+    p.status === 'PLANNING' || p.status === 'DRAFT'
+      ? 'Draft'
+      : p.status === 'COMPLETED'
+        ? 'Completed'
+        : 'Active'
+  );
   const statusNumber = p.status === 'COMPLETED' ? 2 : 1;
 
   return {
@@ -123,6 +133,29 @@ export class ProjectsService {
 
     await projectRef.update(updates);
     return formatProject({ ...(doc.data() as ProjectData), ...updates });
+  }
+
+  async activateProject(projectId: string): Promise<ProjectData> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const doc = await projectRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+
+    const project = doc.data() as ProjectData;
+    const status = getActivatedProjectStatus(project.status);
+
+    if (status === project.status) {
+      return formatProject(project);
+    }
+
+    const updates = {
+      status,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await projectRef.update(updates);
+    return formatProject({ ...project, ...updates });
   }
 
   async deleteProject(projectId: string, userId: string): Promise<void> {

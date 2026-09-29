@@ -42,15 +42,20 @@ router.post('/paper-fulltext/upload-pdf', upload.single('file'), paperFulltextCo
 
 // Core Govern routes
 const coreGovernRouter = Router();
-coreGovernRouter.get('/review-needs/project/:projectId', (_req, res) => {
+coreGovernRouter.get('/review-needs/project/:projectId', (req, res) => {
+  const { projectId } = req.params;
+  const createdAt = new Date().toISOString();
+
   res.status(200).json({
     isSuccess: true,
     data: [
       {
-        id: 'need_1',
-        title: 'Academic research gap identification',
+        needId: 'need_1',
+        projectId,
         description: 'Synthesize recent advancements and open questions in the literature.',
-        status: 1,
+        justification: 'The review is needed to identify the current research gap and guide the project scope.',
+        identifiedBy: 'System',
+        createdAt,
       },
     ],
     message: '',

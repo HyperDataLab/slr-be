@@ -69,6 +69,16 @@ export class ProjectsController {
     }
   };
 
+  activate = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      const project = await this.projectsService.activateProject(projectId);
+      res.status(200).json({ success: true, data: project });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   delete = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { projectId } = req.params;
