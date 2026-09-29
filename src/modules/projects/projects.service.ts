@@ -14,6 +14,32 @@ export interface ProjectData {
   updatedAt: string;
 }
 
+export function formatProject(p: any): ProjectData & {
+  title: string;
+  code: string;
+  modifiedAt: string;
+  statusText: string;
+} {
+  const title = p.title || p.name || 'Untitled Project';
+  const modifiedAt = p.modifiedAt || p.updatedAt || p.createdAt || new Date().toISOString();
+  const createdAt = p.createdAt || new Date().toISOString();
+  const code = p.code || (p.id ? p.id.slice(0, 8).toUpperCase() : 'PRJ');
+  const statusText = p.statusText || (p.status === 'COMPLETED' ? 'Completed' : 'Active');
+  const statusNumber = p.status === 'COMPLETED' ? 2 : 1;
+
+  return {
+    ...p,
+    title,
+    name: p.name || title,
+    code,
+    status: (typeof p.status === 'number' ? p.status : statusNumber) as any,
+    statusText,
+    createdAt,
+    modifiedAt,
+    updatedAt: p.updatedAt || modifiedAt,
+  };
+}
+
 export class ProjectsService {
   async createProject(userId: string, data: { name: string; description?: string; domain?: string }): Promise<ProjectData> {
     const projectRef = db.collection('projects').doc();
@@ -57,32 +83,6 @@ export class ProjectsService {
       exclusionCriteria: [],
       updatedAt: now,
     });
-
-export function formatProject(p: any): ProjectData & {
-  title: string;
-  code: string;
-  modifiedAt: string;
-  statusText: string;
-} {
-  const title = p.title || p.name || 'Untitled Project';
-  const modifiedAt = p.modifiedAt || p.updatedAt || p.createdAt || new Date().toISOString();
-  const createdAt = p.createdAt || new Date().toISOString();
-  const code = p.code || (p.id ? p.id.slice(0, 8).toUpperCase() : 'PRJ');
-  const statusText = p.statusText || (p.status === 'COMPLETED' ? 'Completed' : 'Active');
-  const statusNumber = p.status === 'COMPLETED' ? 2 : 1;
-
-  return {
-    ...p,
-    title,
-    name: p.name || title,
-    code,
-    status: (typeof p.status === 'number' ? p.status : statusNumber) as any,
-    statusText,
-    createdAt,
-    modifiedAt,
-    updatedAt: p.updatedAt || modifiedAt,
-  };
-}
 
     await batch.commit();
 

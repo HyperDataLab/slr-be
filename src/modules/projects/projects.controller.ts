@@ -3,9 +3,11 @@ import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { ProjectsService } from './projects.service.js';
 import { NotFoundError } from '../../shared/errors/app-error.js';
 import { env } from '../../config/env.js';
+import { AISetupService } from '../ai-setup/ai-setup.service.js';
 
 export class ProjectsController {
   private projectsService = new ProjectsService();
+  private aiSetupService = new AISetupService();
 
   create = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
@@ -185,19 +187,14 @@ export class ProjectsController {
     }
   };
 
-  getAiSetupDetails = async (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  getAiSetupDetails = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
+      const { projectId } = req.params;
+      const details = await this.aiSetupService.getSetupDetails(projectId);
       res.status(200).json({
         isSuccess: true,
         success: true,
-        data: {
-          isConfigured: Boolean(env.AI_API_KEY),
-          provider: env.AI_PROVIDER,
-          model: env.AI_MODEL,
-          activeFeatures: env.AI_API_KEY
-            ? ['ScreeningAssistance', 'DataExtraction', 'SummarySynthesis']
-            : [],
-        },
+        data: details,
         message: '',
         errors: null,
       });
