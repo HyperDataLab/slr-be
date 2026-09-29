@@ -1,8 +1,8 @@
 ---
 title: Software Requirements Specification (SRS)
 system: Systematic Review Support System (SRSS)
-version: 1.1.0
-status: Draft - Implementation status added
+version: 1.2.0
+status: Draft - Implementation status updated
 date: 2026-09-29
 scope: slr-be and slr-fe
 ---
@@ -585,6 +585,7 @@ Các điểm sau cần được Product Owner/Technical Lead xác nhận trướ
 |---|---|---|---|
 | 1.0.0 | 2026-09-29 | Draft | Baseline SRS tổng hợp từ codebase và tài liệu domain/API/security hiện có. |
 | 1.1.0 | 2026-09-29 | Draft | Bổ sung báo cáo trạng thái triển khai, gap thực tế và thứ tự hoàn thiện. |
+| 1.2.0 | 2026-09-29 | Draft | Cập nhật trạng thái checklist template, bằng chứng kiểm chứng và các gap còn lại của reviewer screening. |
 
 ## 13. Báo cáo hiện trạng triển khai
 
@@ -592,7 +593,7 @@ Các điểm sau cần được Product Owner/Technical Lead xác nhận trướ
 
 ### 13.1 Kết luận hiện tại
 
-Sản phẩm đang ở trạng thái **development pilot / integration**, chưa đủ điều kiện gọi là production-ready cho toàn bộ vòng đời SLR. Backend đã có nền tảng Firebase/Firestore, authentication, RBAC, project workflow, paper repository, screening, quality assessment, extraction, synthesis và PRISMA ở nhiều mức độ khác nhau. Frontend đã có các workspace tương ứng nhưng vẫn còn một số màn hình dùng compatibility route hoặc dummy data.
+Sản phẩm đang ở trạng thái **development pilot / integration**, chưa đủ điều kiện gọi là production-ready cho toàn bộ vòng đời SLR. Backend đã có nền tảng Firebase/Firestore, authentication, RBAC, project workflow, paper repository, screening, quality assessment, extraction, synthesis và PRISMA ở nhiều mức độ khác nhau. Frontend đã có các workspace tương ứng nhưng vẫn còn một số màn hình dùng compatibility route hoặc dummy data. Study-selection checklist template hiện đã có luồng tạo phiên bản, xem chi tiết và kích hoạt phiên bản.
 
 Các quyết định kiến trúc hiện đang được sử dụng:
 
@@ -617,6 +618,7 @@ Các quyết định kiến trúc hiện đang được sử dụng:
 | Search source / master source | 🟡 Một phần | Có service/hook/frontend để cấu hình search source và backend có một số project paper-pool route. | Admin master-source contract và một số route legacy chưa đồng bộ; cần kiểm tra lại toàn bộ `/sources`, `/master-sources` và search execution. |
 | Deduplication | 🟡 Một phần | Chuẩn hóa DOI/title, phát hiện duplicate, chạy deduplication theo project và cập nhật trạng thái paper. | Merge metadata, chọn bản ghi chính, audit decision và kiểm thử đầy đủ trên UI chưa hoàn thiện. |
 | Title/abstract screening | 🟡 Một phần | Có decision, reviewer assignment, trạng thái paper, conflict và compatibility route cho study selection. | Cần xác nhận toàn bộ FE đang gọi canonical project route; chính sách sửa decision sau submit chưa được khóa rõ. |
+| Screening checklist template | ✅ Đã làm | Leader có thể tạo template theo section/item, xem danh sách phiên bản, xem chi tiết và activate một phiên bản cho project; backend đã có validation, RBAC và batch deactivation phiên bản cũ. | Chưa có update/delete template; cần kiểm thử reviewer thực tế có tải đúng template Active và lưu câu trả lời checklist trong screening. |
 | Full-text screening | 🟡 Một phần | Có upload PDF, paper viewer/workspace và endpoint decision/resolve. | GROBID/job status, retry, quyền xem file và luồng end-to-end cần nghiệm thu với dữ liệu thật. |
 | Quality assessment | 🟡 Một phần | Backend có template, assessment và score endpoint; frontend có workspace và assignment UI. | Frontend còn `useQualityAssessment` dùng dummy data; chưa thể coi là luồng production hoàn chỉnh. |
 | Data extraction | 🟡 Một phần | Backend có extraction template/record; frontend có reviewer và consensus workspace. | Export CSV/JSON, audit history, conflict/consensus và kiểm thử contract chưa hoàn tất. |
@@ -625,8 +627,8 @@ Các quyết định kiến trúc hiện đang được sử dụng:
 | AI assistance | 🟡 Một phần | Có AI setup, generate PICOC/RQ và screening assistance; provider config qua environment. | Khi thiếu API key hệ thống còn trả mock recommendation; chưa có job queue/status/retry đầy đủ. |
 | GROBID/PDF processing | 🟡 Một phần | Có GROBID service và metadata extraction trong luồng upload PDF. | Chưa có pipeline bất đồng bộ chuẩn, trạng thái job bền vững và xử lý retry/timeout hoàn chỉnh. |
 | Notification/collaboration | 🟡 Một phần | Có notification list, unread count và mark-as-read API; frontend có refresh/invalidation. | Realtime SignalR chưa có backend hub tương ứng; collaboration hiện chưa phải realtime đầy đủ. |
-| Admin | 🟡 Một phần | Có admin dashboard, user management, audit log, project/member/template UI. | Một số admin API như master source/settings chưa đồng bộ hoàn toàn với frontend. |
-| Testing | 🟡 Một phần | Backend có unit/integration tests cho auth guard, projects, governance, deduplication, paper import mapping, PRISMA và study selection. | Chưa có bộ FE E2E đầy đủ cho workflow chính; chưa có regression test cho RIS/BibTeX và toàn bộ role matrix. |
+| Admin | 🟡 Một phần | Có admin dashboard, user management, audit log, project/member/template UI; checklist template đã có create/list/detail/activate. | Một số admin API như master source/settings chưa đồng bộ hoàn toàn với frontend. |
+| Testing | 🟡 Một phần | Backend có 10 test files với 31 tests đang pass, bao gồm auth guard, projects, governance, deduplication, paper import mapping, PRISMA, study selection và checklist template schema. | Chưa có bộ FE E2E đầy đủ cho workflow chính; chưa có regression test cho RIS/BibTeX, checklist reviewer flow và toàn bộ role matrix. |
 
 ### 13.3 Các chức năng chưa hoàn thiện hoặc đang chặn nghiệm thu
 
@@ -636,6 +638,7 @@ Các quyết định kiến trúc hiện đang được sử dụng:
 - Đồng bộ API contract giữa frontend và backend; xác định route canonical duy nhất, sau đó giảm dần compatibility route.
 - Loại bỏ dummy data khỏi Quality Assessment và thay bằng API thật.
 - Hoàn thiện production authentication: Firebase provider, Google sign-in, refresh session và tắt development fallback ngoài development/test.
+- Kiểm thử và hoàn thiện liên kết giữa checklist template Active với reviewer screening; bảo đảm câu trả lời checklist được lưu và tham gia vào quyết định/loại trừ.
 - Bổ sung integration/E2E test cho luồng: login → tạo project → setup → activate → import → deduplicate → screening.
 
 #### P1 — Cần hoàn thiện trước beta
@@ -664,6 +667,7 @@ Các quyết định kiến trúc hiện đang được sử dụng:
   → Tìm paper bằng Crossref API Search hoặc nhập DOI
   → Kiểm tra/deduplicate
   → Phân công reviewer
+  → Tạo và activate screening checklist template
   → Title/abstract screening
   → Full-text upload và screening
   → Quality assessment
@@ -677,7 +681,7 @@ Trong trạng thái hiện tại, luồng trên chạy được tốt nhất khi
 
 SRS nên giữ nguyên các requirement nghiệp vụ hiện tại nhưng cần bổ sung các quyết định sau để tránh hiểu sai phạm vi:
 
-1. Ma trận trạng thái implementation cho từng FR: `Implemented`, `Partial`, `Not implemented`, `Blocked by configuration`.
+1. Duy trì ma trận trạng thái implementation cho từng FR: `Implemented`, `Partial`, `Not implemented`, `Blocked by configuration` sau mỗi release.
 2. Danh sách API canonical và compatibility API, cùng thời hạn loại bỏ compatibility route.
 3. Danh sách định dạng import được hỗ trợ chính thức: DOI/Crossref/OpenAlex hiện có; RIS/BibTeX đang pending; CSV chưa chốt.
 4. Quyết định chính thức về mô hình `Project = Review Process`.
@@ -685,3 +689,21 @@ SRS nên giữ nguyên các requirement nghiệp vụ hiện tại nhưng cần 
 6. Tiêu chí nghiệm thu E2E tối thiểu cho từng role và từng phase SLR.
 7. Quy định dữ liệu nào được gửi tới Crossref, OpenAlex, Semantic Scholar, AI provider và GROBID.
 8. Tiêu chí loại bỏ dummy/mock/placeholder response trước khi chuyển sang beta.
+9. Contract chính thức cho checklist template: versioning, quyền activate, cách reviewer tải template Active và schema lưu câu trả lời checklist.
+
+### 13.6 Bằng chứng kiểm chứng snapshot
+
+Các kết quả đã kiểm chứng tại thời điểm cập nhật tài liệu:
+
+| Hạng mục | Kết quả |
+|---|---|
+| Backend typecheck | Pass (`npm run typecheck`) |
+| Backend build | Pass (`npm run build`) |
+| Backend automated tests | Pass: 10 test files, 31 tests |
+| Project setup và activation | Đã kiểm chứng trên UI: topic/domain/objective, PICOC, activation project |
+| DOI import và paper repository | Đã kiểm chứng trên UI: import DOI, hiển thị paper trong repository |
+| Deduplication và chuyển paper vào process | Đã kiểm chứng trên UI: resolve duplicate và transfer paper |
+| Reviewer assignment | Đã kiểm chứng trên UI: chọn paper và gán reviewer |
+| Checklist template | Đã kiểm chứng trên UI: tạo template v1 và activate thành công |
+| Reviewer screening hai người | Chưa kiểm chứng đầy đủ end-to-end |
+| Quality assessment, data extraction, synthesis và PRISMA export | Chưa đủ bằng chứng nghiệm thu production; vẫn cần test với dữ liệu thật |
