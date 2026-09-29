@@ -89,21 +89,30 @@ export class StudySelectionChecklistTemplateService {
     userId: string,
     isGlobalAdmin: boolean,
   ): Promise<boolean> {
-    const templateQuery = await db
-      .collectionGroup(COLLECTION)
-      .where('id', '==', templateId)
-      .limit(1)
-      .get();
+    // The activation endpoint intentionally only receives the template id.
+    // Resolve the template by its document id instead of a collection-group
+    // query, which can fail in Firebase projects that do not have the
+    // collection-group index provisioned yet.
+    const projectsSnapshot = await db.collection('projects').get();
+    const templateMatches = await Promise.all(
+      projectsSnapshot.docs.map(async (projectDoc) => {
+        const templateDoc = await projectDoc.ref
+          .collection(COLLECTION)
+          .doc(templateId)
+          .get();
 
-    if (templateQuery.empty) {
+        return templateDoc.exists ? { projectId: projectDoc.id, templateDoc } : null;
+      }),
+    );
+    const match = templateMatches.find(
+      (candidate): candidate is NonNullable<(typeof templateMatches)[number]> => candidate !== null,
+    );
+
+    if (!match) {
       throw new NotFoundError('Study selection checklist template not found');
     }
 
-    const templateDoc = templateQuery.docs[0];
-    const projectId = templateDoc.ref.parent.parent?.id;
-    if (!projectId) {
-      throw new NotFoundError('Template project not found');
-    }
+    const { projectId, templateDoc } = match;
 
     if (!isGlobalAdmin) {
       const [memberDoc, projectDoc] = await Promise.all([
