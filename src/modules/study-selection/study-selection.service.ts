@@ -12,12 +12,15 @@ type StudySelectionPaper = Paper & {
   isConflict?: boolean;
   screeningStage?: 'TITLE_ABSTRACT' | 'FULL_TEXT';
   finalDecision?: 'INCLUDE' | 'EXCLUDE';
+  assignedReviewers?: unknown[];
 };
 
 type Assignment = {
   id?: unknown;
   paperId?: unknown;
   reviewProcessId?: unknown;
+  reviewerIds?: unknown[];
+  memberIds?: unknown[];
 };
 
 type Project = {
@@ -79,7 +82,7 @@ export function toAssignmentPaperSummary(paper: {
     year: paper.publicationYear === null ? '' : String(paper.publicationYear),
     source: paper.source || '',
     status: paper.statusText,
-    isAssigned: true,
+    isAssigned: Boolean(paper.assignedReviewers?.length),
     assignedReviewers: paper.assignedReviewers || [],
   };
 }
@@ -138,6 +141,18 @@ export class StudySelectionService {
       id: doc.id,
     }));
 
+    const reviewerIdsByPaperId = new Map<string, string[]>();
+    assignments.forEach((assignment) => {
+      const paperId = String(assignment.paperId || assignment.id || '').trim();
+      const rawReviewerIds = Array.isArray(assignment.reviewerIds)
+        ? assignment.reviewerIds
+        : Array.isArray(assignment.memberIds)
+          ? assignment.memberIds
+          : [];
+      const reviewerIds = rawReviewerIds.map(String).filter(Boolean);
+      if (paperId) reviewerIdsByPaperId.set(paperId, reviewerIds);
+    });
+
     const assignedPaperIds = new Set(
       assignments
         .map((assignment) => String(assignment.paperId || assignment.id || '').trim())
@@ -150,7 +165,17 @@ export class StudySelectionService {
       project,
       papers,
       assignments,
-      assignedPapers: papers.filter((paper) => assignedPaperIds.has(paper.id) && isPaperPoolVisible(paper)),
+      assignedPapers: papers
+        .filter((paper) => assignedPaperIds.has(paper.id) && isPaperPoolVisible(paper))
+        .map((paper) => ({
+          ...paper,
+          assignedReviewers: (reviewerIdsByPaperId.get(paper.id) || []).map((reviewerId) => ({
+            reviewerId,
+            reviewerName: reviewerId,
+            reviewerEmail: '',
+            decision: 'Pending',
+          })),
+        })),
     };
   }
 
@@ -230,7 +255,7 @@ export class StudySelectionService {
       extraction: null,
       metadataSources: null,
       extractionResult: null,
-      assignedReviewers: [],
+      assignedReviewers: paper.assignedReviewers || [],
       fullTextSections: [],
     };
   }

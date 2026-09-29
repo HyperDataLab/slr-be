@@ -26,6 +26,7 @@ import { PapersController } from './modules/papers/papers.controller.js';
 import { upload } from './middleware/upload.middleware.js';
 import { requireAuth } from './middleware/auth.middleware.js';
 import { validate } from './middleware/validation.middleware.js';
+import { assignPapersSchema } from './modules/papers/papers.schemas.js';
 import { ReviewProcessesController } from './modules/review-processes/review-processes.controller.js';
 import studySelectionRoutes from './modules/study-selection/study-selection.routes.js';
 import selectionCriteriaRoutes from './modules/study-selection/selection-criteria.routes.js';
@@ -54,6 +55,7 @@ router.use('/upload', uploadRoutes);
 router.use('/invitations', invitationsRoutes);
 router.use(phaseCompatibilityRoutes);
 // Legacy paper import/search contract used by the current frontend.
+router.post('/papers/assign', requireAuth, validate(assignPapersSchema), papersController.assign);
 router.use('/papers', paperImportRoutes);
 router.use('/papers', paperDiscoveryRoutes);
 router.get('/papers/:paperId', requireAuth, papersController.getByIdGlobal);

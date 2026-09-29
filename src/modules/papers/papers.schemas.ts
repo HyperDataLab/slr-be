@@ -64,3 +64,12 @@ export const listPapersQuerySchema = z.object({
     pageSize: z.coerce.number().int().min(1).max(100).optional(),
   }).passthrough(),
 });
+
+export const assignPapersSchema = z.object({
+  body: z.object({
+    paperIds: z.array(z.string().min(1)).min(1),
+    memberIds: z.array(z.string().min(1)).length(2),
+    studySelectionProcessId: z.string().min(1),
+    phase: z.coerce.number().int().min(1).max(2),
+  }),
+});

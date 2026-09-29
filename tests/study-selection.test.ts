@@ -40,8 +40,18 @@ describe('study selection compatibility helpers', () => {
       year: '2024',
       source: 'CROSSREF',
       status: 'Pending',
-      isAssigned: true,
+      isAssigned: false,
       assignedReviewers: [],
     });
+
+    expect(toAssignmentPaperSummary({
+      paperId: 'paper-2',
+      title: 'Assigned paper',
+      authors: 'Author Two',
+      publicationYear: 2024,
+      source: 'CROSSREF',
+      statusText: 'Pending',
+      assignedReviewers: [{ id: 'reviewer-1' }],
+    }).isAssigned).toBe(true);
   });
 });

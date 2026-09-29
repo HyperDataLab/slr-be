@@ -1,7 +1,7 @@
 import { db } from '../../config/firebase.js';
 import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
 import { Paper, PaperStatus } from './papers.types.js';
-import { ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { DeduplicationService } from '../deduplication/deduplication.service.js';
 
 export function hasSelectedPoolFilter(value?: string): boolean {
@@ -16,6 +16,113 @@ import { PaginatedResult } from '../../shared/types/common.types.js';
 
 export class PapersService {
   private deduplicationService = new DeduplicationService();
+
+  async assignPapers(
+    userId: string,
+    isGlobalAdmin: boolean,
+    input: {
+      paperIds: string[];
+      memberIds: string[];
+      studySelectionProcessId: string;
+      phase: number;
+    },
+  ) {
+    const normalizedProcessId = input.studySelectionProcessId.trim();
+    const projectId = normalizedProcessId.replace(/^(?:sp_|rp_)/, '');
+    if (!projectId) {
+      throw new BadRequestError('A valid study selection process is required', 'INVALID_STUDY_SELECTION_PROCESS');
+    }
+
+    const projectRef = db.collection('projects').doc(projectId);
+    const projectDoc = await projectRef.get();
+    if (!projectDoc.exists) {
+      throw new NotFoundError('Project not found');
+    }
+
+    if (!isGlobalAdmin) {
+      const project = projectDoc.data() as { ownerId?: unknown };
+      const memberDoc = await projectRef.collection('members').doc(userId).get();
+      const role = memberDoc.exists ? String(memberDoc.data()?.role || 'VIEWER') : project.ownerId === userId ? 'OWNER' : null;
+      if (!role || !['OWNER', 'ADMIN'].includes(role)) {
+        throw new ForbiddenError('Only project owners and admins can assign reviewers');
+      }
+    }
+
+    const paperIds = Array.from(new Set(input.paperIds.map((paperId) => paperId.trim()).filter(Boolean)));
+    const memberIds = Array.from(new Set(input.memberIds.map((memberId) => memberId.trim()).filter(Boolean)));
+    if (!paperIds.length) {
+      throw new BadRequestError('At least one paper is required', 'EMPTY_PAPER_SELECTION');
+    }
+    if (memberIds.length !== 2) {
+      throw new BadRequestError('Exactly two reviewers are required', 'TWO_REVIEWERS_REQUIRED');
+    }
+
+    const papersRef = projectRef.collection('papers');
+    const assignmentsRef = projectRef.collection('reviewProcessPapers');
+    const [paperSnapshots, memberSnapshots, assignmentSnapshots] = await Promise.all([
+      Promise.all(paperIds.map((paperId) => papersRef.doc(paperId).get())),
+      Promise.all(memberIds.map((memberId) => projectRef.collection('members').doc(memberId).get())),
+      Promise.all(paperIds.map((paperId) => assignmentsRef.doc(paperId).get())),
+    ]);
+
+    const missingPaperIds = paperSnapshots
+      .map((snapshot, index) => snapshot.exists ? null : paperIds[index])
+      .filter((paperId): paperId is string => Boolean(paperId));
+    if (missingPaperIds.length) {
+      throw new NotFoundError(`Paper not found: ${missingPaperIds.join(', ')}`);
+    }
+
+    const missingMemberIds = memberSnapshots
+      .map((snapshot, index) => snapshot.exists ? null : memberIds[index])
+      .filter((memberId): memberId is string => Boolean(memberId));
+    if (missingMemberIds.length) {
+      throw new NotFoundError(`Project member not found: ${missingMemberIds.join(', ')}`);
+    }
+
+    const invalidReviewerIds = memberSnapshots
+      .map((snapshot, index) => {
+        const role = String(snapshot.data()?.role || 'VIEWER');
+        return role === 'REVIEWER' ? null : memberIds[index];
+      })
+      .filter((memberId): memberId is string => Boolean(memberId));
+    if (invalidReviewerIds.length) {
+      throw new BadRequestError(
+        `Only REVIEWER members can be assigned: ${invalidReviewerIds.join(', ')}`,
+        'INVALID_REVIEWER_ROLE',
+      );
+    }
+
+    const missingAssignments = assignmentSnapshots
+      .map((snapshot, index) => snapshot.exists ? null : paperIds[index])
+      .filter((paperId): paperId is string => Boolean(paperId));
+    if (missingAssignments.length) {
+      throw new BadRequestError(
+        `Paper is not assigned to this review process: ${missingAssignments.join(', ')}`,
+        'PAPER_NOT_IN_REVIEW_PROCESS',
+      );
+    }
+
+    const now = new Date().toISOString();
+    const batch = db.batch();
+    assignmentSnapshots.forEach((snapshot) => {
+      batch.update(snapshot.ref, {
+        reviewerIds: memberIds,
+        memberIds,
+        phase: input.phase,
+        reviewersAssignedBy: userId,
+        reviewersAssignedAt: now,
+        updatedAt: now,
+      });
+    });
+    await batch.commit();
+
+    return {
+      paperIds,
+      memberIds,
+      phase: input.phase,
+      assignedCount: paperIds.length,
+    };
+  }
 
   async createPaper(
     projectId: string,

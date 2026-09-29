@@ -77,6 +77,25 @@ export class PapersController {
     }
   };
 
+  assign = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const result = await this.papersService.assignPapers(
+        req.user!.uid,
+        req.user?.roles?.includes('ADMIN') ?? false,
+        req.body,
+      );
+      res.status(200).json({
+        success: true,
+        isSuccess: true,
+        data: null,
+        message: `${result.assignedCount} paper(s) assigned to ${result.memberIds.length} reviewers`,
+        errors: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getByIdGlobal = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const paper = await this.papersService.getPaperByIdGlobal(
