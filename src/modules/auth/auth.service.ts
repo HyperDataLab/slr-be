@@ -2,6 +2,7 @@ import { auth, db } from '../../config/firebase.js';
 import { logger } from '../../config/logger.js';
 import { env } from '../../config/env.js';
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
+import { findDevAuthAccountByLogin, findDevAuthAccountByUid } from './dev-auth.js';
 
 export class AuthService {
   async register(data: { fullName: string; email: string; username?: string; password?: string }) {
@@ -37,7 +38,7 @@ export class AuthService {
     };
   }
 
-  async login(keyLogin?: string, _password?: string) {
+  async login(keyLogin?: string, password?: string) {
     if (!keyLogin?.trim()) {
       throw new UnauthorizedError('Username or email is required');
     }
@@ -46,56 +47,25 @@ export class AuthService {
       throw new UnauthorizedError('Password login is disabled; use Firebase Authentication');
     }
 
-    // In dev / emulator mode, generate custom token or mock token for instant login
-    let uid = keyLogin.includes('@') ? keyLogin.replace(/[^a-zA-Z0-9]/g, '_') : keyLogin;
-    let email = keyLogin.includes('@') ? keyLogin : `${keyLogin}@test.local`;
-    let displayName = keyLogin;
-
-    try {
-      const userRecord = await auth.getUserByEmail(keyLogin).catch(() => null);
-      if (userRecord) {
-        uid = userRecord.uid;
-        email = userRecord.email || email;
-        displayName = userRecord.displayName || displayName;
-      } else {
-        const userByDoc = await db.collection('users').doc(keyLogin).get();
-        if (userByDoc.exists) {
-          const u = userByDoc.data()!;
-          uid = userByDoc.id;
-          email = u.email || email;
-          displayName = u.displayName || displayName;
-        } else {
-          const userSnap = await db.collection('users').where('email', '==', keyLogin).limit(1).get();
-          if (!userSnap.empty) {
-            const u = userSnap.docs[0].data();
-            uid = userSnap.docs[0].id;
-            email = u.email || email;
-            displayName = u.displayName || displayName;
-          } else {
-            const userSnapName = await db.collection('users').where('username', '==', keyLogin).limit(1).get();
-            if (!userSnapName.empty) {
-              const u = userSnapName.docs[0].data();
-              uid = userSnapName.docs[0].id;
-              email = u.email || email;
-              displayName = u.displayName || displayName;
-            }
-          }
-        }
-      }
-    } catch (err) {
-      // Ignored in emulator
+    const account = findDevAuthAccountByLogin(keyLogin);
+    if (!account) {
+      throw new UnauthorizedError('Invalid development credentials');
     }
 
-    const token = `dev-${uid}`;
+    if (account.password && password !== account.password) {
+      throw new UnauthorizedError('Invalid development credentials');
+    }
+
+    const token = `dev-${account.uid}`;
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
     return {
-      userId: uid,
-      username: displayName,
-      email,
+      userId: account.uid,
+      username: account.displayName,
+      email: account.email,
       accessToken: token,
       accessTokenExpiresAt: expiresAt,
-      role: env.DEV_AUTH_ROLE,
+      role: account.globalRole,
     };
   }
 
@@ -131,20 +101,22 @@ export class AuthService {
       throw new UnauthorizedError('Development token refresh is disabled');
     }
 
-    const uid = currentUid || env.DEV_AUTH_UID;
-    if (!uid || !env.DEV_AUTH_EMAIL) {
+    const account = currentUid
+      ? findDevAuthAccountByUid(currentUid)
+      : findDevAuthAccountByLogin(env.DEV_AUTH_EMAIL || 'admin');
+    if (!account) {
       throw new UnauthorizedError('Development authentication is not configured');
     }
 
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
     return {
-      userId: uid,
-      username: env.DEV_AUTH_DISPLAY_NAME || uid,
-      email: env.DEV_AUTH_EMAIL,
-      accessToken: `dev-${uid}`,
+      userId: account.uid,
+      username: account.displayName,
+      email: account.email,
+      accessToken: `dev-${account.uid}`,
       accessTokenExpiresAt: expiresAt,
-      role: env.DEV_AUTH_ROLE,
+      role: account.globalRole,
     };
   }
 }

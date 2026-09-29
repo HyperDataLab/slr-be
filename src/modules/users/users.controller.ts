@@ -38,4 +38,43 @@ export class UsersController {
       next(error);
     }
   };
+
+  list = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { search, isActive, pageNumber, pageSize } = req.query;
+      const result = await this.usersService.listUsers({
+        search: search as string,
+        isActive: isActive !== undefined ? isActive === 'true' : undefined,
+        pageNumber: pageNumber ? Number(pageNumber) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      });
+
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        message: '',
+        errors: null,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  search = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { keyword } = req.query;
+      const users = await this.usersService.searchUsers(keyword as string);
+
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        message: '',
+        errors: null,
+        data: users,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

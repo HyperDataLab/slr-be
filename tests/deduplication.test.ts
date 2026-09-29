@@ -67,6 +67,21 @@ describe('DeduplicationService', () => {
       expect(match?.confidence).toBe(1.0);
     });
 
+    it('should detect legacy records even when normalizedDoi is missing', () => {
+      const legacyPaper = { ...existingPapers[0], normalizedDoi: undefined };
+      const match = deduplicationService.findDuplicateInList(
+        {
+          title: 'A different title',
+          doi: '10.1000/182',
+          year: 2023,
+        },
+        [legacyPaper],
+      );
+
+      expect(match?.matchType).toBe('DOI');
+      expect(match?.duplicateOfId).toBe('paper-1');
+    });
+
     it('should detect match by exact normalized title and year', () => {
       const match = deduplicationService.findDuplicateInList(
         {
@@ -93,5 +108,36 @@ describe('DeduplicationService', () => {
 
       expect(match).toBeNull();
     });
+  });
+
+  it('builds one canonical pair for each repeated DOI', () => {
+    const duplicateFixture: Paper = {
+      id: 'fixture-paper',
+      projectId: 'proj-1',
+      title: 'The Impact of AI on Developer Productivity',
+      normalizedTitle: 'the impact of ai on developer productivity',
+      doi: '10.48550/arxiv.2302.06590',
+      normalizedDoi: '10.48550/arxiv.2302.06590',
+      year: 2023,
+      authors: ['A Researcher'],
+      source: 'CROSSREF',
+      status: 'IMPORTED',
+      isDuplicate: false,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const papers = Array.from({ length: 4 }, (_, index) => ({
+      ...duplicateFixture,
+      id: `paper-${index + 1}`,
+      createdAt: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+      updatedAt: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+      status: 'IMPORTED' as const,
+    }));
+
+    const pairs = deduplicationService.detectDuplicatePairs(papers);
+
+    expect(pairs).toHaveLength(3);
+    expect(pairs.every((pair) => pair.originalPaper.id === 'paper-1')).toBe(true);
+    expect(pairs.every((pair) => pair.match.matchType === 'DOI')).toBe(true);
   });
 });

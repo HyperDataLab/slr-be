@@ -12,5 +12,7 @@ router.use(requireAuth);
 
 router.post('/sync', validate(syncUserSchema), controller.sync);
 router.get('/me', controller.getMe);
+router.get('/search', controller.search);
+router.get('/', controller.list);
 
 export default router;

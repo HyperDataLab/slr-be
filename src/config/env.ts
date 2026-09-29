@@ -13,6 +13,10 @@ const envSchema = z.object({
   DEV_AUTH_EMAIL: z.string().email().optional(),
   DEV_AUTH_DISPLAY_NAME: z.string().optional(),
   DEV_AUTH_ROLE: z.enum(['ADMIN', 'USER']).default('USER'),
+  DEV_AUTH_REVIEWER_UID: z.string().default('reviewer_user'),
+  DEV_AUTH_REVIEWER_EMAIL: z.string().email().default('reviewer@slr.local'),
+  DEV_AUTH_REVIEWER_DISPLAY_NAME: z.string().default('Jane Doe (Reviewer)'),
+  DEV_AUTH_EXTRA_USERS_JSON: z.string().optional(),
   ENABLE_COMPATIBILITY_ROUTES: booleanEnv,
 
   // CORS
@@ -26,6 +30,10 @@ const envSchema = z.object({
 
   // External APIs
   GROBID_URL: z.string().url().default('http://localhost:8070'),
+  CROSSREF_BASE_URL: z.string().url().default('https://api.crossref.org'),
+  CROSSREF_MAILTO: z.string().email().optional(),
+  OPENALEX_BASE_URL: z.string().url().default('https://api.openalex.org'),
+  OPENALEX_MAILTO: z.string().email().optional(),
   SEMANTIC_SCHOLAR_API_KEY: z.string().optional(),
   SEMANTIC_SCHOLAR_BASE_URL: z.string().url().default('https://api.semanticscholar.org/graph/v1/paper/search'),
 

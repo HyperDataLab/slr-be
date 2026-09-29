@@ -1,17 +1,29 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
-import { ProjectsService } from './projects.service.js';
+import { ProjectsService, formatProject } from './projects.service.js';
 import { NotFoundError } from '../../shared/errors/app-error.js';
 import { env } from '../../config/env.js';
+import { AISetupService } from '../ai-setup/ai-setup.service.js';
+import { InvitationsService } from '../invitations/invitations.service.js';
+import { ReviewProcessesService } from '../review-processes/review-processes.service.js';
 
 export class ProjectsController {
   private projectsService = new ProjectsService();
+  private aiSetupService = new AISetupService();
+  private invitationsService = new InvitationsService();
+  private reviewProcessesService = new ReviewProcessesService();
 
   create = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const userId = req.user!.uid;
       const project = await this.projectsService.createProject(userId, req.body);
-      res.status(201).json({ success: true, data: project });
+      res.status(201).json({
+        isSuccess: true,
+        success: true,
+        message: 'Project created successfully',
+        errors: null,
+        data: formatProject(project),
+      });
     } catch (error) {
       next(error);
     }
@@ -67,6 +79,20 @@ export class ProjectsController {
     }
   };
 
+  activate = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      const project = await this.projectsService.activateProject(projectId);
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        data: formatProject(project),
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   delete = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { projectId } = req.params;
@@ -84,7 +110,30 @@ export class ProjectsController {
     try {
       const { projectId } = req.params;
       const members = await this.projectsService.listMembers(projectId);
-      res.status(200).json({ success: true, data: members });
+      const formatted = members.map((m: any) => ({
+        userId: m.userId || m.id,
+        projectId,
+        role: m.role === 'OWNER' || m.role === 'ADMIN' ? 1 : 2,
+        roleText: m.role || 'Member',
+        joinedAt: m.joinedAt || new Date().toISOString(),
+        userName: m.userName || m.username || m.email?.split('@')[0] || 'User',
+        fullName: m.fullName || m.displayName || m.userName || 'User',
+        email: m.email || '',
+      }));
+
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        message: '',
+        errors: null,
+        data: {
+          items: formatted,
+          pageNumber: 1,
+          pageSize: formatted.length || 10,
+          totalCount: formatted.length,
+          totalPages: 1,
+        },
+      });
     } catch (error) {
       next(error);
     }
@@ -151,28 +200,11 @@ export class ProjectsController {
   getReviewProcesses = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { projectId } = req.params;
-      const project = await this.projectsService.getProject(projectId);
-      const now = new Date().toISOString();
-      const reviewProcess = {
-        id: `rp_${projectId}`,
-        processId: `rp_${projectId}`,
-        projectId,
-        name: project?.name || 'Systematic Literature Review',
-        processName: project?.name || 'Systematic Literature Review',
-        statusText: 'InProgress',
-        status: 1,
-        currentPhase: 1,
-        currentPhaseText: 'Screening',
-        progressPercent: 50,
-        totalPapersImported: 0,
-        totalIncludedPapers: 0,
-        totalExcludedPapers: 0,
-        startedAt: project?.createdAt || now,
-        completedAt: null,
-        notes: 'Primary review process running on Firebase backend.',
-        createdAt: project?.createdAt || now,
-        modifiedAt: project?.updatedAt || now,
-      };
+      const reviewProcess = await this.reviewProcessesService.getOverview(
+        `rp_${projectId}`,
+        req.user!.uid,
+        req.user!.roles?.includes('ADMIN') ?? false,
+      );
       res.status(200).json({
         isSuccess: true,
         success: true,
@@ -185,21 +217,103 @@ export class ProjectsController {
     }
   };
 
-  getAiSetupDetails = async (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  getAiSetupDetails = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
+      const { projectId } = req.params;
+      const details = await this.aiSetupService.getSetupDetails(projectId);
       res.status(200).json({
         isSuccess: true,
         success: true,
-        data: {
-          isConfigured: Boolean(env.AI_API_KEY),
-          provider: env.AI_PROVIDER,
-          model: env.AI_MODEL,
-          activeFeatures: env.AI_API_KEY
-            ? ['ScreeningAssistance', 'DataExtraction', 'SummarySynthesis']
-            : [],
-        },
+        data: details,
         message: '',
         errors: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+  sendInvitations = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      const invitedByUserId = req.user!.uid;
+      await this.invitationsService.sendInvitations(projectId, invitedByUserId, req.body);
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        message: 'Invitations sent successfully',
+        errors: null,
+        data: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getPicocs = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      const setup = await this.aiSetupService.getSetupDetails(projectId);
+      const picoc = setup.picoc;
+      const hasPicoc = Object.values(picoc).some((value) => String(value || '').trim().length > 0);
+      const project = await this.projectsService.getProject(projectId);
+
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        data: hasPicoc ? [{
+          id: `${projectId}_picoc`,
+          projectId,
+          population: picoc.population || '',
+          intervention: picoc.intervention || '',
+          comparator: picoc.comparator || '',
+          outcome: picoc.outcome || '',
+          context: picoc.context || '',
+          createdAt: project?.createdAt || new Date().toISOString(),
+        }] : [],
+        message: '',
+        errors: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getResearchQuestions = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      const setup = await this.aiSetupService.getSetupDetails(projectId);
+      const project = await this.projectsService.getProject(projectId);
+      const createdAt = project?.createdAt || new Date().toISOString();
+      const researchQuestions = (setup.researchQuestions || []).map((question: { id?: string; questionText?: string }, index: number) => ({
+        id: question.id || `${projectId}_rq_${index + 1}`,
+        projectId,
+        questionText: question.questionText || '',
+        createdAt,
+      }));
+
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        data: researchQuestions,
+        message: '',
+        errors: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  listInvitations = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      const status = req.query.status !== undefined ? Number(req.query.status) : undefined;
+      const invitations = await this.invitationsService.getInvitationsFrom(projectId, status);
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        message: '',
+        errors: null,
+        data: invitations,
       });
     } catch (error) {
       next(error);

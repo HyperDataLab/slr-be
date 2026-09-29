@@ -4,23 +4,41 @@ import usersRoutes from './modules/users/users.routes.js';
 import projectsRoutes from './modules/projects/projects.routes.js';
 import protocolRoutes from './modules/protocol/protocol.routes.js';
 import papersRoutes from './modules/papers/papers.routes.js';
-import deduplicationRoutes from './modules/deduplication/deduplication.routes.js';
+import deduplicationRoutes, { duplicatePairsRouter } from './modules/deduplication/deduplication.routes.js';
 import screeningRoutes from './modules/screening/screening.routes.js';
 import qualityRoutes from './modules/quality-assessment/quality.routes.js';
 import extractionRoutes from './modules/data-extraction/extraction.routes.js';
 import synthesisRoutes from './modules/synthesis/synthesis.routes.js';
 import prismaRoutes from './modules/prisma/prisma.routes.js';
 import aiRoutes from './modules/ai/ai.routes.js';
+import aiSetupRoutes from './modules/ai-setup/ai-setup.routes.js';
 import searchRoutes from './modules/search/search.routes.js';
 import notificationsRoutes from './modules/notifications/notifications.routes.js';
 import uploadRoutes from './modules/upload/upload.routes.js';
+import invitationsRoutes from './modules/invitations/invitations.routes.js';
+import paperImportRoutes, { worksRouter as paperWorksRoutes } from './modules/paper-import/paper-import.routes.js';
+import paperDiscoveryRoutes from './modules/papers/paper-discovery.routes.js';
+import paperPoolRoutes, { paperPoolTopLevelRoutes } from './modules/paper-pool/paper-pool.routes.js';
+import phaseCompatibilityRoutes from './modules/compatibility/phase-compatibility.routes.js';
 import { PaperFulltextController } from './modules/papers/paper-fulltext.controller.js';
 import { ScreeningController } from './modules/screening/screening.controller.js';
+import { PapersController } from './modules/papers/papers.controller.js';
 import { upload } from './middleware/upload.middleware.js';
 import { requireAuth } from './middleware/auth.middleware.js';
+import { validate } from './middleware/validation.middleware.js';
+import { assignPapersSchema } from './modules/papers/papers.schemas.js';
+import { ReviewProcessesController } from './modules/review-processes/review-processes.controller.js';
+import studySelectionRoutes from './modules/study-selection/study-selection.routes.js';
+import selectionCriteriaRoutes from './modules/study-selection/selection-criteria.routes.js';
+import {
+  addPapersFromFilterSettingSchema,
+  addSelectedPapersSchema,
+} from './modules/review-processes/review-processes.schemas.js';
 
 const paperFulltextController = new PaperFulltextController();
 const screeningController = new ScreeningController();
+const papersController = new PapersController();
+const reviewProcessesController = new ReviewProcessesController();
 
 const router = Router();
 
@@ -34,6 +52,15 @@ router.use('/auth', authRoutes);
 router.use('/users', usersRoutes);
 router.use('/notifications', notificationsRoutes);
 router.use('/upload', uploadRoutes);
+router.use('/invitations', invitationsRoutes);
+router.use(phaseCompatibilityRoutes);
+// Legacy paper import/search contract used by the current frontend.
+router.post('/papers/assign', requireAuth, validate(assignPapersSchema), papersController.assign);
+router.use('/papers', paperImportRoutes);
+router.use('/papers', paperDiscoveryRoutes);
+router.get('/papers/:paperId', requireAuth, papersController.getByIdGlobal);
+router.use('/works', paperWorksRoutes);
+router.use('/', paperPoolTopLevelRoutes);
 
 // Fulltext upload endpoint (matches Frontend studySelectionService)
 router.post('/paper-fulltext/upload', upload.single('File'), paperFulltextController.uploadPdf);
@@ -41,15 +68,20 @@ router.post('/paper-fulltext/upload-pdf', upload.single('file'), paperFulltextCo
 
 // Core Govern routes
 const coreGovernRouter = Router();
-coreGovernRouter.get('/review-needs/project/:projectId', (_req, res) => {
+coreGovernRouter.get('/review-needs/project/:projectId', (req, res) => {
+  const { projectId } = req.params;
+  const createdAt = new Date().toISOString();
+
   res.status(200).json({
     isSuccess: true,
     data: [
       {
-        id: 'need_1',
-        title: 'Academic research gap identification',
+        needId: 'need_1',
+        projectId,
         description: 'Synthesize recent advancements and open questions in the literature.',
-        status: 1,
+        justification: 'The review is needed to identify the current research gap and guide the project scope.',
+        identifiedBy: 'System',
+        createdAt,
       },
     ],
     message: '',
@@ -63,42 +95,28 @@ router.use('/core-govern', coreGovernRouter);
 
 // Review Processes routes (Model 1.1: 1 Project = 1 Review Process)
 const reviewProcessesRouter = Router();
-reviewProcessesRouter.get('/:id', (req, res) => {
-  const projectId = req.params.id.replace(/^rp_/, '');
-  const now = new Date().toISOString();
-  res.status(200).json({
-    isSuccess: true,
-    data: {
-      id: req.params.id,
-      processId: req.params.id,
-      projectId,
-      name: 'Systematic Literature Review',
-      processName: 'Systematic Literature Review',
-      statusText: 'InProgress',
-      status: 1,
-      currentPhase: 1,
-      currentPhaseText: 'Screening',
-      progressPercent: 50,
-      totalPapersImported: 0,
-      totalIncludedPapers: 0,
-      totalExcludedPapers: 0,
-      startedAt: now,
-      completedAt: null,
-      notes: 'Primary review process running on Firebase backend.',
-      createdAt: now,
-      modifiedAt: now,
-    },
-    message: '',
-    errors: null,
-  });
-});
+reviewProcessesRouter.use(requireAuth);
+reviewProcessesRouter.post(
+  '/:id/papers',
+  validate(addSelectedPapersSchema),
+  reviewProcessesController.addSelectedPapers,
+);
+reviewProcessesRouter.post(
+  '/:id/papers/add-from-filter-setting',
+  validate(addPapersFromFilterSettingSchema),
+  reviewProcessesController.addPapersFromFilterSetting,
+);
+reviewProcessesRouter.get('/:id', reviewProcessesController.getOverview);
 router.use('/review-processes', reviewProcessesRouter);
 
-// Study Selection bridge routes
+// Study Selection compatibility routes used by the current frontend.
+router.use('/study-selection', studySelectionRoutes);
+
+// Legacy decision routes continue to use the canonical screening service.
 const studySelectionRouter = Router();
 const bridgeProjectId = (req: any, _res: any, next: any) => {
   if (req.params.processId) {
-    req.params.projectId = req.params.processId.replace(/^rp_/, '');
+    req.params.projectId = req.params.processId.replace(/^(?:rp_|sp_)/, '');
   }
   next();
 };
@@ -122,12 +140,16 @@ studySelectionRouter.post(
 );
 router.use('/study-selection', studySelectionRouter);
 
+router.use('/selection-criteria', selectionCriteriaRoutes);
+
 // Project top-level routes
 router.use('/projects', projectsRoutes);
 
 // Project nested sub-resource routes
 router.use('/projects/:projectId/protocol', protocolRoutes);
 router.use('/projects/:projectId/papers', papersRoutes);
+router.use('/projects/:projectId', paperPoolRoutes);
+router.use('/projects/:projectId', duplicatePairsRouter);
 router.use('/projects/:projectId/deduplication', deduplicationRoutes);
 router.use('/projects/:projectId/screening', screeningRoutes);
 router.use('/projects/:projectId/quality', qualityRoutes);
@@ -135,6 +157,7 @@ router.use('/projects/:projectId/extraction', extractionRoutes);
 router.use('/projects/:projectId/synthesis', synthesisRoutes);
 router.use('/projects/:projectId/prisma', prismaRoutes);
 router.use('/projects/:projectId/ai', aiRoutes);
+router.use('/projects/:projectId/ai-setup', aiSetupRoutes);
 router.use('/projects/:projectId/search', searchRoutes);
 
 export default router;

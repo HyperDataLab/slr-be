@@ -1,0 +1,61 @@
+import { Response, NextFunction } from 'express';
+import { AuthenticatedRequest } from '../../shared/types/common.types.js';
+import { PaperImportService } from './paper-import.service.js';
+
+export class PaperImportController {
+  private paperImportService = new PaperImportService();
+
+  importByDoi = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { doi, projectId, searchSourceId } = req.body;
+      const result = await this.paperImportService.importByDoi(projectId, doi, searchSourceId);
+      res.status(201).json({ isSuccess: true, data: result, message: 'Paper imported successfully from DOI', errors: null });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  importFromCrossref = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { query, projectId, searchSourceId } = req.body;
+      const response = await this.paperImportService.searchWorks(query, projectId);
+      const items = response.items.slice(0, 1);
+
+      if (items.length === 0) {
+        res.status(200).json({
+          isSuccess: true,
+          data: { importBatchId: null, totalRecords: 0, importedRecords: 0, duplicateRecords: 0, skippedRecords: 0, updatedRecords: 0, errors: [], importedPaperIds: [] },
+          message: 'No Crossref works matched the query',
+          errors: null,
+        });
+        return;
+      }
+
+      const result = await this.paperImportService.importByDoi(projectId, items[0].DOI, searchSourceId);
+      res.status(201).json({ isSuccess: true, data: result, message: 'Paper imported successfully from Crossref', errors: null });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  searchWorks = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId, ...query } = req.query;
+      const data = await this.paperImportService.searchWorks(query, typeof projectId === 'string' ? projectId : undefined);
+      res.status(200).json({ isSuccess: true, data, message: '', errors: null });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getWorkDetail = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { doi } = req.params;
+      const projectId = typeof req.query.projectId === 'string' ? req.query.projectId : undefined;
+      const data = await this.paperImportService.getWorkDetail(doi, projectId);
+      res.status(200).json({ isSuccess: true, data, message: '', errors: null });
+    } catch (error) {
+      next(error);
+    }
+  };
+}

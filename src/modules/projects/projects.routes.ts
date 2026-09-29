@@ -21,9 +21,13 @@ router.get('/my', controller.list);
 router.post('/', validate(createProjectSchema), controller.create);
 router.get('/:projectId', requireProjectRole('VIEWER'), controller.getById);
 router.put('/:projectId', requireProjectRole('ADMIN'), validate(updateProjectSchema), controller.update);
+router.post('/:projectId/activate', requireProjectRole('ADMIN'), controller.activate);
 router.delete('/:projectId', requireProjectRole('OWNER'), controller.delete);
 router.get('/:projectId/review-processes', requireProjectRole('VIEWER'), controller.getReviewProcesses);
-router.get('/:projectId/ai-setup/setup-details', requireProjectRole('VIEWER'), controller.getAiSetupDetails);
+router.get('/:projectId/picos', requireProjectRole('VIEWER'), controller.getPicocs);
+router.get('/:projectId/picocs', requireProjectRole('VIEWER'), controller.getPicocs);
+router.get('/:projectId/research-questions', requireProjectRole('VIEWER'), controller.getResearchQuestions);
+router.get('/:projectId/search-questions', requireProjectRole('VIEWER'), controller.getResearchQuestions);
 
 // Member operations
 router.get('/:projectId/my-membership', controller.getMyMembership);
@@ -31,5 +35,7 @@ router.get('/:projectId/members', requireProjectRole('VIEWER'), controller.listM
 router.post('/:projectId/members', requireProjectRole('ADMIN'), validate(addMemberSchema), controller.addMember);
 router.put('/:projectId/members/:userId', requireProjectRole('ADMIN'), validate(updateMemberRoleSchema), controller.updateMemberRole);
 router.delete('/:projectId/members/:userId', requireProjectRole('ADMIN'), controller.removeMember);
+router.post('/:projectId/invitations', requireProjectRole('ADMIN'), controller.sendInvitations);
+router.get('/:projectId/invitations', requireProjectRole('VIEWER'), controller.listInvitations);
 
 export default router;
