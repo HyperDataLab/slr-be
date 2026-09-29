@@ -10,3 +10,8 @@ yarn-error.log*
 coverage/
 .firebase/
 service-account.json
+.codegraph/
+.agents/
+.hs.json
+.mcp.json
+AGENTS.md
