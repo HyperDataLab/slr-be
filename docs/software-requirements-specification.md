@@ -1,8 +1,8 @@
 ---
 title: Software Requirements Specification (SRS)
 system: Systematic Review Support System (SRSS)
-version: 1.0.0
-status: Draft
+version: 1.1.0
+status: Draft - Implementation status added
 date: 2026-09-29
 scope: slr-be and slr-fe
 ---
@@ -584,4 +584,104 @@ Các điểm sau cần được Product Owner/Technical Lead xác nhận trướ
 | Version | Date | Status | Description |
 |---|---|---|---|
 | 1.0.0 | 2026-09-29 | Draft | Baseline SRS tổng hợp từ codebase và tài liệu domain/API/security hiện có. |
+| 1.1.0 | 2026-09-29 | Draft | Bổ sung báo cáo trạng thái triển khai, gap thực tế và thứ tự hoàn thiện. |
 
+## 13. Báo cáo hiện trạng triển khai
+
+> Phần này là snapshot của codebase tại ngày 2026-09-29. Nó không thay thế các requirement ở các phần trước; mục đích là phân biệt rõ requirement đã có implementation, mới có một phần implementation và chưa làm.
+
+### 13.1 Kết luận hiện tại
+
+Sản phẩm đang ở trạng thái **development pilot / integration**, chưa đủ điều kiện gọi là production-ready cho toàn bộ vòng đời SLR. Backend đã có nền tảng Firebase/Firestore, authentication, RBAC, project workflow, paper repository, screening, quality assessment, extraction, synthesis và PRISMA ở nhiều mức độ khác nhau. Frontend đã có các workspace tương ứng nhưng vẫn còn một số màn hình dùng compatibility route hoặc dummy data.
+
+Các quyết định kiến trúc hiện đang được sử dụng:
+
+1. **Một project tương ứng với một review process**; `processId` cũ chỉ còn ở một số compatibility path.
+2. Backend canonical dùng URL dạng `/api/projects/:projectId/...`.
+3. Một số frontend service vẫn dùng contract cũ như `/api/papers/...`, `/api/works` và các route legacy; adapter tương thích đang được giữ trong giai đoạn migration.
+4. Role project chuẩn là `OWNER`, `ADMIN`, `REVIEWER`, `VIEWER`.
+
+### 13.2 Bảng chức năng đã làm và mức độ hoàn thiện
+
+| Nhóm chức năng | Trạng thái | Đã làm được | Hạn chế hiện tại |
+|---|---|---|---|
+| Authentication và session | 🟡 Một phần | Email/password development login, register, Firebase token verification, refresh, logout, route guard và Google login endpoint/UI đã có. | Password login hiện là dev-only; Google cần Firebase API key và Google Client ID hợp lệ; production flow chưa nghiệm thu đầy đủ. |
+| RBAC và project membership | 🟡 Một phần | Có `OWNER/ADMIN/REVIEWER/VIEWER`, middleware kiểm tra project role, thành viên, invitation và quyền theo project. | Cần hoàn thiện permission test cho mọi endpoint và loại bỏ các path legacy còn bypass contract chuẩn. |
+| Project management | ✅ Đã làm | Tạo, liệt kê, xem, cập nhật, xóa project; quản lý thành viên; activation từ Planning/Draft sang Identification; project setup UI. | Quy tắc Owner/Global Admin và audit cho mọi thay đổi cần được kiểm thử end-to-end đầy đủ. |
+| Protocol và project setup | 🟡 Một phần | Protocol, research questions, PICOC/PICO, setup details và AI-assisted topic/PICOC/RQ endpoints đã có. | Versioning protocol, cảnh báo ảnh hưởng tới screening và dữ liệu commissioning chưa hoàn chỉnh. |
+| Paper repository | 🟡 Một phần | Tạo paper, list/detail, JSON batch import, pagination cơ bản, paper status và PDF upload vào Firebase Storage. | RIS/BibTeX upload chưa có backend route/parser; CSV chưa được xác nhận; response contract canonical và legacy còn song song. |
+| DOI import | ✅ Đã làm | DOI được tra Crossref trước, fallback OpenAlex khi Crossref không có; lưu metadata và import batch vào project. | Chưa có cơ chế chống import lặp an toàn ở chính bước import; cần bổ sung integration test ghi Firestore. |
+| API Search | ✅ Đã làm | Crossref search qua `/api/works`, phân trang cursor, xem metadata chi tiết và đánh dấu paper đã import. | Search hiện tập trung vào Crossref; Semantic Scholar có endpoint riêng nhưng chưa hợp nhất UI/provider selector. |
+| RIS import | ❌ Chưa làm | Frontend đã có chọn file, FormData và validation cơ bản. | `POST /api/papers/import/ris` hiện không tồn tại; chưa có parser, mapping metadata, import result và test. |
+| BibTeX import | ❌ Chưa làm | Frontend đã có tab và FormData client. | `POST /api/papers/import/bibtex` hiện không tồn tại; chưa có parser, mapping metadata, import result và test. |
+| Search source / master source | 🟡 Một phần | Có service/hook/frontend để cấu hình search source và backend có một số project paper-pool route. | Admin master-source contract và một số route legacy chưa đồng bộ; cần kiểm tra lại toàn bộ `/sources`, `/master-sources` và search execution. |
+| Deduplication | 🟡 Một phần | Chuẩn hóa DOI/title, phát hiện duplicate, chạy deduplication theo project và cập nhật trạng thái paper. | Merge metadata, chọn bản ghi chính, audit decision và kiểm thử đầy đủ trên UI chưa hoàn thiện. |
+| Title/abstract screening | 🟡 Một phần | Có decision, reviewer assignment, trạng thái paper, conflict và compatibility route cho study selection. | Cần xác nhận toàn bộ FE đang gọi canonical project route; chính sách sửa decision sau submit chưa được khóa rõ. |
+| Full-text screening | 🟡 Một phần | Có upload PDF, paper viewer/workspace và endpoint decision/resolve. | GROBID/job status, retry, quyền xem file và luồng end-to-end cần nghiệm thu với dữ liệu thật. |
+| Quality assessment | 🟡 Một phần | Backend có template, assessment và score endpoint; frontend có workspace và assignment UI. | Frontend còn `useQualityAssessment` dùng dummy data; chưa thể coi là luồng production hoàn chỉnh. |
+| Data extraction | 🟡 Một phần | Backend có extraction template/record; frontend có reviewer và consensus workspace. | Export CSV/JSON, audit history, conflict/consensus và kiểm thử contract chưa hoàn tất. |
+| Synthesis | 🟡 Một phần | Backend có theme và evidence API; frontend có synthesis workspace. | Một số compatibility response còn placeholder; synthesis document, preview và export chưa hoàn chỉnh. |
+| PRISMA | 🟡 Gần hoàn thành | Có live calculation, report generation, list/latest/detail và snapshot route. | Cần kiểm chứng mọi count theo lifecycle paper thực tế và hoàn thiện export diagram/report. |
+| AI assistance | 🟡 Một phần | Có AI setup, generate PICOC/RQ và screening assistance; provider config qua environment. | Khi thiếu API key hệ thống còn trả mock recommendation; chưa có job queue/status/retry đầy đủ. |
+| GROBID/PDF processing | 🟡 Một phần | Có GROBID service và metadata extraction trong luồng upload PDF. | Chưa có pipeline bất đồng bộ chuẩn, trạng thái job bền vững và xử lý retry/timeout hoàn chỉnh. |
+| Notification/collaboration | 🟡 Một phần | Có notification list, unread count và mark-as-read API; frontend có refresh/invalidation. | Realtime SignalR chưa có backend hub tương ứng; collaboration hiện chưa phải realtime đầy đủ. |
+| Admin | 🟡 Một phần | Có admin dashboard, user management, audit log, project/member/template UI. | Một số admin API như master source/settings chưa đồng bộ hoàn toàn với frontend. |
+| Testing | 🟡 Một phần | Backend có unit/integration tests cho auth guard, projects, governance, deduplication, paper import mapping, PRISMA và study selection. | Chưa có bộ FE E2E đầy đủ cho workflow chính; chưa có regression test cho RIS/BibTeX và toàn bộ role matrix. |
+
+### 13.3 Các chức năng chưa hoàn thiện hoặc đang chặn nghiệm thu
+
+#### P0 — Chặn luồng SLR cơ bản
+
+- Hoàn thiện RIS import và BibTeX import ở backend, gồm multipart route, parser, validation, metadata mapping, batch result và duplicate handling.
+- Đồng bộ API contract giữa frontend và backend; xác định route canonical duy nhất, sau đó giảm dần compatibility route.
+- Loại bỏ dummy data khỏi Quality Assessment và thay bằng API thật.
+- Hoàn thiện production authentication: Firebase provider, Google sign-in, refresh session và tắt development fallback ngoài development/test.
+- Bổ sung integration/E2E test cho luồng: login → tạo project → setup → activate → import → deduplicate → screening.
+
+#### P1 — Cần hoàn thiện trước beta
+
+- Đồng bộ search source, master source, search strategy và search execution.
+- Hoàn thiện permission/audit test cho Owner, Admin, Reviewer, Viewer.
+- Hoàn thiện extraction export CSV/JSON, assessment consensus và synthesis export.
+- Chuẩn hóa notification/collaboration; quyết định polling hay realtime native thay cho SignalR mock.
+- Hoàn thiện job status, timeout và retry cho AI/GROBID/import lớn.
+
+#### P2 — Nâng cao sau beta
+
+- Citation/reference graph và snowballing bằng dữ liệu thật thay cho response rỗng/placeholder.
+- Hợp nhất provider search: Crossref, Semantic Scholar, OpenAlex và các provider khác.
+- AI-assisted screening/extraction có provenance, review state và policy dữ liệu rõ ràng.
+- PRISMA export dạng diagram/PDF và report template hoàn chỉnh.
+
+### 13.4 Luồng sử dụng thực tế hiện tại
+
+```text
+Đăng nhập
+  → Tạo project bằng Owner/Admin
+  → Project setup: topic, domain, description, PICOC/RQ nếu cần
+  → Activate project
+  → Vào workspace/library
+  → Tìm paper bằng Crossref API Search hoặc nhập DOI
+  → Kiểm tra/deduplicate
+  → Phân công reviewer
+  → Title/abstract screening
+  → Full-text upload và screening
+  → Quality assessment
+  → Data extraction
+  → Synthesis và PRISMA
+```
+
+Trong trạng thái hiện tại, luồng trên chạy được tốt nhất khi dùng **API Search hoặc DOI import**. Hai nhánh **RIS/BibTeX** đang dừng ở frontend vì backend chưa có endpoint tương ứng; QA, extraction, synthesis và realtime collaboration vẫn cần kiểm thử/hoàn thiện thêm trước khi xem là production workflow.
+
+### 13.5 Bổ sung cần đưa vào baseline SRS chính thức
+
+SRS nên giữ nguyên các requirement nghiệp vụ hiện tại nhưng cần bổ sung các quyết định sau để tránh hiểu sai phạm vi:
+
+1. Ma trận trạng thái implementation cho từng FR: `Implemented`, `Partial`, `Not implemented`, `Blocked by configuration`.
+2. Danh sách API canonical và compatibility API, cùng thời hạn loại bỏ compatibility route.
+3. Danh sách định dạng import được hỗ trợ chính thức: DOI/Crossref/OpenAlex hiện có; RIS/BibTeX đang pending; CSV chưa chốt.
+4. Quyết định chính thức về mô hình `Project = Review Process`.
+5. Chính sách production cho Google sign-in, Firebase credentials, dev auth và environment variables.
+6. Tiêu chí nghiệm thu E2E tối thiểu cho từng role và từng phase SLR.
+7. Quy định dữ liệu nào được gửi tới Crossref, OpenAlex, Semantic Scholar, AI provider và GROBID.
+8. Tiêu chí loại bỏ dummy/mock/placeholder response trước khi chuyển sang beta.
