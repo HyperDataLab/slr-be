@@ -1,11 +1,16 @@
 import { z } from 'zod';
 
 export const createProjectSchema = z.object({
-  body: z.object({
-    name: z.string().min(1, 'Project name is required').max(200),
-    description: z.string().max(2000).optional(),
-    domain: z.string().optional(),
-  }),
+  body: z
+    .object({
+      name: z.string().max(200).optional(),
+      title: z.string().max(200).optional(),
+      description: z.string().max(2000).optional(),
+      domain: z.string().optional(),
+    })
+    .refine((data) => Boolean(data.name?.trim() || data.title?.trim()), {
+      message: 'Project name or title is required',
+    }),
 });
 
 export const updateProjectSchema = z.object({

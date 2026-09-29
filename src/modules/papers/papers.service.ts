@@ -1,8 +1,17 @@
 import { db } from '../../config/firebase.js';
 import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
 import { Paper, PaperStatus } from './papers.types.js';
-import { NotFoundError } from '../../shared/errors/app-error.js';
+import { ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { DeduplicationService } from '../deduplication/deduplication.service.js';
+
+export function hasSelectedPoolFilter(value?: string): boolean {
+  const normalized = value?.trim().toLowerCase();
+  return Boolean(normalized && normalized !== 'all');
+}
+
+export function isPaperPoolVisible(paper: Pick<Paper, 'status' | 'isDuplicate'>): boolean {
+  return paper.status !== 'DUPLICATE' && paper.isDuplicate !== true;
+}
 import { PaginatedResult } from '../../shared/types/common.types.js';
 
 export class PapersService {
@@ -189,7 +198,9 @@ export class PapersService {
     const filtered = snapshot.docs
       .map((doc) => doc.data() as Paper)
       .filter((paper) => {
-        const authors = paper.authors
+        if (!isPaperPoolVisible(paper)) return false;
+
+        const authors = (paper.authors || [])
           .map((author) => typeof author === 'string' ? author : author.name)
           .join(' ')
           .toLowerCase();
@@ -204,8 +215,8 @@ export class PapersService {
         if (keyword && !searchableText.includes(keyword)) return false;
         if (options.yearFrom !== undefined && (paper.year === undefined || paper.year < options.yearFrom)) return false;
         if (options.yearTo !== undefined && (paper.year === undefined || paper.year > options.yearTo)) return false;
-        if (options.searchSourceId && paper.sourceId !== options.searchSourceId) return false;
-        if (options.importBatchId && paper.importBatchId !== options.importBatchId) return false;
+        if (hasSelectedPoolFilter(options.searchSourceId) && paper.sourceId !== options.searchSourceId) return false;
+        if (hasSelectedPoolFilter(options.importBatchId) && paper.importBatchId !== options.importBatchId) return false;
         if (options.doiState === 'has' && !paper.doi) return false;
         if (options.doiState === 'missing' && paper.doi) return false;
         if (options.fullTextState === 'has' && !hasFullText) return false;
@@ -223,7 +234,7 @@ export class PapersService {
     const items = filtered.slice(start, start + pageSize).map((paper) => ({
       id: paper.id,
       title: paper.title,
-      authors: paper.authors.map((author) => typeof author === 'string' ? author : author.name).join(', '),
+      authors: (paper.authors || []).map((author) => typeof author === 'string' ? author : author.name).join(', '),
       abstract: paper.abstract || '',
       doi: paper.doi,
       publicationYear: paper.year?.toString(),
@@ -260,6 +271,29 @@ export class PapersService {
     }
 
     return doc.data() as Paper;
+  }
+
+  async getPaperByIdGlobal(paperId: string, userId: string, isGlobalAdmin = false): Promise<Paper> {
+    // This compatibility endpoint receives only paperId, so the project path is
+    // unavailable for a direct nested-document read. Avoid requiring a new
+    // collection-group index here; the project-scoped endpoints remain indexed.
+    const snapshot = await db.collectionGroup('papers').get();
+
+    const paperDoc = snapshot.docs.find((doc) => doc.id === paperId || doc.data().id === paperId);
+    const projectId = paperDoc?.ref.parent.parent?.id;
+    if (!paperDoc || !projectId) {
+      throw new NotFoundError('Paper not found');
+    }
+
+    if (!isGlobalAdmin) {
+      const projectDoc = await db.collection('projects').doc(projectId).get();
+      const memberDoc = await db.collection('projects').doc(projectId).collection('members').doc(userId).get();
+      if (!projectDoc.exists || (projectDoc.data()?.ownerId !== userId && !memberDoc.exists)) {
+        throw new ForbiddenError('You are not a member of this project');
+      }
+    }
+
+    return paperDoc.data() as Paper;
   }
 
   async updatePaperStatus(projectId: string, paperId: string, status: PaperStatus): Promise<void> {

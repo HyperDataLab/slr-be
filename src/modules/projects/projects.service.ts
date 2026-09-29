@@ -51,13 +51,13 @@ export function formatProject(p: any): ProjectData & {
 }
 
 export class ProjectsService {
-  async createProject(userId: string, data: { name: string; description?: string; domain?: string }): Promise<ProjectData> {
+  async createProject(userId: string, data: { name?: string; title?: string; description?: string; domain?: string }): Promise<ProjectData> {
     const projectRef = db.collection('projects').doc();
     const now = new Date().toISOString();
 
     const projectData: ProjectData = {
       id: projectRef.id,
-      name: data.name,
+      name: (data.name || data.title || 'Untitled Project').trim(),
       description: data.description || '',
       domain: data.domain || '',
       status: 'PLANNING',

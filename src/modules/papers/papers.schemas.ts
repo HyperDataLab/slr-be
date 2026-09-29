@@ -1,5 +1,14 @@
 import { z } from 'zod';
 
+const queryBoolean = z.preprocess(
+  (value) => {
+    if (value === true || value === 'true') return true;
+    if (value === false || value === 'false') return false;
+    return value;
+  },
+  z.boolean()
+).optional();
+
 export const createPaperSchema = z.object({
   body: z.object({
     title: z.string().min(1),
@@ -49,8 +58,8 @@ export const listPapersQuerySchema = z.object({
     importBatchId: z.string().optional(),
     doiState: z.enum(['all', 'has', 'missing']).optional(),
     fullTextState: z.enum(['all', 'has', 'missing']).optional(),
-    onlyUnused: z.coerce.boolean().optional(),
-    recentlyImported: z.coerce.boolean().optional(),
+    onlyUnused: queryBoolean,
+    recentlyImported: queryBoolean,
     pageNumber: z.coerce.number().int().min(1).optional(),
     pageSize: z.coerce.number().int().min(1).max(100).optional(),
   }).passthrough(),

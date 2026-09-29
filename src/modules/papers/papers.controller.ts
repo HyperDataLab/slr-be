@@ -77,6 +77,19 @@ export class PapersController {
     }
   };
 
+  getByIdGlobal = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const paper = await this.papersService.getPaperByIdGlobal(
+        req.params.paperId,
+        req.user!.uid,
+        req.user!.roles?.includes('ADMIN') ?? false,
+      );
+      res.status(200).json({ isSuccess: true, success: true, data: paper, message: '', errors: null });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   uploadPdf = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { projectId, paperId } = req.params;
