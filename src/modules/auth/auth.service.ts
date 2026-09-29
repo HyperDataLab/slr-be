@@ -1,6 +1,7 @@
 import { auth, db } from '../../config/firebase.js';
 import { logger } from '../../config/logger.js';
 import { env } from '../../config/env.js';
+import { UnauthorizedError } from '../../shared/errors/app-error.js';
 
 export class AuthService {
   async register(data: { fullName: string; email: string; username?: string; password?: string }) {
@@ -36,7 +37,15 @@ export class AuthService {
     };
   }
 
-  async login(keyLogin: string, _password?: string) {
+  async login(keyLogin?: string, _password?: string) {
+    if (!keyLogin?.trim()) {
+      throw new UnauthorizedError('Username or email is required');
+    }
+
+    if (!env.DEV_AUTH_ENABLED || env.NODE_ENV === 'production') {
+      throw new UnauthorizedError('Password login is disabled; use Firebase Authentication');
+    }
+
     // In dev / emulator mode, generate custom token or mock token for instant login
     let uid = keyLogin.includes('@') ? keyLogin.replace(/[^a-zA-Z0-9]/g, '_') : keyLogin;
     let email = keyLogin.includes('@') ? keyLogin : `${keyLogin}@test.local`;
@@ -86,48 +95,56 @@ export class AuthService {
       email,
       accessToken: token,
       accessTokenExpiresAt: expiresAt,
-      role: keyLogin.includes('admin') ? 'ADMIN' : 'USER',
+      role: env.DEV_AUTH_ROLE,
     };
   }
 
   async googleLogin(idToken: string) {
-    let uid = `google_user_${Date.now()}`;
-    let email = 'google_user@test.local';
-    let displayName = 'Google User';
+    if (!idToken?.trim()) {
+      throw new UnauthorizedError('Google ID token is required');
+    }
 
     try {
       const decoded = await auth.verifyIdToken(idToken);
-      uid = decoded.uid;
-      email = decoded.email || email;
-      displayName = decoded.name || displayName;
+      const roles = Array.isArray(decoded.roles) ? decoded.roles : [];
+      const role = roles.includes('ADMIN') || decoded.globalRole === 'ADMIN' ? 'ADMIN' : 'USER';
+      const expiresAt = decoded.exp
+        ? new Date(decoded.exp * 1000).toISOString()
+        : new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+      return {
+        userId: decoded.uid,
+        username: decoded.name || decoded.email || decoded.uid,
+        email: decoded.email || '',
+        accessToken: idToken,
+        accessTokenExpiresAt: expiresAt,
+        role,
+      };
     } catch (err) {
-      logger.warn({ err }, 'Google ID Token verify fallback for dev');
+      logger.warn({ err }, 'Google ID Token verification failed');
+      throw new UnauthorizedError('Invalid or expired Google ID token');
     }
-
-    const token = `dev-${uid}`;
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-
-    return {
-      userId: uid,
-      username: displayName,
-      email,
-      accessToken: token,
-      accessTokenExpiresAt: expiresAt,
-      role: 'USER',
-    };
   }
 
   async refresh(currentUid?: string) {
-    const uid = currentUid || 'dev-user';
+    if (!env.DEV_AUTH_ENABLED || env.NODE_ENV === 'production') {
+      throw new UnauthorizedError('Development token refresh is disabled');
+    }
+
+    const uid = currentUid || env.DEV_AUTH_UID;
+    if (!uid || !env.DEV_AUTH_EMAIL) {
+      throw new UnauthorizedError('Development authentication is not configured');
+    }
+
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
     return {
       userId: uid,
-      username: uid,
-      email: `${uid}@test.local`,
+      username: env.DEV_AUTH_DISPLAY_NAME || uid,
+      email: env.DEV_AUTH_EMAIL,
       accessToken: `dev-${uid}`,
       accessTokenExpiresAt: expiresAt,
-      role: 'USER',
+      role: env.DEV_AUTH_ROLE,
     };
   }
 }

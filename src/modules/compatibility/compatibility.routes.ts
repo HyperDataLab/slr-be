@@ -1,15 +1,7 @@
 import { Router, Request, Response } from 'express';
+import { env } from '../../config/env.js';
 
 const router = Router();
-
-// 1. Hubs / SignalR Mock Negotiate
-router.post('/hubs/notification/negotiate', (_req: Request, res: Response) => {
-  res.status(200).json({
-    negotiateVersion: 1,
-    connectionId: 'mock-signalr-connection-id',
-    availableTransports: [],
-  });
-});
 
 // 2. Notifications unread count
 router.get('/api/notifications/unread-count', (_req: Request, res: Response) => {
@@ -86,10 +78,12 @@ router.get('/api/projects/:projectId/ai-setup/setup-details', (_req: Request, re
   res.status(200).json({
     isSuccess: true,
     data: {
-      isConfigured: true,
-      provider: 'Gemini',
-      model: 'gemini-1.5-flash',
-      activeFeatures: ['ScreeningAssistance', 'DataExtraction', 'SummarySynthesis'],
+        isConfigured: Boolean(env.AI_API_KEY),
+        provider: env.AI_PROVIDER,
+        model: env.AI_MODEL,
+        activeFeatures: env.AI_API_KEY
+          ? ['ScreeningAssistance', 'DataExtraction', 'SummarySynthesis']
+          : [],
     },
     message: '',
     errors: null,

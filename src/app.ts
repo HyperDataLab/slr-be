@@ -20,7 +20,10 @@ export const createApp = () => {
   app.use(express.urlencoded({ extended: true }));
 
   // FE Legacy Compatibility Routes (mapped from old C# backend)
-  app.use(compatibilityRoutes);
+  // Disabled by default; enable explicitly during the migration window.
+  if (env.ENABLE_COMPATIBILITY_ROUTES) {
+    app.use(compatibilityRoutes);
+  }
 
   // API Routes
   app.use('/api', routes);

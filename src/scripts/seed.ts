@@ -1,8 +1,13 @@
 import { db, auth } from '../config/firebase.js';
 import { logger } from '../config/logger.js';
+import { env } from '../config/env.js';
 
 export async function seedDatabase() {
   logger.info('🌱 Starting database seeding...');
+
+  if (!env.SEED_ADMIN_PASSWORD || !env.SEED_REVIEWER_PASSWORD) {
+    throw new Error('SEED_ADMIN_PASSWORD and SEED_REVIEWER_PASSWORD must be set before seeding');
+  }
 
   const now = new Date().toISOString();
 
@@ -36,7 +41,7 @@ export async function seedDatabase() {
       uid: adminUser.uid,
       email: adminUser.email,
       displayName: adminUser.displayName,
-      password: 'Password123!',
+      password: env.SEED_ADMIN_PASSWORD,
     });
   } catch (e) {
     // Ignore if exists
@@ -47,7 +52,7 @@ export async function seedDatabase() {
       uid: reviewerUser.uid,
       email: reviewerUser.email,
       displayName: reviewerUser.displayName,
-      password: 'Password123!',
+      password: env.SEED_REVIEWER_PASSWORD,
     });
   } catch (e) {
     // Ignore if exists

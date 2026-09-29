@@ -5,17 +5,33 @@ import { AuthenticatedRequest } from '../shared/types/common.types.js';
 import { logger } from '../config/logger.js';
 import { env } from '../config/env.js';
 
+const createDevUser = (uid?: string) => {
+  if (!env.DEV_AUTH_ENABLED || env.NODE_ENV === 'production') {
+    return null;
+  }
+
+  const resolvedUid = uid?.trim() || env.DEV_AUTH_UID?.trim();
+  const email = env.DEV_AUTH_EMAIL?.trim();
+
+  if (!resolvedUid || !email) {
+    return null;
+  }
+
+  return {
+    uid: resolvedUid,
+    email,
+    displayName: env.DEV_AUTH_DISPLAY_NAME?.trim() || resolvedUid,
+    roles: [env.DEV_AUTH_ROLE],
+  };
+};
+
 export const requireAuth = async (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
   try {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      if (env.NODE_ENV === 'development') {
-        req.user = {
-          uid: 'admin_user',
-          email: 'admin@slr.local',
-          displayName: 'Admin User',
-          roles: ['ADMIN'],
-        };
+      const devUser = createDevUser();
+      if (devUser) {
+        req.user = devUser;
         return next();
       }
       throw new UnauthorizedError('Missing or invalid Authorization header');
@@ -24,14 +40,12 @@ export const requireAuth = async (req: AuthenticatedRequest, _res: Response, nex
     const token = authHeader.split(' ')[1];
 
     // For testing/mocking in development or test environments
-    if ((env.NODE_ENV === 'test' || env.NODE_ENV === 'development') && (token.startsWith('mock-') || token.startsWith('dev-'))) {
-      const uid = token.replace(/^(mock-|dev-)/, '');
-      req.user = {
-        uid,
-        email: `${uid}@test.local`,
-        displayName: `Dev User (${uid})`,
-        roles: token.includes('admin') ? ['ADMIN'] : ['USER'],
-      };
+    if (env.DEV_AUTH_ENABLED && (token.startsWith('mock-') || token.startsWith('dev-'))) {
+      const devUser = createDevUser(token.replace(/^(mock-|dev-)/, ''));
+      if (!devUser) {
+        throw new UnauthorizedError('Development authentication is not configured');
+      }
+      req.user = devUser;
       return next();
     }
 
