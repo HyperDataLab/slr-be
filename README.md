@@ -48,6 +48,21 @@ backend/
    \`\`\`
 4. Provide your Firebase Service Account JSON values inside the `.env` file (or use Emulator variables).
 
+### Development-only compatibility and auth
+
+Development auth and legacy compatibility routes are opt-in. Configure the following only in a local `.env` file:
+
+```dotenv
+DEV_AUTH_ENABLED=true
+DEV_AUTH_UID=admin_user
+DEV_AUTH_EMAIL=admin@slr.local
+DEV_AUTH_DISPLAY_NAME=Admin User
+DEV_AUTH_ROLE=ADMIN
+ENABLE_COMPATIBILITY_ROUTES=true
+```
+
+Keep `DEV_AUTH_ENABLED=false` and `ENABLE_COMPATIBILITY_ROUTES=false` in production. The seed command also requires `SEED_ADMIN_PASSWORD` and `SEED_REVIEWER_PASSWORD`.
+
 ## Running Locally
 **To run in development mode (with hot reload):**
 \`\`\`bash

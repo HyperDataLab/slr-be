@@ -25,4 +25,18 @@ export class NotificationsController {
       next(error);
     }
   };
+
+  getUnreadCount = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const userId = req.user?.uid;
+      let count = 0;
+      if (userId) {
+        const notifs = await this.notifService.listUserNotifications(userId);
+        count = notifs.filter((n) => !n.isRead).length;
+      }
+      res.status(200).json({ success: true, isSuccess: true, data: count, message: '', errors: null });
+    } catch (error) {
+      next(error);
+    }
+  };
 }
