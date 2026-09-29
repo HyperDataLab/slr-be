@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { ProjectsService } from './projects.service.js';
 import { NotFoundError } from '../../shared/errors/app-error.js';
+import { env } from '../../config/env.js';
 
 export class ProjectsController {
   private projectsService = new ProjectsService();
@@ -141,6 +142,64 @@ export class ProjectsController {
           roleNumber: roleNumberMap[member.role] || 3,
           roleText: member.role,
         },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getReviewProcesses = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      const project = await this.projectsService.getProject(projectId);
+      const now = new Date().toISOString();
+      const reviewProcess = {
+        id: `rp_${projectId}`,
+        processId: `rp_${projectId}`,
+        projectId,
+        name: project?.name || 'Systematic Literature Review',
+        processName: project?.name || 'Systematic Literature Review',
+        statusText: 'InProgress',
+        status: 1,
+        currentPhase: 1,
+        currentPhaseText: 'Screening',
+        progressPercent: 50,
+        totalPapersImported: 0,
+        totalIncludedPapers: 0,
+        totalExcludedPapers: 0,
+        startedAt: project?.createdAt || now,
+        completedAt: null,
+        notes: 'Primary review process running on Firebase backend.',
+        createdAt: project?.createdAt || now,
+        modifiedAt: project?.updatedAt || now,
+      };
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        data: [reviewProcess],
+        message: '',
+        errors: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getAiSetupDetails = async (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        data: {
+          isConfigured: Boolean(env.AI_API_KEY),
+          provider: env.AI_PROVIDER,
+          model: env.AI_MODEL,
+          activeFeatures: env.AI_API_KEY
+            ? ['ScreeningAssistance', 'DataExtraction', 'SummarySynthesis']
+            : [],
+        },
+        message: '',
+        errors: null,
       });
     } catch (error) {
       next(error);
