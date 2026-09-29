@@ -58,9 +58,35 @@ export class ProjectsService {
       updatedAt: now,
     });
 
+export function formatProject(p: any): ProjectData & {
+  title: string;
+  code: string;
+  modifiedAt: string;
+  statusText: string;
+} {
+  const title = p.title || p.name || 'Untitled Project';
+  const modifiedAt = p.modifiedAt || p.updatedAt || p.createdAt || new Date().toISOString();
+  const createdAt = p.createdAt || new Date().toISOString();
+  const code = p.code || (p.id ? p.id.slice(0, 8).toUpperCase() : 'PRJ');
+  const statusText = p.statusText || (p.status === 'COMPLETED' ? 'Completed' : 'Active');
+  const statusNumber = p.status === 'COMPLETED' ? 2 : 1;
+
+  return {
+    ...p,
+    title,
+    name: p.name || title,
+    code,
+    status: (typeof p.status === 'number' ? p.status : statusNumber) as any,
+    statusText,
+    createdAt,
+    modifiedAt,
+    updatedAt: p.updatedAt || modifiedAt,
+  };
+}
+
     await batch.commit();
 
-    return projectData;
+    return formatProject(projectData);
   }
 
   async listUserProjects(userId: string): Promise<ProjectData[]> {
@@ -69,7 +95,7 @@ export class ProjectsService {
       .where('memberUserIds', 'array-contains', userId)
       .get();
 
-    return snapshot.docs.map((doc) => doc.data() as ProjectData);
+    return snapshot.docs.map((doc) => formatProject(doc.data()));
   }
 
   async getProject(projectId: string): Promise<ProjectData> {
@@ -77,7 +103,7 @@ export class ProjectsService {
     if (!doc.exists) {
       throw new NotFoundError(`Project with ID ${projectId} not found`);
     }
-    return doc.data() as ProjectData;
+    return formatProject(doc.data());
   }
 
   async updateProject(
@@ -96,7 +122,7 @@ export class ProjectsService {
     };
 
     await projectRef.update(updates);
-    return { ...(doc.data() as ProjectData), ...updates };
+    return formatProject({ ...(doc.data() as ProjectData), ...updates });
   }
 
   async deleteProject(projectId: string, userId: string): Promise<void> {
