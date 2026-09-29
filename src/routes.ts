@@ -30,6 +30,7 @@ import { assignPapersSchema } from './modules/papers/papers.schemas.js';
 import { ReviewProcessesController } from './modules/review-processes/review-processes.controller.js';
 import studySelectionRoutes from './modules/study-selection/study-selection.routes.js';
 import selectionCriteriaRoutes from './modules/study-selection/selection-criteria.routes.js';
+import checklistTemplateRoutes, { activationRouter as checklistTemplateActivationRoutes } from './modules/study-selection/checklist-template.routes.js';
 import {
   addPapersFromFilterSettingSchema,
   addSelectedPapersSchema,
@@ -141,12 +142,14 @@ studySelectionRouter.post(
 router.use('/study-selection', studySelectionRouter);
 
 router.use('/selection-criteria', selectionCriteriaRoutes);
+router.use('/study-selection-checklist-templates', checklistTemplateActivationRoutes);
 
 // Project top-level routes
 router.use('/projects', projectsRoutes);
 
 // Project nested sub-resource routes
 router.use('/projects/:projectId/protocol', protocolRoutes);
+router.use('/projects/:projectId', checklistTemplateRoutes);
 router.use('/projects/:projectId/papers', papersRoutes);
 router.use('/projects/:projectId', paperPoolRoutes);
 router.use('/projects/:projectId', duplicatePairsRouter);
