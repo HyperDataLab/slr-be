@@ -11,6 +11,43 @@ export interface DevAuthAccount {
 
 const normalize = (value: string) => value.trim().toLowerCase();
 
+const getExtraDevAuthAccounts = (): DevAuthAccount[] => {
+  if (!env.DEV_AUTH_EXTRA_USERS_JSON?.trim()) return [];
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(env.DEV_AUTH_EXTRA_USERS_JSON);
+  } catch {
+    throw new Error('DEV_AUTH_EXTRA_USERS_JSON must contain a valid JSON array');
+  }
+
+  if (!Array.isArray(parsed)) {
+    throw new Error('DEV_AUTH_EXTRA_USERS_JSON must contain a JSON array');
+  }
+
+  return parsed.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+
+    const value = item as Record<string, unknown>;
+    const uid = String(value.uid || '').trim();
+    const email = String(value.email || '').trim();
+    if (!uid || !email) return [];
+
+    const aliases = Array.isArray(value.aliases)
+      ? value.aliases.map(String).filter(Boolean)
+      : [email.split('@')[0]];
+
+    return [{
+      uid,
+      email,
+      displayName: String(value.displayName || email.split('@')[0]),
+      globalRole: value.globalRole === 'ADMIN' ? 'ADMIN' : 'USER',
+      password: String(value.password || env.SEED_REVIEWER_PASSWORD || ''),
+      aliases,
+    }];
+  });
+};
+
 export const getDevAuthAccounts = (): DevAuthAccount[] => [
   {
     uid: env.DEV_AUTH_UID?.trim() || 'admin_user',
@@ -28,6 +65,7 @@ export const getDevAuthAccounts = (): DevAuthAccount[] => [
     password: env.SEED_REVIEWER_PASSWORD,
     aliases: ['reviewer', 'janedoe'],
   },
+  ...getExtraDevAuthAccounts(),
 ];
 
 export const findDevAuthAccountByLogin = (login: string) => {
