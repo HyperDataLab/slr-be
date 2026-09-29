@@ -32,7 +32,7 @@ export class NotificationsController {
       let count = 0;
       if (userId) {
         const notifs = await this.notifService.listUserNotifications(userId);
-        count = notifs.filter((n) => !n.isRead).length;
+        count = notifs.filter((n) => !n.read).length;
       }
       res.status(200).json({ success: true, isSuccess: true, data: count, message: '', errors: null });
     } catch (error) {
