@@ -33,10 +33,13 @@ export interface Paper {
   journal?: string;
   source: string; // e.g. 'MANUAL', 'SEMANTIC_SCHOLAR', 'CROSSREF', 'FILE_UPLOAD'
   sourceId?: string;
+  importBatchId?: string;
   status: PaperStatus;
   isDuplicate: boolean;
   duplicateOfPaperId?: string;
   pdf?: PaperPdfMetadata;
+  pdfUrl?: string;
+  pdfFileName?: string;
   createdAt: string;
   updatedAt: string;
 }

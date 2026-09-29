@@ -15,6 +15,8 @@ import aiSetupRoutes from './modules/ai-setup/ai-setup.routes.js';
 import searchRoutes from './modules/search/search.routes.js';
 import notificationsRoutes from './modules/notifications/notifications.routes.js';
 import uploadRoutes from './modules/upload/upload.routes.js';
+import paperImportRoutes, { worksRouter as paperWorksRoutes } from './modules/paper-import/paper-import.routes.js';
+import paperPoolRoutes, { paperPoolTopLevelRoutes } from './modules/paper-pool/paper-pool.routes.js';
 import { PaperFulltextController } from './modules/papers/paper-fulltext.controller.js';
 import { ScreeningController } from './modules/screening/screening.controller.js';
 import { upload } from './middleware/upload.middleware.js';
@@ -35,6 +37,10 @@ router.use('/auth', authRoutes);
 router.use('/users', usersRoutes);
 router.use('/notifications', notificationsRoutes);
 router.use('/upload', uploadRoutes);
+// Legacy paper import/search contract used by the current frontend.
+router.use('/papers', paperImportRoutes);
+router.use('/works', paperWorksRoutes);
+router.use('/', paperPoolTopLevelRoutes);
 
 // Fulltext upload endpoint (matches Frontend studySelectionService)
 router.post('/paper-fulltext/upload', upload.single('File'), paperFulltextController.uploadPdf);
@@ -134,6 +140,7 @@ router.use('/projects', projectsRoutes);
 // Project nested sub-resource routes
 router.use('/projects/:projectId/protocol', protocolRoutes);
 router.use('/projects/:projectId/papers', papersRoutes);
+router.use('/projects/:projectId', paperPoolRoutes);
 router.use('/projects/:projectId/deduplication', deduplicationRoutes);
 router.use('/projects/:projectId/screening', screeningRoutes);
 router.use('/projects/:projectId/quality', qualityRoutes);

@@ -18,6 +18,7 @@ export class PapersService {
       year?: number;
       journal?: string;
       source?: string;
+      sourceId?: string;
     }
   ): Promise<Paper> {
     const papersRef = db.collection('projects').doc(projectId).collection('papers');
@@ -39,6 +40,7 @@ export class PapersService {
       year: data.year,
       journal: data.journal || '',
       source: data.source || 'MANUAL',
+      sourceId: data.sourceId,
       status: 'IMPORTED',
       isDuplicate: false,
       createdAt: now,
@@ -58,10 +60,10 @@ export class PapersService {
       authors?: any[];
       doi?: string;
       year?: number;
-      journal?: string;
-      sourceId?: string;
-    }>
-  ): Promise<{ importedCount: number; batchId: string }> {
+        journal?: string;
+        sourceId?: string;
+      }>
+  ): Promise<{ importedCount: number; batchId: string; importedPaperIds: string[] }> {
     const projectRef = db.collection('projects').doc(projectId);
     const batchDoc = projectRef.collection('importBatches').doc();
     const now = new Date().toISOString();
@@ -77,8 +79,11 @@ export class PapersService {
 
     const papersRef = projectRef.collection('papers');
 
+    const importedPaperIds: string[] = [];
+
     for (const item of papersList) {
       const doc = papersRef.doc();
+      importedPaperIds.push(doc.id);
       const paper: Paper = {
         id: doc.id,
         projectId,
@@ -92,6 +97,7 @@ export class PapersService {
         journal: item.journal || '',
         source,
         sourceId: item.sourceId,
+        importBatchId: batchDoc.id,
         status: 'IMPORTED',
         isDuplicate: false,
         createdAt: now,
@@ -105,6 +111,7 @@ export class PapersService {
     return {
       importedCount: papersList.length,
       batchId: batchDoc.id,
+      importedPaperIds,
     };
   }
 
@@ -149,6 +156,94 @@ export class PapersService {
       items,
       nextCursor,
       hasMore,
+    };
+  }
+
+  async listPaperPool(projectId: string, options: {
+    searchText?: string;
+    keyword?: string;
+    yearFrom?: number;
+    yearTo?: number;
+    searchSourceId?: string;
+    importBatchId?: string;
+    doiState?: 'all' | 'has' | 'missing';
+    fullTextState?: 'all' | 'has' | 'missing';
+    onlyUnused?: boolean;
+    recentlyImported?: boolean;
+    pageNumber?: number;
+    pageSize?: number;
+  }) {
+    const snapshot = await db
+      .collection('projects')
+      .doc(projectId)
+      .collection('papers')
+      .orderBy('createdAt', 'desc')
+      .get();
+
+    const searchText = options.searchText?.trim().toLowerCase();
+    const keyword = options.keyword?.trim().toLowerCase();
+    const pageNumber = Math.max(options.pageNumber || 1, 1);
+    const pageSize = Math.min(Math.max(options.pageSize || 25, 1), 100);
+    const recentlyImportedCutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+
+    const filtered = snapshot.docs
+      .map((doc) => doc.data() as Paper)
+      .filter((paper) => {
+        const authors = paper.authors
+          .map((author) => typeof author === 'string' ? author : author.name)
+          .join(' ')
+          .toLowerCase();
+        const searchableText = [paper.title, paper.abstract, paper.doi, authors]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        const hasFullText = Boolean(paper.pdfUrl || paper.pdf?.storagePath);
+        const createdAt = Date.parse(paper.createdAt);
+
+        if (searchText && !searchableText.includes(searchText)) return false;
+        if (keyword && !searchableText.includes(keyword)) return false;
+        if (options.yearFrom !== undefined && (paper.year === undefined || paper.year < options.yearFrom)) return false;
+        if (options.yearTo !== undefined && (paper.year === undefined || paper.year > options.yearTo)) return false;
+        if (options.searchSourceId && paper.sourceId !== options.searchSourceId) return false;
+        if (options.importBatchId && paper.importBatchId !== options.importBatchId) return false;
+        if (options.doiState === 'has' && !paper.doi) return false;
+        if (options.doiState === 'missing' && paper.doi) return false;
+        if (options.fullTextState === 'has' && !hasFullText) return false;
+        if (options.fullTextState === 'missing' && hasFullText) return false;
+        if (options.recentlyImported && (!Number.isFinite(createdAt) || createdAt < recentlyImportedCutoff)) return false;
+        // Review-process assignment is stored outside the paper document in the current model.
+        // Keep this flag reserved until that relation is available rather than hiding imported papers.
+        if (options.onlyUnused) return true;
+        return true;
+      });
+
+    const totalCount = filtered.length;
+    const totalPages = Math.max(Math.ceil(totalCount / pageSize), 1);
+    const start = (pageNumber - 1) * pageSize;
+    const items = filtered.slice(start, start + pageSize).map((paper) => ({
+      id: paper.id,
+      title: paper.title,
+      authors: paper.authors.map((author) => typeof author === 'string' ? author : author.name).join(', '),
+      abstract: paper.abstract || '',
+      doi: paper.doi,
+      publicationYear: paper.year?.toString(),
+      publicationYearInt: paper.year,
+      source: paper.source,
+      searchSourceId: paper.sourceId,
+      importBatchId: paper.importBatchId,
+      fullTextAvailable: Boolean(paper.pdfUrl || paper.pdf?.storagePath),
+      pdfUrl: paper.pdfUrl,
+      fullTextRetrievalStatus: null,
+      fullTextRetrievalStatusText: null,
+      keywords: '',
+    }));
+
+    return {
+      items,
+      pageNumber,
+      pageSize,
+      totalCount,
+      totalPages,
     };
   }
 

@@ -80,6 +80,17 @@ npm start
 npm run typecheck
 \`\`\`
 
+## Paper discovery and import
+
+The current frontend paper-import dialog uses these authenticated endpoints:
+
+- `GET /api/works` — search Crossref works.
+- `GET /api/works/{doi}` — fetch DOI metadata. Crossref is tried first, with OpenAlex as a fallback for DOI records such as arXiv identifiers.
+- `POST /api/papers/import/doi` — import one DOI into a project; body: `{ doi, projectId, searchSourceId? }`.
+- `POST /api/papers/import/cross-ref` — search Crossref and import the first matching work into a project.
+
+Import endpoints require at least the `REVIEWER` project role. Configure `CROSSREF_BASE_URL` and `OPENALEX_BASE_URL` in `.env` when using non-default API gateways.
+
 ## Architecture & Migration
 Read the documentation in the `/docs` folder for detailed analysis of how the old relational architecture maps to the new NoSQL workflow.
 - `docs/OLD_SYSTEM_ANALYSIS.md`

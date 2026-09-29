@@ -29,6 +29,10 @@ const envSchema = z.object({
 
   // External APIs
   GROBID_URL: z.string().url().default('http://localhost:8070'),
+  CROSSREF_BASE_URL: z.string().url().default('https://api.crossref.org'),
+  CROSSREF_MAILTO: z.string().email().optional(),
+  OPENALEX_BASE_URL: z.string().url().default('https://api.openalex.org'),
+  OPENALEX_MAILTO: z.string().email().optional(),
   SEMANTIC_SCHOLAR_API_KEY: z.string().optional(),
   SEMANTIC_SCHOLAR_BASE_URL: z.string().url().default('https://api.semanticscholar.org/graph/v1/paper/search'),
 
