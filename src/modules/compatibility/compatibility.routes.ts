@@ -21,18 +21,6 @@ router.get('/api/notifications/unread-count', (_req: Request, res: Response) => 
   });
 });
 
-// 3. Project Membership
-router.get('/api/projects/:projectId/my-membership', (_req: Request, res: Response) => {
-  res.status(200).json({
-    isSuccess: true,
-    data: {
-      role: 1, // 1: Owner, 2: Admin, 3: Reviewer
-      roleText: 'Owner',
-    },
-    message: '',
-    errors: null,
-  });
-});
 
 // 4. Review Processes by Project
 router.get('/api/projects/:projectId/review-processes', (req: Request, res: Response) => {
@@ -109,12 +97,45 @@ router.get('/api/projects/:projectId/ai-setup/setup-details', (_req: Request, re
 });
 
 import { PaperFulltextController } from '../papers/paper-fulltext.controller.js';
+import { ScreeningController } from '../screening/screening.controller.js';
 import { upload } from '../../middleware/upload.middleware.js';
+import { requireAuth } from '../../middleware/auth.middleware.js';
 
 const paperFulltextController = new PaperFulltextController();
+const screeningController = new ScreeningController();
 
 // 7. Direct Paper FullText Upload (with and without /api prefix)
 router.post('/paper-fulltext/upload', upload.single('File'), paperFulltextController.uploadPdf);
 router.post('/api/paper-fulltext/upload', upload.single('File'), paperFulltextController.uploadPdf);
 
+// 8. Study Selection Legacy Bridge (bridges /api/study-selection/... to real screening logic)
+const bridgeProjectId = (req: Request, _res: Response, next: Function) => {
+  if (req.params.processId) {
+    req.params.projectId = req.params.processId.replace(/^rp_/, '');
+  }
+  next();
+};
+
+router.post(
+  '/api/study-selection/:processId/papers/:paperId/decision',
+  requireAuth,
+  bridgeProjectId,
+  screeningController.submitDecision
+);
+
+router.get(
+  '/api/study-selection/:processId/papers/:paperId/decisions',
+  requireAuth,
+  bridgeProjectId,
+  screeningController.getDecisions
+);
+
+router.post(
+  '/api/study-selection/:processId/papers/:paperId/resolve',
+  requireAuth,
+  bridgeProjectId,
+  screeningController.resolveConflict
+);
+
 export default router;
+

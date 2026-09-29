@@ -24,6 +24,7 @@ router.put('/:projectId', requireProjectRole('ADMIN'), validate(updateProjectSch
 router.delete('/:projectId', requireProjectRole('OWNER'), controller.delete);
 
 // Member operations
+router.get('/:projectId/my-membership', controller.getMyMembership);
 router.get('/:projectId/members', requireProjectRole('VIEWER'), controller.listMembers);
 router.post('/:projectId/members', requireProjectRole('ADMIN'), validate(addMemberSchema), controller.addMember);
 router.put('/:projectId/members/:userId', requireProjectRole('ADMIN'), validate(updateMemberRoleSchema), controller.updateMemberRole);

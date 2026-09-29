@@ -1,6 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { ProjectsService } from './projects.service.js';
+import { NotFoundError } from '../../shared/errors/app-error.js';
 
 export class ProjectsController {
   private projectsService = new ProjectsService();
@@ -117,4 +118,33 @@ export class ProjectsController {
       next(error);
     }
   };
+
+  getMyMembership = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      const userId = req.user!.uid;
+      const member = await this.projectsService.getMember(projectId, userId);
+      if (!member) {
+        throw new NotFoundError('Member not found in project');
+      }
+      const roleNumberMap: Record<string, number> = {
+        OWNER: 1,
+        ADMIN: 2,
+        REVIEWER: 3,
+        VIEWER: 4,
+      };
+      res.status(200).json({
+        success: true,
+        isSuccess: true,
+        data: {
+          role: member.role,
+          roleNumber: roleNumberMap[member.role] || 3,
+          roleText: member.role,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }
+
