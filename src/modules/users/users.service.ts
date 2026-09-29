@@ -34,85 +34,62 @@ export class UsersService {
 
     if (!userDoc.exists) return null;
 
-    const data = userDoc.data() || {};
-    return {
-      id: uid,
-      uid,
-      fullName: data.displayName || data.fullName || data.username || 'User',
-      displayName: data.displayName || data.fullName || data.username || 'User',
-      email: data.email || '',
-      username: data.username || data.email?.split('@')[0] || uid,
-      isActive: data.isActive !== undefined ? data.isActive : true,
-      role: data.globalRole || data.role || 'USER',
-      globalRole: data.globalRole || data.role || 'USER',
-      createdAt: data.createdAt,
-      updatedAt: data.updatedAt,
-      ...data,
-    };
+    return { uid, ...userDoc.data() };
   }
 
-  async listUsers(options?: { search?: string; isActive?: boolean }) {
+  async listUsers(params?: { search?: string; isActive?: boolean; pageNumber?: number; pageSize?: number }) {
+    const pageNumber = Number(params?.pageNumber) || 1;
+    const pageSize = Number(params?.pageSize) || 10;
+
     const snapshot = await db.collection('users').get();
-    let users = snapshot.docs.map((doc) => {
-      const data = doc.data() || {};
+    let allUsers = snapshot.docs.map((doc) => {
+      const data = doc.data();
       return {
         id: doc.id,
         uid: doc.id,
-        fullName: data.displayName || data.fullName || data.username || 'User',
+        fullName: data.displayName || data.fullName || data.username || doc.id,
+        name: data.displayName || data.fullName || data.username || doc.id,
+        displayName: data.displayName || data.fullName || data.username || doc.id,
         email: data.email || '',
-        username: data.username || data.email?.split('@')[0] || doc.id,
-        isActive: data.isActive !== undefined ? data.isActive : true,
-        role: data.globalRole || data.role || 'USER',
-        createdAt: data.createdAt || new Date().toISOString(),
-        updatedAt: data.updatedAt || new Date().toISOString(),
+        username: data.username || (data.email ? data.email.split('@')[0] : doc.id),
+        isActive: data.isActive !== false,
+        role: data.globalRole || 'USER',
+        globalRole: data.globalRole || 'USER',
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt,
       };
     });
 
-    if (options?.search) {
-      const q = options.search.toLowerCase();
-      users = users.filter(
+    if (params?.search?.trim()) {
+      const term = params.search.trim().toLowerCase();
+      allUsers = allUsers.filter(
         (u) =>
-          u.fullName.toLowerCase().includes(q) ||
-          u.email.toLowerCase().includes(q) ||
-          u.username.toLowerCase().includes(q)
+          u.fullName.toLowerCase().includes(term) ||
+          u.email.toLowerCase().includes(term) ||
+          u.username.toLowerCase().includes(term)
       );
     }
 
-    if (options?.isActive !== undefined) {
-      users = users.filter((u) => u.isActive === options.isActive);
-    }
+    const totalCount = allUsers.length;
+    const totalPages = Math.ceil(totalCount / pageSize) || 1;
+    const startIndex = (pageNumber - 1) * pageSize;
+    const items = allUsers.slice(startIndex, startIndex + pageSize);
 
-    return users;
+    return {
+      items,
+      pageNumber,
+      pageSize,
+      totalCount,
+      totalPages,
+    };
   }
 
-  async searchUsers(keyword?: string, projectId?: string) {
-    let memberIds: string[] = [];
-    if (projectId) {
-      const membersSnap = await db
-        .collection('projects')
-        .doc(projectId)
-        .collection('members')
-        .get();
-      memberIds = membersSnap.docs.map((d) => d.id);
-    }
-
-    const users = await this.listUsers({ search: keyword });
-    return users.map((u) => ({
-      id: u.id,
-      email: u.email,
-      username: u.username,
-      fullName: u.fullName,
-      isAlreadyMember: memberIds.includes(u.id),
+  async searchUsers(keyword?: string) {
+    const res = await this.listUsers({ search: keyword, pageSize: 20 });
+    return res.items.map((u) => ({
+      ...u,
+      isAlreadyMember: false,
     }));
-  }
-
-  async updateUserStatus(uid: string, isActive: boolean) {
-    const userRef = db.collection('users').doc(uid);
-    await userRef.update({
-      isActive,
-      updatedAt: new Date().toISOString(),
-    });
-    return { id: uid, isActive };
   }
 }
 

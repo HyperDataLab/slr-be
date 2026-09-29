@@ -43,6 +43,15 @@ Standard JSON Envelope:
 - `POST /api/review-processes/:reviewProcessId/papers` - Add selected project papers to the canonical review process (`rp_<projectId>`); repeated additions are skipped idempotently.
 - `POST /api/review-processes/:reviewProcessId/papers/add-from-filter-setting` - Add all papers matching a saved Paper Pool filter.
 
+### Study Selection Compatibility
+- `GET /api/study-selection/sp_<projectId>/assigned-papers` - Return papers transferred to the review process with frontend pagination and screening status.
+- `GET /api/study-selection/sp_<projectId>/title-abstract/papers` - Title/abstract screening queue.
+- `GET /api/study-selection/sp_<projectId>/full-text/papers` - Full-text screening queue.
+- `GET /api/study-selection/sp_<projectId>/statistics` - Live screening totals.
+- `GET /api/study-selection/sp_<projectId>/papers/:paperId` - Paper details and decisions.
+- `POST /api/study-selection/sp_<projectId>/papers/:paperId/decision` - Submit numeric frontend decision (`0 = Include`, `1 = Exclude`).
+- `GET /api/selection-criteria/process/sp_<projectId>` - Optional criteria projection; returns an empty collection until criteria persistence is configured.
+
 ### Members
 - `GET /api/projects/:projectId/members` - List project members.
 - `POST /api/projects/:projectId/members` - Invite or add a member.

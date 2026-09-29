@@ -1,0 +1,300 @@
+import type { NextFunction, Response } from 'express';
+import type { AuthenticatedRequest } from '../../shared/types/common.types.js';
+import { StudySelectionService } from './study-selection.service.js';
+import { getProjectIdFromStudySelectionId } from './study-selection.service.js';
+import { ScreeningService } from '../screening/screening.service.js';
+import type { ScreeningDecisionValue, ScreeningStage } from '../screening/screening.types.js';
+
+const success = <T>(data: T, message = '') => ({
+  success: true,
+  isSuccess: true,
+  data,
+  message,
+  errors: null,
+});
+
+const isGlobalAdmin = (req: AuthenticatedRequest) => req.user?.roles?.includes('ADMIN') ?? false;
+
+export class StudySelectionController {
+  private service = new StudySelectionService();
+  private screeningService = new ScreeningService();
+
+  getPhaseStatus = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { processId } = req.params;
+      const process = await this.service.getProcess(processId, req.user!.uid, isGlobalAdmin(req));
+      res.status(200).json(success({
+        currentPhase: 0,
+        currentPhaseText: 'Title/Abstract',
+        titleAbstractStarted: true,
+        titleAbstractCompleted: false,
+        fullTextStarted: false,
+        fullTextCompleted: false,
+        status: process.statusText,
+      }));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getById = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json(success(await this.service.getProcess(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      )));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getEligiblePapers = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json(success(await this.service.getEligiblePaperIds(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      )));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getStatistics = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json(success(await this.service.getStatistics(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      )));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getPapers = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const query = req.query;
+      const status = query.status === undefined ? undefined : Number(query.status);
+      const year = query.year === undefined ? undefined : Number(query.year);
+      const hasFullText = query.hasFullText === undefined ? undefined : String(query.hasFullText) === 'true';
+      const hasConflict = query.hasConflict === undefined ? undefined : String(query.hasConflict) === 'true';
+      const data = await this.service.getAssignedPapers(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        {
+          search: typeof query.search === 'string' ? query.search : undefined,
+          year: Number.isFinite(year) ? year : undefined,
+          status: Number.isFinite(status) ? status : undefined,
+          pageNumber: Number(query.pageNumber) || undefined,
+          pageSize: Number(query.pageSize) || undefined,
+          hasFullText,
+          hasConflict,
+        },
+      );
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getPaper = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.getPaper(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      );
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getConflicts = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json(success(await this.service.getConflicts(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      )));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getConflictsByPhase = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.getConflictsPage(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        {
+          pageNumber: Number(req.query.pageNumber) || undefined,
+          pageSize: Number(req.query.pageSize) || undefined,
+          search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        },
+      );
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getPaperDecisions = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.getPaperDecisions(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      );
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getPaperStatus = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.getPaperStatus(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      );
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getConflictDetail = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.getConflictDetail(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      );
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getConflictStatus = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.getConflictStatus(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      );
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getAiResult = (_req: AuthenticatedRequest, res: Response) => {
+    res.status(200).json(success(null));
+  };
+
+  getExclusionReasons = (_req: AuthenticatedRequest, res: Response) => {
+    res.status(200).json(success([]));
+  };
+
+  getReviewerDecisions = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const decisions = await this.service.getPaperDecisions(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      );
+      res.status(200).json(success(decisions.map((decision) => ({
+        reviewerId: decision.reviewerId,
+        reviewerName: decision.reviewerName,
+        decision,
+      }))));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  submitDecision = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const projectId = getProjectIdFromStudySelectionId(req.params.processId);
+      const phase = Number(req.body.phase) === 1 ? 'FULL_TEXT' : 'TITLE_ABSTRACT';
+      const decision = Number(req.body.decision) === 0
+        ? 'INCLUDE'
+        : Number(req.body.decision) === 1
+          ? 'EXCLUDE'
+          : 'UNCERTAIN';
+      await this.screeningService.submitDecision(
+        projectId,
+        req.params.paperId,
+        req.user!.uid,
+        {
+          stage: phase as ScreeningStage,
+          decision: decision as ScreeningDecisionValue,
+          exclusionReasonId: req.body.exclusionReasonId || undefined,
+          comment: req.body.reason || undefined,
+        },
+      );
+
+      const data = await this.service.getPaper(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      );
+      const submittedDecision = data.decisions[data.decisions.length - 1] || null;
+      res.status(201).json(success(submittedDecision, 'Screening decision submitted'));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  resolveConflict = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const projectId = getProjectIdFromStudySelectionId(req.params.processId);
+      const phase = Number(req.body.phase) === 1 ? 'FULL_TEXT' : 'TITLE_ABSTRACT';
+      const finalDecision = Number(req.body.finalDecision) === 0 ? 'INCLUDE' : 'EXCLUDE';
+      const result = await this.screeningService.resolveConflict(
+        projectId,
+        req.params.paperId,
+        req.user!.uid,
+        {
+          stage: phase as ScreeningStage,
+          finalDecision,
+          reason: req.body.resolutionNotes || undefined,
+          exclusionReasonId: req.body.exclusionReasonId || undefined,
+        },
+      );
+      res.status(200).json(success({
+        id: `${req.params.paperId}_resolution`,
+        studySelectionProcessId: req.params.processId,
+        paperTitle: '',
+        finalDecision: finalDecision === 'INCLUDE' ? 0 : 1,
+        finalDecisionText: finalDecision === 'INCLUDE' ? 'Include' : 'Exclude',
+        phase: phase === 'FULL_TEXT' ? 1 : 0,
+        phaseText: phase === 'FULL_TEXT' ? 'Full Text' : 'Title/Abstract',
+        resolutionNotes: req.body.resolutionNotes || null,
+        resolvedBy: req.user!.uid,
+        resolverName: req.user!.displayName || req.user!.email || req.user!.uid,
+        resolvedAt: new Date().toISOString(),
+        ...result,
+      }, 'Conflict resolved'));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getEmptyCriteria = (_req: AuthenticatedRequest, res: Response) => {
+    res.status(200).json(success([]));
+  };
+}

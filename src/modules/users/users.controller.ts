@@ -41,29 +41,20 @@ export class UsersController {
 
   list = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const pageNumber = parseInt(req.query.pageNumber as string) || 1;
-      const pageSize = parseInt(req.query.pageSize as string) || 10;
-      const search = (req.query.search as string) || undefined;
-      const isActive = req.query.isActive !== undefined ? req.query.isActive === 'true' : undefined;
-
-      const allUsers = await this.usersService.listUsers({ search, isActive });
-      const totalCount = allUsers.length;
-      const totalPages = Math.ceil(totalCount / pageSize);
-      const start = (pageNumber - 1) * pageSize;
-      const paginatedItems = allUsers.slice(start, start + pageSize);
+      const { search, isActive, pageNumber, pageSize } = req.query;
+      const result = await this.usersService.listUsers({
+        search: search as string,
+        isActive: isActive !== undefined ? isActive === 'true' : undefined,
+        pageNumber: pageNumber ? Number(pageNumber) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      });
 
       res.status(200).json({
         isSuccess: true,
         success: true,
         message: '',
         errors: null,
-        data: {
-          items: paginatedItems,
-          pageNumber,
-          pageSize,
-          totalCount,
-          totalPages,
-        },
+        data: result,
       });
     } catch (error) {
       next(error);
@@ -72,10 +63,9 @@ export class UsersController {
 
   search = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const keyword = (req.query.keyword as string) || (req.query.search as string) || '';
-      const projectId = (req.query.projectId as string) || undefined;
+      const { keyword } = req.query;
+      const users = await this.usersService.searchUsers(keyword as string);
 
-      const users = await this.usersService.searchUsers(keyword, projectId);
       res.status(200).json({
         isSuccess: true,
         success: true,
@@ -87,21 +77,4 @@ export class UsersController {
       next(error);
     }
   };
-
-  updateStatus = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-      const { userId } = req.params;
-      const { isActive } = req.body;
-      const result = await this.usersService.updateUserStatus(userId, Boolean(isActive));
-
-      res.status(200).json({
-        isSuccess: true,
-        success: true,
-        data: result,
-      });
-    } catch (error) {
-      next(error);
-    }
-  };
 }
-

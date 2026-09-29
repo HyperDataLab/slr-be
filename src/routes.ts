@@ -17,6 +17,7 @@ import notificationsRoutes from './modules/notifications/notifications.routes.js
 import uploadRoutes from './modules/upload/upload.routes.js';
 import invitationsRoutes from './modules/invitations/invitations.routes.js';
 import paperImportRoutes, { worksRouter as paperWorksRoutes } from './modules/paper-import/paper-import.routes.js';
+import paperDiscoveryRoutes from './modules/papers/paper-discovery.routes.js';
 import paperPoolRoutes, { paperPoolTopLevelRoutes } from './modules/paper-pool/paper-pool.routes.js';
 import { PaperFulltextController } from './modules/papers/paper-fulltext.controller.js';
 import { ScreeningController } from './modules/screening/screening.controller.js';
@@ -25,6 +26,8 @@ import { upload } from './middleware/upload.middleware.js';
 import { requireAuth } from './middleware/auth.middleware.js';
 import { validate } from './middleware/validation.middleware.js';
 import { ReviewProcessesController } from './modules/review-processes/review-processes.controller.js';
+import studySelectionRoutes from './modules/study-selection/study-selection.routes.js';
+import selectionCriteriaRoutes from './modules/study-selection/selection-criteria.routes.js';
 import {
   addPapersFromFilterSettingSchema,
   addSelectedPapersSchema,
@@ -50,6 +53,7 @@ router.use('/upload', uploadRoutes);
 router.use('/invitations', invitationsRoutes);
 // Legacy paper import/search contract used by the current frontend.
 router.use('/papers', paperImportRoutes);
+router.use('/papers', paperDiscoveryRoutes);
 router.get('/papers/:paperId', requireAuth, papersController.getByIdGlobal);
 router.use('/works', paperWorksRoutes);
 router.use('/', paperPoolTopLevelRoutes);
@@ -101,11 +105,14 @@ reviewProcessesRouter.post(
 reviewProcessesRouter.get('/:id', reviewProcessesController.getOverview);
 router.use('/review-processes', reviewProcessesRouter);
 
-// Study Selection bridge routes
+// Study Selection compatibility routes used by the current frontend.
+router.use('/study-selection', studySelectionRoutes);
+
+// Legacy decision routes continue to use the canonical screening service.
 const studySelectionRouter = Router();
 const bridgeProjectId = (req: any, _res: any, next: any) => {
   if (req.params.processId) {
-    req.params.projectId = req.params.processId.replace(/^rp_/, '');
+    req.params.projectId = req.params.processId.replace(/^(?:rp_|sp_)/, '');
   }
   next();
 };
@@ -128,6 +135,8 @@ studySelectionRouter.post(
   screeningController.resolveConflict
 );
 router.use('/study-selection', studySelectionRouter);
+
+router.use('/selection-criteria', selectionCriteriaRoutes);
 
 // Project top-level routes
 router.use('/projects', projectsRoutes);
