@@ -5,6 +5,7 @@ import masterSourcesRoutes from './modules/master-sources/master-sources.routes.
 import { MasterSourcesController } from './modules/master-sources/master-sources.controller.js';
 import exclusionReasonsRoutes from './modules/exclusion-reasons/exclusion-reasons.routes.js';
 import checklistTemplatesRoutes from './modules/checklist-templates/checklist-templates.routes.js';
+import reviewChecklistsRoutes from './modules/checklist-templates/review-checklists.routes.js';
 import usersRoutes from './modules/users/users.routes.js';
 import projectsRoutes from './modules/projects/projects.routes.js';
 import protocolRoutes from './modules/protocol/protocol.routes.js';
@@ -63,6 +64,7 @@ router.get('/master-sources/available', masterSourcesController.getAvailable);
 router.use('/exclusion-reason-libraries', exclusionReasonsRoutes);
 router.use('/checklist', checklistTemplatesRoutes);
 router.use('/checklist-templates', checklistTemplatesRoutes);
+router.use('/reviews', reviewChecklistsRoutes);
 router.use('/users', usersRoutes);
 router.use('/notifications', notificationsRoutes);
 router.use('/upload', uploadRoutes);
