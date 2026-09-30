@@ -18,6 +18,7 @@ router.use(requireAuth);
 // Project operations
 router.get('/', controller.list);
 router.get('/my', controller.list);
+router.get('/export/excel', controller.exportExcel);
 router.post('/', validate(createProjectSchema), controller.create);
 router.get('/:projectId', requireProjectRole('VIEWER'), controller.getById);
 router.put('/:projectId', requireProjectRole('ADMIN'), validate(updateProjectSchema), controller.update);

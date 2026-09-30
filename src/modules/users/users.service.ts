@@ -91,5 +91,72 @@ export class UsersService {
       isAlreadyMember: false,
     }));
   }
+
+  async updateUserProfile(userId: string, data: { fullName?: string; email?: string; username?: string }) {
+    const userRef = db.collection('users').doc(userId);
+    const doc = await userRef.get();
+    if (!doc.exists) return null;
+
+    const existing: Record<string, any> = doc.data() || {};
+    const updated: Record<string, any> = {
+      ...existing,
+      displayName: data.fullName || existing.displayName || existing.fullName,
+      fullName: data.fullName || existing.fullName || existing.displayName,
+      email: data.email || existing.email,
+      username: data.username || existing.username,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await userRef.set(updated, { merge: true });
+
+    return {
+      id: userId,
+      uid: userId,
+      fullName: updated.fullName || updated.displayName || userId,
+      name: updated.fullName || updated.displayName || userId,
+      displayName: updated.fullName || updated.displayName || userId,
+      email: updated.email || '',
+      username: updated.username || userId,
+      isActive: updated.isActive !== false,
+      role: updated.globalRole || 'USER',
+      globalRole: updated.globalRole || 'USER',
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
+    };
+  }
+
+  async toggleUserStatus(userId: string) {
+    const userRef = db.collection('users').doc(userId);
+    const doc = await userRef.get();
+    if (!doc.exists) return null;
+
+    const existing: Record<string, any> = doc.data() || {};
+    const newStatus = existing.isActive === false ? true : false;
+    await userRef.set({ isActive: newStatus, updatedAt: new Date().toISOString() }, { merge: true });
+
+    return {
+      id: userId,
+      uid: userId,
+      fullName: existing.displayName || existing.fullName || userId,
+      name: existing.displayName || existing.fullName || userId,
+      displayName: existing.displayName || existing.fullName || userId,
+      email: existing.email || '',
+      username: existing.username || userId,
+      isActive: newStatus,
+      role: existing.globalRole || 'USER',
+      globalRole: existing.globalRole || 'USER',
+      createdAt: existing.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  async exportUsersCsv(): Promise<string> {
+    const { items } = await this.listUsers({ pageSize: 1000 });
+    const header = 'ID,Full Name,Username,Email,Role,Status,Created At\n';
+    const rows = items.map((u) =>
+      `"${u.id}","${u.fullName}","${u.username}","${u.email}","${u.role}","${u.isActive ? 'Active' : 'Inactive'}","${u.createdAt || ''}"`
+    ).join('\n');
+    return header + rows;
+  }
 }
 
