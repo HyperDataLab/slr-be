@@ -65,6 +65,14 @@ export const getDevAuthAccounts = (): DevAuthAccount[] => [
     password: env.SEED_REVIEWER_PASSWORD,
     aliases: ['reviewer', 'janedoe'],
   },
+  {
+    uid: 'leader_user',
+    email: 'leader@slr.local',
+    displayName: 'Project Leader',
+    globalRole: 'USER',
+    password: env.SEED_REVIEWER_PASSWORD,
+    aliases: ['leader'],
+  },
   ...getExtraDevAuthAccounts(),
 ];
 

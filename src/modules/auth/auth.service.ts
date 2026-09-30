@@ -69,6 +69,26 @@ export class AuthService {
     };
   }
 
+  async quickLogin(keyLogin: string) {
+    if (!env.DEV_AUTH_ENABLED || env.NODE_ENV === 'production') {
+      throw new UnauthorizedError('Quick login is available only in development');
+    }
+
+    const account = findDevAuthAccountByLogin(keyLogin);
+    if (!account) {
+      throw new UnauthorizedError('Unknown development account');
+    }
+
+    return {
+      userId: account.uid,
+      username: account.displayName,
+      email: account.email,
+      accessToken: `dev-${account.uid}`,
+      accessTokenExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      role: account.globalRole,
+    };
+  }
+
   async googleLogin(idToken: string) {
     if (!idToken?.trim()) {
       throw new UnauthorizedError('Google ID token is required');

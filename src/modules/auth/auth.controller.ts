@@ -22,6 +22,21 @@ export class AuthController {
     }
   };
 
+  quickLogin = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.authService.quickLogin(req.body.keyLogin);
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        message: 'Quick login successful',
+        errors: [],
+        data,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   register = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await this.authService.register(req.body);

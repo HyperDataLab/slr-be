@@ -32,8 +32,19 @@ export async function seedDatabase() {
     updatedAt: now,
   };
 
+  const leaderUser = {
+    uid: 'leader_user',
+    email: 'leader@slr.local',
+    displayName: 'Project Leader',
+    username: 'leader',
+    globalRole: 'USER',
+    createdAt: now,
+    updatedAt: now,
+  };
+
   await db.collection('users').doc(adminUser.uid).set(adminUser);
   await db.collection('users').doc(reviewerUser.uid).set(reviewerUser);
+  await db.collection('users').doc(leaderUser.uid).set(leaderUser);
 
   // Try creating in Firebase Auth if supported (ignoring error if already exists or in emulator)
   try {
@@ -58,6 +69,17 @@ export async function seedDatabase() {
     // Ignore if exists
   }
 
+  try {
+    await auth.createUser({
+      uid: leaderUser.uid,
+      email: leaderUser.email,
+      displayName: leaderUser.displayName,
+      password: env.SEED_REVIEWER_PASSWORD,
+    });
+  } catch (e) {
+    // Ignore if exists
+  }
+
   // 2. Seed Projects
   const project1Id = 'proj_ai_se_2026';
   const project1Ref = db.collection('projects').doc(project1Id);
@@ -68,8 +90,8 @@ export async function seedDatabase() {
     description: 'A comprehensive review examining the adoption, efficacy, and challenges of LLMs in software development workflows.',
     domain: 'Computer Science / Software Engineering',
     status: 'SCREENING',
-    ownerId: adminUser.uid,
-    memberUserIds: [adminUser.uid, reviewerUser.uid],
+    ownerId: leaderUser.uid,
+    memberUserIds: [adminUser.uid, leaderUser.uid, reviewerUser.uid],
     createdAt: now,
     updatedAt: now,
   });
@@ -86,6 +108,14 @@ export async function seedDatabase() {
     userId: reviewerUser.uid,
     role: 'REVIEWER',
     email: reviewerUser.email,
+    joinedAt: now,
+  });
+
+  await project1Ref.collection('members').doc(leaderUser.uid).set({
+    userId: leaderUser.uid,
+    role: 'OWNER',
+    email: leaderUser.email,
+    fullName: leaderUser.displayName,
     joinedAt: now,
   });
 
