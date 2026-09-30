@@ -1,0 +1,314 @@
+import axios from 'axios';
+import { db } from '../../config/firebase.js';
+import { env } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
+import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
+import { DeduplicationService } from '../deduplication/deduplication.service.js';
+import { PapersService } from '../papers/papers.service.js';
+
+export interface CrossrefAuthor {
+  given?: string;
+  family?: string;
+  ORCID?: string;
+  affiliation?: Array<{ name: string }>;
+}
+
+export interface CrossrefDate {
+  'date-parts'?: number[][];
+  'date-time'?: string;
+  timestamp?: number;
+}
+
+export interface CrossrefWork {
+  DOI?: string;
+  title?: string[];
+  author?: CrossrefAuthor[];
+  abstract?: string;
+  publisher?: string;
+  'container-title'?: string[];
+  type?: string;
+  URL?: string;
+  score?: number;
+  created?: CrossrefDate;
+  issued?: CrossrefDate;
+  published?: CrossrefDate;
+  'published-print'?: CrossrefDate;
+  'published-online'?: CrossrefDate;
+  'is-referenced-by-count'?: number;
+}
+
+interface OpenAlexWork {
+  display_name?: string;
+  title?: string;
+  doi?: string;
+  publication_year?: number;
+  publication_date?: string;
+  type?: string;
+  primary_location?: {
+    source?: {
+      display_name?: string;
+    };
+  };
+  authorships?: Array<{
+    author?: {
+      display_name?: string;
+      orcid?: string;
+    };
+    institutions?: Array<{ display_name?: string }>;
+  }>;
+  abstract_inverted_index?: Record<string, number[]>;
+}
+
+export interface CrossrefWorkDto extends CrossrefWork {
+  DOI: string;
+  title: string[];
+  isImported: boolean;
+}
+
+interface CrossrefMessageList {
+  'items-per-page': number;
+  query?: {
+    'start-index': number;
+    'search-terms'?: string;
+  };
+  'total-results': number;
+  'next-cursor'?: string;
+  items: CrossrefWork[];
+}
+
+export interface PaperImportResult {
+  importBatchId: string | null;
+  totalRecords: number;
+  importedRecords: number;
+  duplicateRecords: number;
+  skippedRecords: number;
+  updatedRecords: number;
+  errors: string[];
+  importedPaperIds: string[];
+}
+
+export interface CrossrefQuery {
+  query?: string;
+  queryAuthor?: string;
+  queryTitle?: string;
+  rows?: number;
+  offset?: number;
+  cursor?: string;
+  sort?: string;
+  order?: string;
+}
+
+const deduplicationService = new DeduplicationService();
+
+export function normalizeDoiInput(doi: string): string {
+  const normalized = deduplicationService.normalizeDoi(doi);
+  if (!normalized || !/^10\.\d{4,9}\/\S+$/i.test(normalized)) {
+    throw new BadRequestError('A valid DOI is required', 'INVALID_DOI');
+  }
+  return normalized;
+}
+
+function getYear(work: CrossrefWork): number | undefined {
+  const date = work.published || work['published-print'] || work['published-online'] || work.issued || work.created;
+  const year = date?.['date-parts']?.[0]?.[0];
+  return typeof year === 'number' ? year : undefined;
+}
+
+function stripMarkup(value?: string): string {
+  return (value || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function authorName(author: CrossrefAuthor): string {
+  return [author.given, author.family].filter(Boolean).join(' ').trim();
+}
+
+function reconstructOpenAlexAbstract(index?: Record<string, number[]>): string | undefined {
+  if (!index) return undefined;
+
+  return Object.entries(index)
+    .flatMap(([word, positions]) => positions.map((position) => ({ word, position })))
+    .sort((left, right) => left.position - right.position)
+    .map(({ word }) => word)
+    .join(' ');
+}
+
+export function mapOpenAlexWorkToCrossrefWork(work: OpenAlexWork, fallbackDoi: string): CrossrefWork {
+  const normalizedDoi = deduplicationService.normalizeDoi(work.doi) || normalizeDoiInput(fallbackDoi);
+  const dateParts = work.publication_date?.split('-').map(Number).filter(Number.isFinite);
+
+  return {
+    DOI: normalizedDoi,
+    title: work.display_name || work.title ? [work.display_name || work.title || ''] : [],
+    abstract: reconstructOpenAlexAbstract(work.abstract_inverted_index),
+    author: (work.authorships || []).map((authorship) => ({
+      given: authorship.author?.display_name,
+      affiliation: authorship.institutions?.map((institution) => ({ name: institution.display_name || '' })),
+      ORCID: authorship.author?.orcid,
+    })),
+    'container-title': work.primary_location?.source?.display_name
+      ? [work.primary_location.source.display_name]
+      : undefined,
+    type: work.type,
+    published: dateParts?.length ? { 'date-parts': [dateParts] } : work.publication_year ? { 'date-parts': [[work.publication_year]] } : undefined,
+  };
+}
+
+export function mapCrossrefWorkToPaper(work: CrossrefWork, searchSourceId?: string) {
+  const doi = normalizeDoiInput(work.DOI || '');
+  const title = work.title?.find(Boolean)?.trim();
+
+  if (!title) {
+    throw new BadRequestError('Crossref returned a record without a title', 'INVALID_CROSSREF_METADATA');
+  }
+
+  return {
+    title,
+    abstract: stripMarkup(work.abstract),
+    authors: (work.author || []).map((author) => ({
+      name: authorName(author),
+      affiliation: author.affiliation?.map((item) => item.name).filter(Boolean).join('; ') || undefined,
+    })).filter((author) => author.name),
+    doi,
+    year: getYear(work),
+    journal: work['container-title']?.find(Boolean) || work.publisher || '',
+    source: 'CROSSREF',
+    sourceId: searchSourceId,
+  };
+}
+
+export function mapCrossrefWorkToDto(work: CrossrefWork, isImported = false): CrossrefWorkDto {
+  return {
+    ...work,
+    DOI: normalizeDoiInput(work.DOI || ''),
+    title: work.title || [],
+    isImported,
+  };
+}
+
+export class PaperImportService {
+  private papersService = new PapersService();
+
+  private get headers(): Record<string, string> {
+    return {
+      Accept: 'application/json',
+      'User-Agent': env.CROSSREF_MAILTO ? `SLR System (mailto:${env.CROSSREF_MAILTO})` : 'SLR System',
+    };
+  }
+
+  private get openAlexHeaders(): Record<string, string> {
+    return {
+      Accept: 'application/json',
+      'User-Agent': env.OPENALEX_MAILTO ? `SLR System (mailto:${env.OPENALEX_MAILTO})` : 'SLR System',
+    };
+  }
+
+  private async getOpenAlexWork(doi: string): Promise<CrossrefWork> {
+    const normalizedDoi = normalizeDoiInput(doi);
+    const response = await axios.get<OpenAlexWork>(
+      `${env.OPENALEX_BASE_URL}/works/https://doi.org/${normalizedDoi}`,
+      { headers: this.openAlexHeaders, timeout: 15000 },
+    );
+    return mapOpenAlexWorkToCrossrefWork(response.data, normalizedDoi);
+  }
+
+  private async getWorkByDoi(doi: string): Promise<CrossrefWork> {
+    const normalizedDoi = normalizeDoiInput(doi);
+
+    try {
+      const response = await axios.get<{ message: CrossrefWork }>(
+        `${env.CROSSREF_BASE_URL}/works/${encodeURIComponent(normalizedDoi)}`,
+        { headers: this.headers, timeout: 15000 },
+      );
+      return response.data.message;
+    } catch (error) {
+      logger.error({ err: error, doi: normalizedDoi }, 'Crossref DOI lookup failed');
+      if (axios.isAxiosError(error) && error.response?.status === 404) {
+        try {
+          return await this.getOpenAlexWork(normalizedDoi);
+        } catch (fallbackError) {
+          logger.error({ err: fallbackError, doi: normalizedDoi }, 'OpenAlex DOI fallback failed');
+          throw new NotFoundError(`No scholarly metadata found for DOI ${normalizedDoi}`, 'DOI_NOT_FOUND');
+        }
+      }
+      throw new BadRequestError('Crossref lookup failed. Please try again later.', 'CROSSREF_LOOKUP_FAILED');
+    }
+  }
+
+  async importByDoi(projectId: string, doi: string, searchSourceId?: string): Promise<PaperImportResult> {
+    const work = await this.getWorkByDoi(doi);
+    const paper = mapCrossrefWorkToPaper(work, searchSourceId);
+    const result = await this.papersService.importBatch(projectId, 'CROSSREF', [paper]);
+
+    return {
+      importBatchId: result.batchId,
+      totalRecords: 1,
+      importedRecords: result.importedCount,
+      duplicateRecords: 0,
+      skippedRecords: 0,
+      updatedRecords: 0,
+      errors: [],
+      importedPaperIds: result.importedPaperIds,
+    };
+  }
+
+  async searchWorks(query: CrossrefQuery, projectId?: string) {
+    const rows = Math.min(Math.max(query.rows || 20, 1), 100);
+    const params: Record<string, string | number> = { rows };
+
+    if (query.query) params['query.bibliographic'] = query.query;
+
+    if (query.queryAuthor) params['query.author'] = query.queryAuthor;
+    if (query.queryTitle) params['query.title'] = query.queryTitle;
+    if (query.sort) params.sort = query.sort;
+    if (query.order) params.order = query.order;
+    if (query.cursor) {
+      params.cursor = query.cursor;
+    } else if (query.offset !== undefined) {
+      params.offset = query.offset;
+    }
+
+    try {
+      const response = await axios.get<{ message: CrossrefMessageList }>(
+        `${env.CROSSREF_BASE_URL}/works`,
+        { params, headers: this.headers, timeout: 15000 },
+      );
+
+      const importedDois = new Set<string>();
+      if (projectId) {
+        const papers = await db.collection('projects').doc(projectId).collection('papers').get();
+        for (const paper of papers.docs) {
+          const doi = deduplicationService.normalizeDoi(paper.data().doi);
+          if (doi) importedDois.add(doi);
+        }
+      }
+
+      const message = response.data.message;
+      return {
+        'items-per-page': message['items-per-page'],
+        query: message.query,
+        'total-results': message['total-results'],
+        'next-cursor': message['next-cursor'],
+        items: message.items.filter((work) => Boolean(work.DOI)).map((work) => {
+          const doi = deduplicationService.normalizeDoi(work.DOI);
+          return mapCrossrefWorkToDto(work, Boolean(doi && importedDois.has(doi)));
+        }),
+      };
+    } catch (error) {
+      logger.error({ err: error, query }, 'Crossref works search failed');
+      throw new BadRequestError('Crossref search failed. Please try again later.', 'CROSSREF_SEARCH_FAILED');
+    }
+  }
+
+  async getWorkDetail(doi: string, projectId?: string): Promise<CrossrefWorkDto> {
+    const work = await this.getWorkByDoi(doi);
+    let isImported = false;
+
+    if (projectId) {
+      const normalizedDoi = normalizeDoiInput(work.DOI || doi);
+      const papers = await db.collection('projects').doc(projectId).collection('papers').get();
+      isImported = papers.docs.some((paper) => deduplicationService.normalizeDoi(paper.data().doi) === normalizedDoi);
+    }
+
+    return mapCrossrefWorkToDto(work, isImported);
+  }
+}

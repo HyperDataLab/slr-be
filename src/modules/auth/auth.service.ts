@@ -1,6 +1,8 @@
 import { auth, db } from '../../config/firebase.js';
 import { logger } from '../../config/logger.js';
 import { env } from '../../config/env.js';
+import { UnauthorizedError } from '../../shared/errors/app-error.js';
+import { findDevAuthAccountByLogin, findDevAuthAccountByUid } from './dev-auth.js';
 
 export class AuthService {
   async register(data: { fullName: string; email: string; username?: string; password?: string }) {
@@ -36,98 +38,105 @@ export class AuthService {
     };
   }
 
-  async login(keyLogin: string, _password?: string) {
-    // In dev / emulator mode, generate custom token or mock token for instant login
-    let uid = keyLogin.includes('@') ? keyLogin.replace(/[^a-zA-Z0-9]/g, '_') : keyLogin;
-    let email = keyLogin.includes('@') ? keyLogin : `${keyLogin}@test.local`;
-    let displayName = keyLogin;
-
-    try {
-      const userRecord = await auth.getUserByEmail(keyLogin).catch(() => null);
-      if (userRecord) {
-        uid = userRecord.uid;
-        email = userRecord.email || email;
-        displayName = userRecord.displayName || displayName;
-      } else {
-        const userByDoc = await db.collection('users').doc(keyLogin).get();
-        if (userByDoc.exists) {
-          const u = userByDoc.data()!;
-          uid = userByDoc.id;
-          email = u.email || email;
-          displayName = u.displayName || displayName;
-        } else {
-          const userSnap = await db.collection('users').where('email', '==', keyLogin).limit(1).get();
-          if (!userSnap.empty) {
-            const u = userSnap.docs[0].data();
-            uid = userSnap.docs[0].id;
-            email = u.email || email;
-            displayName = u.displayName || displayName;
-          } else {
-            const userSnapName = await db.collection('users').where('username', '==', keyLogin).limit(1).get();
-            if (!userSnapName.empty) {
-              const u = userSnapName.docs[0].data();
-              uid = userSnapName.docs[0].id;
-              email = u.email || email;
-              displayName = u.displayName || displayName;
-            }
-          }
-        }
-      }
-    } catch (err) {
-      // Ignored in emulator
+  async login(keyLogin?: string, password?: string) {
+    if (!keyLogin?.trim()) {
+      throw new UnauthorizedError('Username or email is required');
     }
 
-    const token = `dev-${uid}`;
+    if (!env.DEV_AUTH_ENABLED || env.NODE_ENV === 'production') {
+      throw new UnauthorizedError('Password login is disabled; use Firebase Authentication');
+    }
+
+    const account = findDevAuthAccountByLogin(keyLogin);
+    if (!account) {
+      throw new UnauthorizedError('Invalid development credentials');
+    }
+
+    if (account.password && password !== account.password) {
+      throw new UnauthorizedError('Invalid development credentials');
+    }
+
+    const token = `dev-${account.uid}`;
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
     return {
-      userId: uid,
-      username: displayName,
-      email,
+      userId: account.uid,
+      username: account.displayName,
+      email: account.email,
       accessToken: token,
       accessTokenExpiresAt: expiresAt,
-      role: keyLogin.includes('admin') ? 'ADMIN' : 'USER',
+      role: account.globalRole,
+    };
+  }
+
+  async quickLogin(keyLogin: string) {
+    if (!env.DEV_AUTH_ENABLED || env.NODE_ENV === 'production') {
+      throw new UnauthorizedError('Quick login is available only in development');
+    }
+
+    const account = findDevAuthAccountByLogin(keyLogin);
+    if (!account) {
+      throw new UnauthorizedError('Unknown development account');
+    }
+
+    return {
+      userId: account.uid,
+      username: account.displayName,
+      email: account.email,
+      accessToken: `dev-${account.uid}`,
+      accessTokenExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      role: account.globalRole,
     };
   }
 
   async googleLogin(idToken: string) {
-    let uid = `google_user_${Date.now()}`;
-    let email = 'google_user@test.local';
-    let displayName = 'Google User';
+    if (!idToken?.trim()) {
+      throw new UnauthorizedError('Google ID token is required');
+    }
 
     try {
       const decoded = await auth.verifyIdToken(idToken);
-      uid = decoded.uid;
-      email = decoded.email || email;
-      displayName = decoded.name || displayName;
+      const roles = Array.isArray(decoded.roles) ? decoded.roles : [];
+      const role = roles.includes('ADMIN') || decoded.globalRole === 'ADMIN' ? 'ADMIN' : 'USER';
+      const expiresAt = decoded.exp
+        ? new Date(decoded.exp * 1000).toISOString()
+        : new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+      return {
+        userId: decoded.uid,
+        username: decoded.name || decoded.email || decoded.uid,
+        email: decoded.email || '',
+        accessToken: idToken,
+        accessTokenExpiresAt: expiresAt,
+        role,
+      };
     } catch (err) {
-      logger.warn({ err }, 'Google ID Token verify fallback for dev');
+      logger.warn({ err }, 'Google ID Token verification failed');
+      throw new UnauthorizedError('Invalid or expired Google ID token');
     }
-
-    const token = `dev-${uid}`;
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-
-    return {
-      userId: uid,
-      username: displayName,
-      email,
-      accessToken: token,
-      accessTokenExpiresAt: expiresAt,
-      role: 'USER',
-    };
   }
 
   async refresh(currentUid?: string) {
-    const uid = currentUid || 'dev-user';
+    if (!env.DEV_AUTH_ENABLED || env.NODE_ENV === 'production') {
+      throw new UnauthorizedError('Development token refresh is disabled');
+    }
+
+    const account = currentUid
+      ? findDevAuthAccountByUid(currentUid)
+      : findDevAuthAccountByLogin(env.DEV_AUTH_EMAIL || 'admin');
+    if (!account) {
+      throw new UnauthorizedError('Development authentication is not configured');
+    }
+
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
     return {
-      userId: uid,
-      username: uid,
-      email: `${uid}@test.local`,
-      accessToken: `dev-${uid}`,
+      userId: account.uid,
+      username: account.displayName,
+      email: account.email,
+      accessToken: `dev-${account.uid}`,
       accessTokenExpiresAt: expiresAt,
-      role: 'USER',
+      role: account.globalRole,
     };
   }
 }

@@ -14,14 +14,50 @@ export interface ProjectData {
   updatedAt: string;
 }
 
+export function getActivatedProjectStatus(status: ProjectData['status']): ProjectData['status'] {
+  return status === 'PLANNING' ? 'IDENTIFICATION' : status;
+}
+
+export function formatProject(p: any): ProjectData & {
+  title: string;
+  code: string;
+  modifiedAt: string;
+  statusText: string;
+} {
+  const title = p.title || p.name || 'Untitled Project';
+  const modifiedAt = p.modifiedAt || p.updatedAt || p.createdAt || new Date().toISOString();
+  const createdAt = p.createdAt || new Date().toISOString();
+  const code = p.code || (p.id ? p.id.slice(0, 8).toUpperCase() : 'PRJ');
+  const statusText = p.statusText || (
+    p.status === 'PLANNING' || p.status === 'DRAFT'
+      ? 'Draft'
+      : p.status === 'COMPLETED'
+        ? 'Completed'
+        : 'Active'
+  );
+  const statusNumber = p.status === 'COMPLETED' ? 2 : 1;
+
+  return {
+    ...p,
+    title,
+    name: p.name || title,
+    code,
+    status: (typeof p.status === 'number' ? p.status : statusNumber) as any,
+    statusText,
+    createdAt,
+    modifiedAt,
+    updatedAt: p.updatedAt || modifiedAt,
+  };
+}
+
 export class ProjectsService {
-  async createProject(userId: string, data: { name: string; description?: string; domain?: string }): Promise<ProjectData> {
+  async createProject(userId: string, data: { name?: string; title?: string; description?: string; domain?: string }): Promise<ProjectData> {
     const projectRef = db.collection('projects').doc();
     const now = new Date().toISOString();
 
     const projectData: ProjectData = {
       id: projectRef.id,
-      name: data.name,
+      name: (data.name || data.title || 'Untitled Project').trim(),
       description: data.description || '',
       domain: data.domain || '',
       status: 'PLANNING',
@@ -60,7 +96,7 @@ export class ProjectsService {
 
     await batch.commit();
 
-    return projectData;
+    return formatProject(projectData);
   }
 
   async listUserProjects(userId: string): Promise<ProjectData[]> {
@@ -69,7 +105,7 @@ export class ProjectsService {
       .where('memberUserIds', 'array-contains', userId)
       .get();
 
-    return snapshot.docs.map((doc) => doc.data() as ProjectData);
+    return snapshot.docs.map((doc) => formatProject(doc.data()));
   }
 
   async getProject(projectId: string): Promise<ProjectData> {
@@ -77,7 +113,7 @@ export class ProjectsService {
     if (!doc.exists) {
       throw new NotFoundError(`Project with ID ${projectId} not found`);
     }
-    return doc.data() as ProjectData;
+    return formatProject(doc.data());
   }
 
   async updateProject(
@@ -96,7 +132,30 @@ export class ProjectsService {
     };
 
     await projectRef.update(updates);
-    return { ...(doc.data() as ProjectData), ...updates };
+    return formatProject({ ...(doc.data() as ProjectData), ...updates });
+  }
+
+  async activateProject(projectId: string): Promise<ProjectData> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const doc = await projectRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+
+    const project = doc.data() as ProjectData;
+    const status = getActivatedProjectStatus(project.status);
+
+    if (status === project.status) {
+      return formatProject(project);
+    }
+
+    const updates = {
+      status,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await projectRef.update(updates);
+    return formatProject({ ...project, ...updates });
   }
 
   async deleteProject(projectId: string, userId: string): Promise<void> {
@@ -205,4 +264,19 @@ export class ProjectsService {
     await batch.commit();
     return { success: true };
   }
+
+  async getMember(projectId: string, userId: string) {
+    const memberDoc = await db.collection('projects').doc(projectId).collection('members').doc(userId).get();
+    if (!memberDoc.exists) {
+      return null;
+    }
+    const data = memberDoc.data()!;
+    return {
+      userId,
+      role: data.role as ProjectRole,
+      email: data.email || '',
+      joinedAt: data.joinedAt,
+    };
+  }
 }
+

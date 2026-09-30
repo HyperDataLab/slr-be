@@ -5,6 +5,7 @@ const router = Router();
 const controller = new AuthController();
 
 router.post('/login', controller.login);
+router.post('/dev/quick-login', controller.quickLogin);
 router.post('/register', controller.register);
 router.post('/google/login', controller.googleLogin);
 router.post('/refresh', controller.refresh);

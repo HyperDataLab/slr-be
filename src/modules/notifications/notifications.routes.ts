@@ -8,6 +8,7 @@ const controller = new NotificationsController();
 router.use(requireAuth);
 
 router.get('/', controller.list);
+router.get('/unread-count', controller.getUnreadCount);
 router.patch('/:notificationId/read', controller.markAsRead);
 
 export default router;

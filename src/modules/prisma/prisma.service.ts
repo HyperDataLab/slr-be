@@ -1,7 +1,60 @@
 import { db } from '../../config/firebase.js';
-import { PrismaStatistics, PrismaReport } from './prisma.types.js';
+import { PrismaStatistics, PrismaReport, PrismaFormattedReport } from './prisma.types.js';
 
 export class PrismaService {
+  formatReport(report: PrismaReport): PrismaFormattedReport {
+    return {
+      id: report.id,
+      reviewProcessId: report.projectId,
+      projectId: report.projectId,
+      version: String(report.version),
+      generatedAt: report.generatedAt,
+      createdAt: report.generatedAt,
+      modifiedAt: report.generatedAt,
+      generatedBy: report.generatedBy,
+      notes: report.notes ?? null,
+      statistics: report.statistics,
+      nodes: [
+        {
+          stage: 'RecordsIdentified',
+          total: report.statistics.recordsIdentified,
+          sideBox: {
+            stage: 'DuplicateRecordsRemoved',
+            total: report.statistics.duplicatesRemoved,
+          },
+        },
+        {
+          stage: 'RecordsScreened',
+          total: report.statistics.recordsScreenedTitleAbstract,
+          sideBox: {
+            stage: 'RecordsExcluded',
+            total: report.statistics.recordsExcludedTitleAbstract,
+          },
+        },
+        {
+          stage: 'ReportsSoughtForRetrieval',
+          total: report.statistics.reportsSoughtForRetrieval,
+          sideBox: {
+            stage: 'ReportsNotRetrieved',
+            total: report.statistics.reportsNotRetrieved,
+          },
+        },
+        {
+          stage: 'ReportsAssessed',
+          total: report.statistics.reportsAssessedForEligibility,
+          sideBox: {
+            stage: 'ReportsExcluded',
+            total: report.statistics.reportsExcludedFullText,
+          },
+        },
+      ],
+      included: {
+        stage: 'StudiesIncludedInReview',
+        total: report.statistics.studiesIncluded,
+      },
+    };
+  }
+
   async calculateLiveStatistics(projectId: string): Promise<PrismaStatistics> {
     const papersRef = db.collection('projects').doc(projectId).collection('papers');
 
@@ -12,10 +65,6 @@ export class PrismaService {
     // Duplicates removed
     const duplicatesSnap = await papersRef.where('isDuplicate', '==', true).count().get();
     const duplicatesRemoved = duplicatesSnap.data().count;
-
-    // The remaining logic requires examining the status of the papers.
-    // Instead of doing many count queries which might overlap, we can do 
-    // grouped counts or just a few specific count queries.
 
     const [
       titleAbstractSnap,
@@ -30,39 +79,36 @@ export class PrismaService {
     ]);
 
     const recordsScreenedTitleAbstract = recordsIdentified - duplicatesRemoved;
-    
-    // For a precise calculation, we should look at screeningDecisions or status.
-    // Simplifying based on statuses:
-    // Any paper that reached FULL_TEXT, INCLUDED, or was EXCLUDED at TITLE_ABSTRACT.
-    // Without sub-status for EXCLUDED_AT_STAGE, we might need a composite query or just use the total EXCLUDED
-    // Assuming reportsSoughtForRetrieval = papers that passed TITLE_ABSTRACT
     const passedTitleAbstract = fullTextSnap.data().count + includedSnap.data().count;
-    
-    const reportsAssessedForEligibility = passedTitleAbstract; // assuming all are retrieved for now
+    const reportsAssessedForEligibility = passedTitleAbstract;
     const studiesIncluded = includedSnap.data().count;
-
-    // To be perfectly accurate based on actual decisions, we would use an aggregation pipeline,
-    // but Firestore doesn't have it natively. Using count() is the next best thing.
 
     return {
       recordsIdentified,
       duplicatesRemoved,
       recordsScreenedTitleAbstract,
-      recordsExcludedTitleAbstract: recordsScreenedTitleAbstract - passedTitleAbstract,
+      recordsExcludedTitleAbstract: Math.max(0, recordsScreenedTitleAbstract - passedTitleAbstract),
       reportsSoughtForRetrieval: passedTitleAbstract,
-      reportsNotRetrieved: 0, // simplified
+      reportsNotRetrieved: 0,
       reportsAssessedForEligibility,
-      reportsExcludedFullText: reportsAssessedForEligibility - studiesIncluded,
+      reportsExcludedFullText: Math.max(0, reportsAssessedForEligibility - studiesIncluded),
       studiesIncluded,
     };
   }
 
-  async generateReport(projectId: string, userId: string): Promise<PrismaReport> {
+  async generateReport(
+    projectId: string,
+    userId: string,
+    options?: { version?: string; notes?: string; generatedBy?: string }
+  ): Promise<PrismaFormattedReport> {
     const statistics = await this.calculateLiveStatistics(projectId);
     const reportsRef = db.collection('projects').doc(projectId).collection('prismaReports');
-    
-    const countSnap = await reportsRef.count().get();
-    const version = countSnap.data().count + 1;
+
+    let version: string | number = options?.version ?? '';
+    if (!version) {
+      const countSnap = await reportsRef.count().get();
+      version = (countSnap.data().count + 1).toFixed(1);
+    }
 
     const reportDoc = reportsRef.doc();
     const now = new Date().toISOString();
@@ -71,16 +117,17 @@ export class PrismaService {
       id: reportDoc.id,
       projectId,
       version,
-      generatedBy: userId,
+      generatedBy: options?.generatedBy || userId,
       generatedAt: now,
+      notes: options?.notes || null,
       statistics,
     };
 
     await reportDoc.set(report);
-    return report;
+    return this.formatReport(report);
   }
 
-  async listReports(projectId: string): Promise<PrismaReport[]> {
+  async listReports(projectId: string): Promise<Array<PrismaReport & { totalRecords: number }>> {
     const snapshot = await db
       .collection('projects')
       .doc(projectId)
@@ -88,6 +135,56 @@ export class PrismaService {
       .orderBy('generatedAt', 'desc')
       .get();
 
-    return snapshot.docs.map((doc) => doc.data() as PrismaReport);
+    return snapshot.docs.map((doc) => {
+      const data = doc.data() as PrismaReport;
+      return {
+        ...data,
+        totalRecords: data.statistics?.recordsIdentified || 0,
+      };
+    });
+  }
+
+  async getLatestReport(projectId: string): Promise<PrismaFormattedReport | null> {
+    const snapshot = await db
+      .collection('projects')
+      .doc(projectId)
+      .collection('prismaReports')
+      .orderBy('generatedAt', 'desc')
+      .limit(1)
+      .get();
+
+    if (!snapshot.empty) {
+      const data = snapshot.docs[0].data() as PrismaReport;
+      return this.formatReport(data);
+    }
+
+    // If no snapshot report exists yet, return a live draft report
+    const liveStats = await this.calculateLiveStatistics(projectId);
+    const draftReport: PrismaReport = {
+      id: `draft_${projectId}`,
+      projectId,
+      version: '1.0',
+      generatedBy: 'System (Live)',
+      generatedAt: new Date().toISOString(),
+      notes: 'Live calculation draft (no snapshot saved yet)',
+      statistics: liveStats,
+    };
+    return this.formatReport(draftReport);
+  }
+
+  async getReportById(projectId: string, reportId: string): Promise<PrismaFormattedReport | null> {
+    const doc = await db
+      .collection('projects')
+      .doc(projectId)
+      .collection('prismaReports')
+      .doc(reportId)
+      .get();
+
+    if (!doc.exists) {
+      return null;
+    }
+
+    return this.formatReport(doc.data() as PrismaReport);
   }
 }
+

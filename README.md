@@ -48,6 +48,21 @@ backend/
    \`\`\`
 4. Provide your Firebase Service Account JSON values inside the `.env` file (or use Emulator variables).
 
+### Development-only compatibility and auth
+
+Development auth and legacy compatibility routes are opt-in. Configure the following only in a local `.env` file:
+
+```dotenv
+DEV_AUTH_ENABLED=true
+DEV_AUTH_UID=admin_user
+DEV_AUTH_EMAIL=admin@slr.local
+DEV_AUTH_DISPLAY_NAME=Admin User
+DEV_AUTH_ROLE=ADMIN
+ENABLE_COMPATIBILITY_ROUTES=true
+```
+
+Keep `DEV_AUTH_ENABLED=false` and `ENABLE_COMPATIBILITY_ROUTES=false` in production. The seed command also requires `SEED_ADMIN_PASSWORD` and `SEED_REVIEWER_PASSWORD`.
+
 ## Running Locally
 **To run in development mode (with hot reload):**
 \`\`\`bash
@@ -64,6 +79,17 @@ npm start
 \`\`\`bash
 npm run typecheck
 \`\`\`
+
+## Paper discovery and import
+
+The current frontend paper-import dialog uses these authenticated endpoints:
+
+- `GET /api/works` — search Crossref works.
+- `GET /api/works/{doi}` — fetch DOI metadata. Crossref is tried first, with OpenAlex as a fallback for DOI records such as arXiv identifiers.
+- `POST /api/papers/import/doi` — import one DOI into a project; body: `{ doi, projectId, searchSourceId? }`.
+- `POST /api/papers/import/cross-ref` — search Crossref and import the first matching work into a project.
+
+Import endpoints require at least the `REVIEWER` project role. Configure `CROSSREF_BASE_URL` and `OPENALEX_BASE_URL` in `.env` when using non-default API gateways.
 
 ## Architecture & Migration
 Read the documentation in the `/docs` folder for detailed analysis of how the old relational architecture maps to the new NoSQL workflow.
