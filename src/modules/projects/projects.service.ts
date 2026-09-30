@@ -18,11 +18,39 @@ export function getActivatedProjectStatus(status: ProjectData['status']): Projec
   return status === 'PLANNING' ? 'IDENTIFICATION' : status;
 }
 
+const REVIEW_PHASES = [
+  'identification',
+  'studySelection',
+  'qualityAssessment',
+  'dataExtraction',
+  'synthesis',
+] as const;
+
+function isPhaseCompleted(phase: unknown, defaultStatus = 0): boolean {
+  if (!phase || typeof phase !== 'object') return defaultStatus === 2;
+  const phaseData = phase as { status?: unknown; statusText?: unknown };
+  const statusText = String(phaseData.statusText || '').toLowerCase();
+  if (phaseData.status === 2 || statusText === 'completed') return true;
+  if (phaseData.status == null && !statusText) return defaultStatus === 2;
+  return false;
+}
+
+function getProjectProcessProgress(project: Record<string, unknown>) {
+  const completedProcesses = REVIEW_PHASES.reduce((completed, phaseName) => {
+    const defaultStatus = phaseName === 'identification' ? 2 : 0;
+    return completed + Number(isPhaseCompleted(project[phaseName], defaultStatus));
+  }, 0);
+
+  return { totalProcesses: REVIEW_PHASES.length, completedProcesses };
+}
+
 export function formatProject(p: any): ProjectData & {
   title: string;
   code: string;
   modifiedAt: string;
   statusText: string;
+  totalProcesses: number;
+  completedProcesses: number;
 } {
   const title = p.title || p.name || 'Untitled Project';
   const modifiedAt = p.modifiedAt || p.updatedAt || p.createdAt || new Date().toISOString();
@@ -36,6 +64,7 @@ export function formatProject(p: any): ProjectData & {
         : 'Active'
   );
   const statusNumber = p.status === 'COMPLETED' ? 2 : 1;
+  const processProgress = getProjectProcessProgress(p);
 
   return {
     ...p,
@@ -44,6 +73,7 @@ export function formatProject(p: any): ProjectData & {
     code,
     status: (typeof p.status === 'number' ? p.status : statusNumber) as any,
     statusText,
+    ...processProgress,
     createdAt,
     modifiedAt,
     updatedAt: p.updatedAt || modifiedAt,
@@ -106,6 +136,33 @@ export class ProjectsService {
       : await projects.where('memberUserIds', 'array-contains', userId).get();
 
     return snapshot.docs.map((doc) => formatProject(doc.data()));
+  }
+
+  async listUserProjectsWithLeaders(userId: string, isSystemAdmin = false) {
+    const projects = await this.listUserProjects(userId, isSystemAdmin);
+    const ownerIds = Array.from(new Set(projects.map((project) => project.ownerId).filter(Boolean)));
+    if (!ownerIds.length) return projects;
+
+    const ownerDocs = await db.getAll(...ownerIds.map((ownerId) => db.collection('users').doc(ownerId)));
+    const ownersById = new Map(ownerDocs.map((doc) => [doc.id, doc.data() || {}]));
+
+    return projects.map((project) => {
+      if (!project.ownerId) return project;
+      const owner = ownersById.get(project.ownerId) || {};
+      const email = String(owner.email || '');
+      const username = String(owner.username || (email ? email.split('@')[0] : project.ownerId));
+      const fullName = String(owner.fullName || owner.displayName || owner.name || username || 'Project owner');
+
+      return {
+        ...project,
+        leader: {
+          userId: project.ownerId,
+          fullName,
+          username,
+          email,
+        },
+      };
+    });
   }
 
   async getProject(projectId: string): Promise<ProjectData> {

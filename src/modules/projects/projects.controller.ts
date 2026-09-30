@@ -33,7 +33,7 @@ export class ProjectsController {
   list = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const userId = req.user!.uid;
-      const allProjects = await this.projectsService.listUserProjects(
+      const allProjects = await this.projectsService.listUserProjectsWithLeaders(
         userId,
         req.user!.roles?.includes('ADMIN') ?? false,
       );
