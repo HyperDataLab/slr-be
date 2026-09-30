@@ -30,8 +30,19 @@ export class PaperPoolController {
     }
   };
 
-  listAvailableMasterSources = async (_req: AuthenticatedRequest, res: Response) => {
-    res.status(200).json(success(availableMasterSources));
+  listAvailableMasterSources = async (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const snapshot = await db.collection('masterSearchSources').where('isActive', '==', true).get();
+      const configuredSources = snapshot.docs.map((doc) => ({
+        id: doc.id,
+        name: String(doc.data().sourceName || ''),
+      }));
+      const configuredNames = new Set(configuredSources.map((source) => source.name.toLowerCase()));
+      const defaults = availableMasterSources.filter((source) => !configuredNames.has(source.name.toLowerCase()));
+      res.status(200).json(success([...configuredSources, ...defaults]));
+    } catch (error) {
+      next(error);
+    }
   };
 
   getFilterMetadata = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {

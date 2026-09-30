@@ -31,6 +31,8 @@ import { ReviewProcessesController } from './modules/review-processes/review-pro
 import studySelectionRoutes from './modules/study-selection/study-selection.routes.js';
 import selectionCriteriaRoutes from './modules/study-selection/selection-criteria.routes.js';
 import checklistTemplateRoutes, { activationRouter as checklistTemplateActivationRoutes } from './modules/study-selection/checklist-template.routes.js';
+import masterSourcesRoutes from './modules/master-sources/master-sources.routes.js';
+import checklistTemplatesRoutes from './modules/checklist-templates/checklist-templates.routes.js';
 import {
   addPapersFromFilterSettingSchema,
   addSelectedPapersSchema,
@@ -51,6 +53,8 @@ router.get('/health', (_req, res) => {
 // Auth & User routes
 router.use('/auth', authRoutes);
 router.use('/users', usersRoutes);
+router.use('/admin/master-sources', masterSourcesRoutes);
+router.use('/checklist/templates', checklistTemplatesRoutes);
 router.use('/notifications', notificationsRoutes);
 router.use('/upload', uploadRoutes);
 router.use('/invitations', invitationsRoutes);
