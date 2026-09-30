@@ -1,73 +1,36 @@
 import type { NextFunction, Response } from 'express';
-import { db } from '../../config/firebase.js';
 import type { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
-
-const COLLECTION = 'masterSearchSources';
-type MasterSourceRecord = {
-  id: string;
-  sourceName: string;
-  baseUrl: string;
-  isActive: boolean;
-  logoUrl?: string;
-  usageCount: number;
-  createdAt?: string;
-  updatedAt?: string;
-};
+import { MasterSourcesService } from './master-sources.service.js';
 
 const success = <T>(data: T, message = '') => ({
   success: true,
   isSuccess: true,
-  data,
   message,
-  errors: null,
+  data,
+  errors: [],
 });
 
-const getSourceUsageCount = async (sourceId: string) => {
-  const snapshot = await db.collectionGroup('searchSources').get();
-  return snapshot.docs.reduce(
-    (count, doc) => count + (doc.data().masterSourceId === sourceId ? 1 : 0),
-    0,
-  );
-};
-
 export class MasterSourcesController {
-  list = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  private service = new MasterSourcesService();
+
+  getAll = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const snapshot = await db.collection(COLLECTION).get();
-      const nameFilter = String(req.query.sourceName || '').trim().toLowerCase();
-      const activeFilter = req.query.isActive;
-      const searchSourcesSnapshot = await db.collectionGroup('searchSources').get();
-      const usageBySource = new Map<string, number>();
-      for (const sourceDoc of searchSourcesSnapshot.docs) {
-        const masterSourceId = sourceDoc.data().masterSourceId;
-        if (typeof masterSourceId === 'string') {
-          usageBySource.set(masterSourceId, (usageBySource.get(masterSourceId) || 0) + 1);
-        }
-      }
-      const items = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-        usageCount: usageBySource.get(doc.id) || 0,
-      }) as MasterSourceRecord);
-      const filtered = items.filter((source) =>
-        (!nameFilter || String(source.sourceName).toLowerCase().includes(nameFilter)) &&
-        (activeFilter === undefined || source.isActive === (activeFilter === 'true')),
-      );
-      filtered.sort((a, b) => String(a.sourceName).localeCompare(String(b.sourceName)));
-      res.status(200).json(success(filtered));
+      const { isActive, sourceName } = req.query;
+      const data = await this.service.getAll({
+        isActive: isActive !== undefined ? isActive === 'true' : undefined,
+        sourceName: typeof sourceName === 'string' ? sourceName : undefined,
+      });
+      res.status(200).json(success(data, 'Master search sources retrieved successfully'));
     } catch (error) {
       next(error);
     }
   };
 
-  create = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  getAvailable = async (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const now = new Date().toISOString();
-      const ref = db.collection(COLLECTION).doc();
-      const source = { ...req.body, id: ref.id, usageCount: 0, createdAt: now, updatedAt: now };
-      await ref.set(source);
-      res.status(201).json(success(source, 'Search source created'));
+      const data = await this.service.getAvailable();
+      res.status(200).json(success(data, 'Available sources retrieved successfully'));
     } catch (error) {
       next(error);
     }
@@ -75,10 +38,18 @@ export class MasterSourcesController {
 
   getById = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const doc = await db.collection(COLLECTION).doc(req.params.id).get();
-      if (!doc.exists) throw new NotFoundError('Search source not found');
-      const usageCount = await getSourceUsageCount(doc.id);
-      res.status(200).json(success({ ...doc.data(), id: doc.id, usageCount }));
+      const data = await this.service.getById(req.params.id);
+      if (!data) throw new NotFoundError('Search source not found');
+      res.status(200).json(success(data, 'Master search source retrieved successfully'));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  create = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.create(req.body);
+      res.status(201).json(success(data, 'Master search source created successfully'));
     } catch (error) {
       next(error);
     }
@@ -86,12 +57,9 @@ export class MasterSourcesController {
 
   update = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const ref = db.collection(COLLECTION).doc(req.params.id);
-      const doc = await ref.get();
-      if (!doc.exists) throw new NotFoundError('Search source not found');
-      const updates = { ...req.body, updatedAt: new Date().toISOString() };
-      await ref.update(updates);
-      res.status(200).json(success({ ...doc.data(), ...updates, id: doc.id }));
+      const data = await this.service.update(req.params.id, req.body);
+      if (!data) throw new NotFoundError('Search source not found');
+      res.status(200).json(success(data, 'Master search source updated successfully'));
     } catch (error) {
       next(error);
     }
@@ -99,23 +67,20 @@ export class MasterSourcesController {
 
   toggleStatus = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const ref = db.collection(COLLECTION).doc(req.params.id);
-      const doc = await ref.get();
-      if (!doc.exists) throw new NotFoundError('Search source not found');
-      const updates = { isActive: !doc.data()?.isActive, updatedAt: new Date().toISOString() };
-      await ref.update(updates);
-      res.status(200).json(success({ ...doc.data(), ...updates, id: doc.id }));
+      const data = await this.service.toggleStatus(req.params.id);
+      if (!data) throw new NotFoundError('Search source not found');
+      res.status(200).json(success(data, 'Search source status toggled successfully'));
     } catch (error) {
       next(error);
     }
   };
 
-  getUsage = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  getUsageCount = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const doc = await db.collection(COLLECTION).doc(req.params.id).get();
-      if (!doc.exists) throw new NotFoundError('Search source not found');
-      const usageCount = await getSourceUsageCount(doc.id);
-      res.status(200).json(success({ usageCount }));
+      const source = await this.service.getById(req.params.id);
+      if (!source) throw new NotFoundError('Search source not found');
+      const usageCount = await this.service.getUsageCount(req.params.id);
+      res.status(200).json(success({ usageCount }, 'Usage count retrieved successfully'));
     } catch (error) {
       next(error);
     }
@@ -123,15 +88,14 @@ export class MasterSourcesController {
 
   delete = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const ref = db.collection(COLLECTION).doc(req.params.id);
-      const doc = await ref.get();
-      if (!doc.exists) throw new NotFoundError('Search source not found');
-      const usageCount = await getSourceUsageCount(doc.id);
+      const source = await this.service.getById(req.params.id);
+      if (!source) throw new NotFoundError('Search source not found');
+      const usageCount = await this.service.getUsageCount(req.params.id);
       if (usageCount > 0) {
         throw new ConflictError('Search source is in use and cannot be deleted');
       }
-      await ref.delete();
-      res.status(200).json(success(null, 'Search source deleted'));
+      await this.service.delete(req.params.id);
+      res.status(200).json(success(null, 'Master search source deleted successfully'));
     } catch (error) {
       next(error);
     }

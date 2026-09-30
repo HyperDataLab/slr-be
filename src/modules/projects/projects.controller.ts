@@ -59,6 +59,22 @@ export class ProjectsController {
     }
   };
 
+  exportExcel = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const userId = req.user!.uid;
+      const projects = await this.projectsService.listUserProjects(userId);
+      const header = 'ID,Name,Domain,Status,Owner ID,Created At\n';
+      const rows = projects.map((p) =>
+        `"${p.id}","${p.name}","${p.domain}","${p.status}","${p.ownerId}","${p.createdAt}"`
+      ).join('\n');
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', 'attachment; filename="projects_export.csv"');
+      res.status(200).send(header + rows);
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getById = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { projectId } = req.params;

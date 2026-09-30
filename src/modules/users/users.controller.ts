@@ -77,4 +77,52 @@ export class UsersController {
       next(error);
     }
   };
+
+  updateProfile = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { userId } = req.params;
+      const user = await this.usersService.updateUserProfile(userId, req.body);
+      if (!user) throw new NotFoundError('User not found');
+
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        message: 'User profile updated successfully',
+        data: user,
+        errors: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  toggleStatus = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { userId } = req.params;
+      const user = await this.usersService.toggleUserStatus(userId);
+      if (!user) throw new NotFoundError('User not found');
+
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        message: 'User status updated successfully',
+        data: user,
+        errors: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  exportExcel = async (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const csv = await this.usersService.exportUsersCsv();
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', 'attachment; filename="users_export.csv"');
+      res.status(200).send(csv);
+    } catch (error) {
+      next(error);
+    }
+  };
 }
+

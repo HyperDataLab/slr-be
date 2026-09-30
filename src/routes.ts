@@ -1,5 +1,10 @@
 import { Router } from 'express';
 import authRoutes from './modules/auth/auth.routes.js';
+import auditRoutes from './modules/audit/audit.routes.js';
+import masterSourcesRoutes from './modules/master-sources/master-sources.routes.js';
+import { MasterSourcesController } from './modules/master-sources/master-sources.controller.js';
+import exclusionReasonsRoutes from './modules/exclusion-reasons/exclusion-reasons.routes.js';
+import checklistTemplatesRoutes from './modules/checklist-templates/checklist-templates.routes.js';
 import usersRoutes from './modules/users/users.routes.js';
 import projectsRoutes from './modules/projects/projects.routes.js';
 import protocolRoutes from './modules/protocol/protocol.routes.js';
@@ -31,8 +36,6 @@ import { ReviewProcessesController } from './modules/review-processes/review-pro
 import studySelectionRoutes from './modules/study-selection/study-selection.routes.js';
 import selectionCriteriaRoutes from './modules/study-selection/selection-criteria.routes.js';
 import checklistTemplateRoutes, { activationRouter as checklistTemplateActivationRoutes } from './modules/study-selection/checklist-template.routes.js';
-import masterSourcesRoutes from './modules/master-sources/master-sources.routes.js';
-import checklistTemplatesRoutes from './modules/checklist-templates/checklist-templates.routes.js';
 import {
   addPapersFromFilterSettingSchema,
   addSelectedPapersSchema,
@@ -42,6 +45,7 @@ const paperFulltextController = new PaperFulltextController();
 const screeningController = new ScreeningController();
 const papersController = new PapersController();
 const reviewProcessesController = new ReviewProcessesController();
+const masterSourcesController = new MasterSourcesController();
 
 const router = Router();
 
@@ -52,9 +56,14 @@ router.get('/health', (_req, res) => {
 
 // Auth & User routes
 router.use('/auth', authRoutes);
-router.use('/users', usersRoutes);
+router.use('/auditlog', auditRoutes);
+router.use('/audit-logs', auditRoutes);
 router.use('/admin/master-sources', masterSourcesRoutes);
-router.use('/checklist/templates', checklistTemplatesRoutes);
+router.get('/master-sources/available', masterSourcesController.getAvailable);
+router.use('/exclusion-reason-libraries', exclusionReasonsRoutes);
+router.use('/checklist', checklistTemplatesRoutes);
+router.use('/checklist-templates', checklistTemplatesRoutes);
+router.use('/users', usersRoutes);
 router.use('/notifications', notificationsRoutes);
 router.use('/upload', uploadRoutes);
 router.use('/invitations', invitationsRoutes);
