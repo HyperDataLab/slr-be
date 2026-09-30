@@ -32,14 +32,44 @@ export class ProjectsController {
   list = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const userId = req.user!.uid;
-      const projects = await this.projectsService.listUserProjects(userId);
+      const allProjects = await this.projectsService.listUserProjects(userId);
+
+      let filtered = [...allProjects];
+
+      const statusQuery = (req.query.status as string)?.trim().toLowerCase();
+      if (statusQuery) {
+        filtered = filtered.filter((p: any) => {
+          const text = (p.statusText || '').toLowerCase();
+          const rawStatus = (typeof p.status === 'string' ? p.status : '').toLowerCase();
+          if (statusQuery === 'draft') {
+            return text === 'draft' || rawStatus === 'planning' || rawStatus === 'draft';
+          }
+          if (statusQuery === 'active') {
+            return text === 'active' || (rawStatus !== 'planning' && rawStatus !== 'draft' && rawStatus !== 'completed');
+          }
+          if (statusQuery === 'completed') {
+            return text === 'completed' || rawStatus === 'completed';
+          }
+          return text === statusQuery || rawStatus === statusQuery;
+        });
+      }
+
+      const searchQuery = ((req.query.search || req.query.searchQuery || req.query.title) as string)?.trim().toLowerCase();
+      if (searchQuery) {
+        filtered = filtered.filter((p: any) =>
+          (p.title && p.title.toLowerCase().includes(searchQuery)) ||
+          (p.name && p.name.toLowerCase().includes(searchQuery)) ||
+          (p.code && p.code.toLowerCase().includes(searchQuery)) ||
+          (p.domain && p.domain.toLowerCase().includes(searchQuery))
+        );
+      }
 
       const pageNumber = parseInt(req.query.pageNumber as string) || 1;
       const pageSize = parseInt(req.query.pageSize as string) || 10;
-      const totalCount = projects.length;
+      const totalCount = filtered.length;
       const totalPages = Math.ceil(totalCount / pageSize);
       const start = (pageNumber - 1) * pageSize;
-      const paginatedItems = projects.slice(start, start + pageSize);
+      const paginatedItems = filtered.slice(start, start + pageSize);
 
       res.status(200).json({
         isSuccess: true,
@@ -52,6 +82,10 @@ export class ProjectsController {
           pageSize,
           totalCount,
           totalPages,
+          activeCount: allProjects.filter((p: any) => p.statusText === 'Active').length,
+          completedCount: allProjects.filter((p: any) => p.statusText === 'Completed').length,
+          draftCount: allProjects.filter((p: any) => p.statusText === 'Draft').length,
+          allTotalCount: allProjects.length,
         },
       });
     } catch (error) {
