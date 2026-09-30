@@ -7,6 +7,8 @@ const controller = new StudySelectionController();
 
 router.use(requireAuth);
 
+router.post('/:processId/start', controller.start);
+router.post('/:processId/complete', controller.complete);
 router.get('/:processId/phase-status', controller.getPhaseStatus);
 router.get('/:processId/eligible-papers', controller.getEligiblePapers);
 router.get('/:processId/statistics', controller.getStatistics);

@@ -343,14 +343,20 @@ export class StudySelectionService {
     const createdAt = String(context.project.createdAt || new Date().toISOString());
     const modifiedAt = String(context.project.updatedAt || createdAt);
 
+    const studySelectionMeta = (context.project as any)?.studySelection || {};
+    const status = typeof studySelectionMeta.status === 'number' ? studySelectionMeta.status : 1;
+    const statusText = studySelectionMeta.statusText || (status === 2 ? 'Completed' : status === 0 ? 'NotStarted' : 'InProgress');
+    const startedAt = studySelectionMeta.startedAt || createdAt;
+    const completedAt = studySelectionMeta.completedAt || null;
+
     return {
       id: processId,
       reviewProcessId: `rp_${context.projectId}`,
       notes: null,
-      startedAt: createdAt,
-      completedAt: null,
-      status: 1,
-      statusText: 'InProgress',
+      startedAt,
+      completedAt,
+      status,
+      statusText,
       createdAt,
       modifiedAt,
       screenedStudy: statistics.includedCount + statistics.excludedCount,
@@ -358,6 +364,40 @@ export class StudySelectionService {
       phaseStatistics: { titleAbstract: statistics, fullText: statistics },
       isHaveCriteria: false,
     };
+  }
+
+  async startProcess(processId: string, userId: string, isGlobalAdmin: boolean) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const now = new Date().toISOString();
+    await db.collection('projects').doc(context.projectId).set(
+      {
+        studySelection: {
+          status: 1,
+          statusText: 'InProgress',
+          startedAt: now,
+          updatedAt: now,
+        },
+      },
+      { merge: true },
+    );
+    return this.getProcess(processId, userId, isGlobalAdmin);
+  }
+
+  async completeProcess(processId: string, userId: string, isGlobalAdmin: boolean) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const now = new Date().toISOString();
+    await db.collection('projects').doc(context.projectId).set(
+      {
+        studySelection: {
+          status: 2,
+          statusText: 'Completed',
+          completedAt: now,
+          updatedAt: now,
+        },
+      },
+      { merge: true },
+    );
+    return this.getProcess(processId, userId, isGlobalAdmin);
   }
 
   async getPaper(processId: string, paperId: string, userId: string, isGlobalAdmin: boolean) {

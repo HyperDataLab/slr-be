@@ -37,6 +37,30 @@ export class StudySelectionController {
     }
   };
 
+  start = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json(success(await this.service.startProcess(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      ), 'Study selection started successfully'));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  complete = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json(success(await this.service.completeProcess(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      ), 'Study selection completed successfully'));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getById = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       res.status(200).json(success(await this.service.getProcess(

@@ -82,16 +82,71 @@ export function buildReviewProcessOverview(
     exclusionReasonBreakdown: [],
   };
 
+  const studySelectionMeta = ((project as any)?.studySelection || {}) as {
+    status?: number;
+    statusText?: string;
+    startedAt?: string;
+    completedAt?: string | null;
+  };
+  const studySelectionStatus = typeof studySelectionMeta.status === 'number' ? studySelectionMeta.status : 1;
+  const studySelectionStatusText = studySelectionMeta.statusText || (studySelectionStatus === 2 ? 'Completed' : studySelectionStatus === 0 ? 'NotStarted' : 'InProgress');
+  const studySelectionStartedAt = studySelectionMeta.startedAt || createdAt;
+  const studySelectionCompletedAt = studySelectionMeta.completedAt || null;
+
+  const qualityAssessmentMeta = ((project as any)?.qualityAssessment || {}) as {
+    status?: number;
+    statusText?: string;
+    startedAt?: string;
+    completedAt?: string | null;
+  };
+  const qualityAssessmentStatus = typeof qualityAssessmentMeta.status === 'number' ? qualityAssessmentMeta.status : 0;
+  const qualityAssessmentStatusText = qualityAssessmentMeta.statusText || (qualityAssessmentStatus === 2 ? 'Completed' : qualityAssessmentStatus === 1 ? 'InProgress' : 'NotStarted');
+  const qualityAssessmentStartedAt = qualityAssessmentMeta.startedAt || null;
+  const qualityAssessmentCompletedAt = qualityAssessmentMeta.completedAt || null;
+
+  const dataExtractionMeta = ((project as any)?.dataExtraction || {}) as {
+    status?: number;
+    statusText?: string;
+    startedAt?: string;
+    completedAt?: string | null;
+  };
+  const dataExtractionStatus = typeof dataExtractionMeta.status === 'number' ? dataExtractionMeta.status : 0;
+  const dataExtractionStatusText = dataExtractionMeta.statusText || (dataExtractionStatus === 2 ? 'Completed' : dataExtractionStatus === 1 ? 'InProgress' : 'NotStarted');
+  const dataExtractionStartedAt = dataExtractionMeta.startedAt || null;
+  const dataExtractionCompletedAt = dataExtractionMeta.completedAt || null;
+
+  const synthesisMeta = ((project as any)?.synthesis || {}) as {
+    status?: number;
+    statusText?: string;
+    startedAt?: string;
+    completedAt?: string | null;
+  };
+  const synthesisStatus = typeof synthesisMeta.status === 'number' ? synthesisMeta.status : 0;
+  const synthesisStatusText = synthesisMeta.statusText || (synthesisStatus === 2 ? 'Completed' : synthesisStatus === 1 ? 'InProgress' : 'NotStarted');
+  const synthesisStartedAt = synthesisMeta.startedAt || null;
+  const synthesisCompletedAt = synthesisMeta.completedAt || null;
+
+  const identificationMeta = ((project as any)?.identification || {}) as {
+    status?: number;
+    statusText?: string;
+  };
+  const identificationStatus = typeof identificationMeta.status === 'number' ? identificationMeta.status : 2;
+  const identificationStatusText = identificationMeta.statusText || (identificationStatus === 2 ? 'Completed' : identificationStatus === 1 ? 'InProgress' : 'NotStarted');
+
+  const isAllPhasesCompleted = studySelectionStatus === 2 && qualityAssessmentStatus === 2 && dataExtractionStatus === 2 && synthesisStatus === 2;
+  const reviewProcessStatus = isAllPhasesCompleted ? 2 : 1;
+  const reviewProcessStatusText = isAllPhasesCompleted ? 'Completed' : 'InProgress';
+
   return {
     id: reviewProcessId,
     processId: reviewProcessId,
     projectId,
     name,
     processName: name,
-    statusText: 'InProgress',
-    status: 1,
-    currentPhase: 1,
-    currentPhaseText: 'Screening',
+    statusText: reviewProcessStatusText,
+    status: reviewProcessStatus,
+    currentPhase: studySelectionStatus === 2 ? 2 : 1,
+    currentPhaseText: studySelectionStatus === 2 ? 'Extraction/Quality' : 'Screening',
     progressPercent: calculateReviewProcessProgress(paperIds.length, eligiblePapers.length),
     totalPapersImported: paperIds.length,
     totalIncludedPapers: includedCount,
@@ -99,8 +154,8 @@ export function buildReviewProcessOverview(
     identificationProcess: {
       id: `ip_${projectId}`,
       reviewProcessId,
-      status: 2,
-      statusText: 'Completed',
+      status: identificationStatus,
+      statusText: identificationStatusText,
       createdAt,
       modifiedAt: String(project.updatedAt || createdAt),
     },
@@ -108,10 +163,10 @@ export function buildReviewProcessOverview(
       id: studySelectionProcessId,
       reviewProcessId,
       notes: null,
-      startedAt: createdAt,
-      completedAt: null,
-      status: 1,
-      statusText: 'InProgress',
+      startedAt: studySelectionStartedAt,
+      completedAt: studySelectionCompletedAt,
+      status: studySelectionStatus,
+      statusText: studySelectionStatusText,
       createdAt,
       modifiedAt: String(project.updatedAt || createdAt),
       selectionStatistics,
@@ -124,10 +179,10 @@ export function buildReviewProcessOverview(
       id: `qa_${projectId}`,
       reviewProcessId,
       notes: null,
-      status: 0,
-      statusText: 'NotStarted',
-      startedAt: null,
-      completedAt: null,
+      status: qualityAssessmentStatus,
+      statusText: qualityAssessmentStatusText,
+      startedAt: qualityAssessmentStartedAt,
+      completedAt: qualityAssessmentCompletedAt,
       createdAt,
       modifiedAt: String(project.updatedAt || createdAt),
       qualityStatistics: null,
@@ -135,10 +190,10 @@ export function buildReviewProcessOverview(
     dataExtractionProcess: {
       id: `de_${projectId}`,
       reviewProcessId,
-      status: 0,
-      statusText: 'NotStarted',
-      startedAt: null,
-      completedAt: null,
+      status: dataExtractionStatus,
+      statusText: dataExtractionStatusText,
+      startedAt: dataExtractionStartedAt,
+      completedAt: dataExtractionCompletedAt,
       notes: null,
       createdAt,
       modifiedAt: String(project.updatedAt || createdAt),
@@ -146,15 +201,15 @@ export function buildReviewProcessOverview(
     synthesisProcess: {
       id: `sy_${projectId}`,
       reviewProcessId,
-      status: 0,
-      statusText: 'NotStarted',
-      startedAt: null,
-      completedAt: null,
+      status: synthesisStatus,
+      statusText: synthesisStatusText,
+      startedAt: synthesisStartedAt,
+      completedAt: synthesisCompletedAt,
       createdAt,
       modifiedAt: String(project.updatedAt || createdAt),
     },
     startedAt: createdAt,
-    completedAt: null,
+    completedAt: isAllPhasesCompleted ? (synthesisCompletedAt || now) : null,
     notes: 'Primary review process running on Firebase backend.',
     createdAt,
     modifiedAt: String(project.updatedAt || createdAt),
