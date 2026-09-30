@@ -16,11 +16,11 @@ const controller = new PapersController();
 
 router.use(requireAuth);
 
-router.get('/', requireProjectRole('VIEWER'), validate(listPapersQuerySchema), controller.list);
-router.post('/', requireProjectRole('REVIEWER'), validate(createPaperSchema), controller.create);
-router.post('/import', requireProjectRole('REVIEWER'), validate(importPapersBatchSchema), controller.importBatch);
-router.get('/:paperId', requireProjectRole('VIEWER'), controller.getById);
-router.post('/:paperId/pdf', requireProjectRole('REVIEWER'), upload.single('file'), controller.uploadPdf);
-router.delete('/:paperId', requireProjectRole('ADMIN'), controller.delete);
+router.get('/', requireProjectRole('MEMBER'), validate(listPapersQuerySchema), controller.list);
+router.post('/', requireProjectRole('LECTURER'), validate(createPaperSchema), controller.create);
+router.post('/import', requireProjectRole('LECTURER'), validate(importPapersBatchSchema), controller.importBatch);
+router.get('/:paperId', requireProjectRole('MEMBER'), controller.getById);
+router.post('/:paperId/pdf', requireProjectRole('LECTURER'), upload.single('file'), controller.uploadPdf);
+router.delete('/:paperId', requireProjectRole('OWNER'), controller.delete);
 
 export default router;

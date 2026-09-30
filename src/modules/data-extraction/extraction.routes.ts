@@ -13,10 +13,10 @@ const controller = new ExtractionController();
 
 router.use(requireAuth);
 
-router.get('/templates', requireProjectRole('VIEWER'), controller.listTemplates);
-router.post('/templates', requireProjectRole('ADMIN'), validate(createExtractionTemplateSchema), controller.createTemplate);
+router.get('/templates', requireProjectRole('MEMBER'), controller.listTemplates);
+router.post('/templates', requireProjectRole('OWNER'), validate(createExtractionTemplateSchema), controller.createTemplate);
 
-router.get('/papers/:paperId', requireProjectRole('VIEWER'), controller.getRecords);
-router.post('/papers/:paperId', requireProjectRole('REVIEWER'), validate(submitExtractionRecordSchema), controller.submitRecord);
+router.get('/papers/:paperId', requireProjectRole('MEMBER'), controller.getRecords);
+router.post('/papers/:paperId', requireProjectRole('LECTURER'), validate(submitExtractionRecordSchema), controller.submitRecord);
 
 export default router;

@@ -6,6 +6,7 @@ import { env } from '../../config/env.js';
 import { AISetupService } from '../ai-setup/ai-setup.service.js';
 import { InvitationsService } from '../invitations/invitations.service.js';
 import { ReviewProcessesService } from '../review-processes/review-processes.service.js';
+import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 
 export class ProjectsController {
   private projectsService = new ProjectsService();
@@ -32,7 +33,10 @@ export class ProjectsController {
   list = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const userId = req.user!.uid;
-      const allProjects = await this.projectsService.listUserProjects(userId);
+      const allProjects = await this.projectsService.listUserProjects(
+        userId,
+        req.user!.roles?.includes('ADMIN') ?? false,
+      );
 
       let filtered = [...allProjects];
 
@@ -147,7 +151,11 @@ export class ProjectsController {
     try {
       const { projectId } = req.params;
       const userId = req.user!.uid;
-      await this.projectsService.deleteProject(projectId, userId);
+      await this.projectsService.deleteProject(
+        projectId,
+        userId,
+        req.user!.roles?.includes('ADMIN') ?? false,
+      );
       res.status(200).json({ success: true, message: 'Project deleted successfully' });
     } catch (error) {
       next(error);
@@ -160,16 +168,19 @@ export class ProjectsController {
     try {
       const { projectId } = req.params;
       const members = await this.projectsService.listMembers(projectId);
-      const formatted = members.map((m: any) => ({
-        userId: m.userId || m.id,
-        projectId,
-        role: m.role === 'OWNER' || m.role === 'ADMIN' ? 1 : 2,
-        roleText: m.role || 'Member',
-        joinedAt: m.joinedAt || new Date().toISOString(),
-        userName: m.userName || m.username || m.email?.split('@')[0] || 'User',
-        fullName: m.fullName || m.displayName || m.userName || 'User',
-        email: m.email || '',
-      }));
+      const formatted = members.map((m: any) => {
+        const role = normalizeProjectRole(m.role);
+        return {
+          userId: m.userId || m.id,
+          projectId,
+          role: role === 'OWNER' ? 1 : role === 'LECTURER' ? 2 : role === 'REVIEWER' ? 3 : 0,
+          roleText: role || 'UNKNOWN',
+          joinedAt: m.joinedAt || new Date().toISOString(),
+          userName: m.userName || m.username || m.email?.split('@')[0] || 'User',
+          fullName: m.fullName || m.displayName || m.userName || 'User',
+          email: m.email || '',
+        };
+      });
 
       res.status(200).json({
         isSuccess: true,
@@ -223,15 +234,18 @@ export class ProjectsController {
     try {
       const { projectId } = req.params;
       const userId = req.user!.uid;
-      const member = await this.projectsService.getMember(projectId, userId);
+      const isSystemAdmin = req.user!.roles?.includes('ADMIN') ?? false;
+      const member = isSystemAdmin
+        ? { userId, role: 'OWNER' as const, email: req.user!.email || '', joinedAt: '' }
+        : await this.projectsService.getMember(projectId, userId);
       if (!member) {
         throw new NotFoundError('Member not found in project');
       }
       const roleNumberMap: Record<string, number> = {
         OWNER: 1,
-        ADMIN: 2,
+        ADMIN: 1,
+        LECTURER: 2,
         REVIEWER: 3,
-        VIEWER: 4,
       };
       res.status(200).json({
         success: true,

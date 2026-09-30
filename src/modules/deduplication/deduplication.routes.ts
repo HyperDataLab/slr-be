@@ -10,8 +10,8 @@ const controller = new DeduplicationController();
 router.use(requireAuth);
 
 duplicatePairsRouter.use(requireAuth);
-duplicatePairsRouter.get('/duplicate-pairs', requireProjectRole('VIEWER'), controller.listPairs);
-duplicatePairsRouter.patch('/duplicate-pairs/:pairId/resolve', requireProjectRole('REVIEWER'), controller.resolvePair);
-router.post('/run', requireProjectRole('ADMIN'), controller.run);
+duplicatePairsRouter.get('/duplicate-pairs', requireProjectRole('MEMBER'), controller.listPairs);
+duplicatePairsRouter.patch('/duplicate-pairs/:pairId/resolve', requireProjectRole('LECTURER'), controller.resolvePair);
+router.post('/run', requireProjectRole('LECTURER'), controller.run);
 
 export default router;

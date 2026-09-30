@@ -11,18 +11,18 @@ const projectRouter = Router({ mergeParams: true });
 projectRouter.use(requireAuth);
 projectRouter.get(
   '/study-selection-checklist-template',
-  requireProjectRole('VIEWER'),
+  requireProjectRole('MEMBER'),
   controller.list,
 );
 projectRouter.post(
   '/study-selection-checklist-template',
-  requireProjectRole('ADMIN'),
+  requireProjectRole('OWNER'),
   validate(createStudySelectionChecklistTemplateSchema),
   controller.create,
 );
 projectRouter.get(
   '/study-selection-checklist-templates/:templateId',
-  requireProjectRole('VIEWER'),
+  requireProjectRole('MEMBER'),
   controller.getDetail,
 );
 

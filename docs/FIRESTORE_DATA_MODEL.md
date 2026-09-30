@@ -24,7 +24,7 @@ This model optimizes for NoSQL, avoiding complex joins and deep nesting, while p
 
 ### `members`
 **Path:** `/projects/{projectId}/members/{userId}`
-- **Fields:** `role` (OWNER, ADMIN, REVIEWER, VIEWER), `joinedAt`.
+- **Fields:** `role` (OWNER, LECTURER, REVIEWER), `joinedAt`.
 
 ### `protocol` (Single Document per Project, or Subcollections)
 Instead of multiple collections for Research Questions, PICO, and Criteria, if the data is small and always loaded together, we can store it in a single document:

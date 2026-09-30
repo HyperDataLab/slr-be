@@ -12,7 +12,7 @@ const controller = new PaperPoolController();
 const router = Router({ mergeParams: true });
 const topLevelRouter = Router();
 
-const requireBodyProjectRole = (requiredRole: 'REVIEWER') => {
+const requireBodyProjectRole = (requiredRole: 'LECTURER') => {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const projectId = req.body?.projectId || req.body?.[0]?.projectId;
     if (typeof projectId !== 'string' || !projectId.trim()) {
@@ -23,7 +23,7 @@ const requireBodyProjectRole = (requiredRole: 'REVIEWER') => {
   };
 };
 
-const requireSearchSourceRole = (requiredRole: 'REVIEWER') => {
+const requireSearchSourceRole = (requiredRole: 'LECTURER') => {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const snapshot = await db
@@ -47,21 +47,21 @@ const requireSearchSourceRole = (requiredRole: 'REVIEWER') => {
 };
 
 router.use(requireAuth);
-router.get('/sources', requireProjectRole('VIEWER'), controller.listSources);
-router.get('/filter-metadata', requireProjectRole('VIEWER'), controller.getFilterMetadata);
-router.get('/filter-settings', requireProjectRole('VIEWER'), controller.listFilterSettings);
-router.get('/filter-settings/:filterId', requireProjectRole('VIEWER'), controller.getFilterSetting);
-router.post('/filter-settings', requireProjectRole('REVIEWER'), validate(filterSettingSchema), controller.createFilterSetting);
-router.put('/filter-settings/:filterId', requireProjectRole('REVIEWER'), validate(filterSettingSchema), controller.updateFilterSetting);
-router.delete('/filter-settings/:filterId', requireProjectRole('REVIEWER'), controller.deleteFilterSetting);
+router.get('/sources', requireProjectRole('MEMBER'), controller.listSources);
+router.get('/filter-metadata', requireProjectRole('MEMBER'), controller.getFilterMetadata);
+router.get('/filter-settings', requireProjectRole('MEMBER'), controller.listFilterSettings);
+router.get('/filter-settings/:filterId', requireProjectRole('MEMBER'), controller.getFilterSetting);
+router.post('/filter-settings', requireProjectRole('LECTURER'), validate(filterSettingSchema), controller.createFilterSetting);
+router.put('/filter-settings/:filterId', requireProjectRole('LECTURER'), validate(filterSettingSchema), controller.updateFilterSetting);
+router.delete('/filter-settings/:filterId', requireProjectRole('LECTURER'), controller.deleteFilterSetting);
 
 topLevelRouter.use(requireAuth);
 topLevelRouter.get('/master-sources/available', controller.listAvailableMasterSources);
-topLevelRouter.post('/search-sources', validate(searchSourceSchema), requireBodyProjectRole('REVIEWER'), controller.upsertSource);
-topLevelRouter.post('/search-sources/bulk', validate(searchSourceBulkSchema), requireBodyProjectRole('REVIEWER'), controller.bulkUpsertSources);
+topLevelRouter.post('/search-sources', validate(searchSourceSchema), requireBodyProjectRole('LECTURER'), controller.upsertSource);
+topLevelRouter.post('/search-sources/bulk', validate(searchSourceBulkSchema), requireBodyProjectRole('LECTURER'), controller.bulkUpsertSources);
 topLevelRouter.put(
   '/search-sources/:sourceId/strategies',
-  requireSearchSourceRole('REVIEWER'),
+  requireSearchSourceRole('LECTURER'),
   controller.updateStrategies,
 );
 

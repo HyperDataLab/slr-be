@@ -13,10 +13,10 @@ const controller = new QualityController();
 
 router.use(requireAuth);
 
-router.get('/templates', requireProjectRole('VIEWER'), controller.listTemplates);
-router.post('/templates', requireProjectRole('ADMIN'), validate(createQualityTemplateSchema), controller.createTemplate);
+router.get('/templates', requireProjectRole('MEMBER'), controller.listTemplates);
+router.post('/templates', requireProjectRole('OWNER'), validate(createQualityTemplateSchema), controller.createTemplate);
 
-router.get('/papers/:paperId', requireProjectRole('VIEWER'), controller.getAssessments);
+router.get('/papers/:paperId', requireProjectRole('MEMBER'), controller.getAssessments);
 router.post('/papers/:paperId', requireProjectRole('REVIEWER'), validate(submitQualityAssessmentSchema), controller.submitAssessment);
 
 export default router;

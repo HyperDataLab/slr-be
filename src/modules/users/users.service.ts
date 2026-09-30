@@ -34,7 +34,23 @@ export class UsersService {
 
     if (!userDoc.exists) return null;
 
-    return { uid, ...userDoc.data() };
+    const data = userDoc.data() || {};
+    const email = data.email || '';
+    const fullName = data.fullName || data.displayName || data.username || email.split('@')[0] || uid;
+
+    return {
+      ...data,
+      id: uid,
+      uid,
+      fullName,
+      name: fullName,
+      displayName: data.displayName || fullName,
+      email,
+      username: data.username || email.split('@')[0] || uid,
+      isActive: data.isActive !== false,
+      role: data.globalRole || data.role || 'USER',
+      globalRole: data.globalRole || data.role || 'USER',
+    };
   }
 
   async listUsers(params?: { search?: string; isActive?: boolean; pageNumber?: number; pageSize?: number }) {

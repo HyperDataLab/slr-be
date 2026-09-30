@@ -27,11 +27,6 @@ service cloud.firestore {
       let role = getProjectRole(projectId);
       return role == 'OWNER' || role == 'ADMIN' || isGlobalAdmin();
     }
-    
-    function hasReviewerAccess(projectId) {
-      let role = getProjectRole(projectId);
-      return role == 'OWNER' || role == 'ADMIN' || role == 'REVIEWER' || isGlobalAdmin();
-    }
 
     match /users/{userId} {
       // Users can read/write their own profile, Admins can read/write all
@@ -47,14 +42,14 @@ service cloud.firestore {
       // Members can read project
       allow read: if isProjectMember(projectId) || isGlobalAdmin();
       // Only global admins or owners can create/delete
-      allow create: if isAuthenticated();
+      allow create: if isGlobalAdmin();
       allow update: if isProjectOwnerOrAdmin(projectId);
-      allow delete: if isProjectOwnerOrAdmin(projectId) && getProjectRole(projectId) == 'OWNER';
+      allow delete: if isProjectOwnerOrAdmin(projectId);
 
       match /{document=**} {
-        // Broad rule: If you have reviewer access, you can read and write most subcollections
+        // Application writes go through the backend, which applies role-specific permissions.
         allow read: if isProjectMember(projectId) || isGlobalAdmin();
-        allow write: if hasReviewerAccess(projectId);
+        allow write: if false;
       }
       
       match /auditLogs/{auditId} {

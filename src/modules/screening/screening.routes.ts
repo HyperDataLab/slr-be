@@ -19,13 +19,13 @@ router.post(
 
 router.get(
   '/:paperId/decisions',
-  requireProjectRole('VIEWER'),
+  requireProjectRole('MEMBER'),
   controller.getDecisions
 );
 
 router.post(
   '/:paperId/resolve',
-  requireProjectRole('ADMIN'),
+  requireProjectRole('OWNER'),
   validate(resolveConflictSchema),
   controller.resolveConflict
 );

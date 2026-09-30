@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Response, type NextFunction } from 'express';
 import authRoutes from './modules/auth/auth.routes.js';
 import auditRoutes from './modules/audit/audit.routes.js';
 import masterSourcesRoutes from './modules/master-sources/master-sources.routes.js';
@@ -31,7 +31,9 @@ import { ScreeningController } from './modules/screening/screening.controller.js
 import { PapersController } from './modules/papers/papers.controller.js';
 import { upload } from './middleware/upload.middleware.js';
 import { requireAuth } from './middleware/auth.middleware.js';
+import { requireProjectRole } from './middleware/role.middleware.js';
 import { validate } from './middleware/validation.middleware.js';
+import { AuthenticatedRequest } from './shared/types/common.types.js';
 import { assignPapersSchema } from './modules/papers/papers.schemas.js';
 import { ReviewProcessesController } from './modules/review-processes/review-processes.controller.js';
 import studySelectionRoutes from './modules/study-selection/study-selection.routes.js';
@@ -47,6 +49,15 @@ const screeningController = new ScreeningController();
 const papersController = new PapersController();
 const reviewProcessesController = new ReviewProcessesController();
 const masterSourcesController = new MasterSourcesController();
+
+const requireLecturerForFulltext = (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  req.params.projectId = String(req.body?.ProjectId || req.body?.projectId || '');
+  return requireProjectRole('LECTURER')(req, res, next);
+};
 
 const router = Router();
 
@@ -79,8 +90,8 @@ router.use('/works', paperWorksRoutes);
 router.use('/', paperPoolTopLevelRoutes);
 
 // Fulltext upload endpoint (matches Frontend studySelectionService)
-router.post('/paper-fulltext/upload', upload.single('File'), paperFulltextController.uploadPdf);
-router.post('/paper-fulltext/upload-pdf', upload.single('file'), paperFulltextController.uploadPdf);
+router.post('/paper-fulltext/upload', requireAuth, upload.single('File'), requireLecturerForFulltext, paperFulltextController.uploadPdf);
+router.post('/paper-fulltext/upload-pdf', requireAuth, upload.single('file'), requireLecturerForFulltext, paperFulltextController.uploadPdf);
 
 // Core Govern routes
 const coreGovernRouter = Router();

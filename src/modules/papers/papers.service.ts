@@ -54,7 +54,7 @@ export class PapersService {
       throw new BadRequestError('At least one paper is required', 'EMPTY_PAPER_SELECTION');
     }
     if (memberIds.length !== 2) {
-      throw new BadRequestError('Exactly two reviewers are required', 'TWO_REVIEWERS_REQUIRED');
+      throw new BadRequestError('Exactly two project contributors are required', 'TWO_REVIEWERS_REQUIRED');
     }
 
     const papersRef = projectRef.collection('papers');
@@ -79,15 +79,17 @@ export class PapersService {
       throw new NotFoundError(`Project member not found: ${missingMemberIds.join(', ')}`);
     }
 
+    const assignedRoles = memberSnapshots.map((snapshot) => String(snapshot.data()?.role || ''));
+    const targetRole = assignedRoles[0];
     const invalidReviewerIds = memberSnapshots
       .map((snapshot, index) => {
         const role = String(snapshot.data()?.role || 'VIEWER');
-        return role === 'REVIEWER' ? null : memberIds[index];
+        return ['LECTURER', 'REVIEWER'].includes(role) && role === targetRole ? null : memberIds[index];
       })
       .filter((memberId): memberId is string => Boolean(memberId));
     if (invalidReviewerIds.length) {
       throw new BadRequestError(
-        `Only REVIEWER members can be assigned: ${invalidReviewerIds.join(', ')}`,
+        `Assignments must use two members with the same LECTURER or REVIEWER role: ${invalidReviewerIds.join(', ')}`,
         'INVALID_REVIEWER_ROLE',
       );
     }

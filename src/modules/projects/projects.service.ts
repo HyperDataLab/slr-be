@@ -1,6 +1,6 @@
 import { db } from '../../config/firebase.js';
 import { NotFoundError, ForbiddenError } from '../../shared/errors/app-error.js';
-import { ProjectRole } from '../../middleware/role.middleware.js';
+import { normalizeProjectRole, ProjectRole } from '../../middleware/role.middleware.js';
 
 export interface ProjectData {
   id: string;
@@ -99,11 +99,11 @@ export class ProjectsService {
     return formatProject(projectData);
   }
 
-  async listUserProjects(userId: string): Promise<ProjectData[]> {
-    const snapshot = await db
-      .collection('projects')
-      .where('memberUserIds', 'array-contains', userId)
-      .get();
+  async listUserProjects(userId: string, isSystemAdmin = false): Promise<ProjectData[]> {
+    const projects = db.collection('projects');
+    const snapshot = isSystemAdmin
+      ? await projects.get()
+      : await projects.where('memberUserIds', 'array-contains', userId).get();
 
     return snapshot.docs.map((doc) => formatProject(doc.data()));
   }
@@ -158,7 +158,7 @@ export class ProjectsService {
     return formatProject({ ...project, ...updates });
   }
 
-  async deleteProject(projectId: string, userId: string): Promise<void> {
+  async deleteProject(projectId: string, userId: string, isSystemAdmin = false): Promise<void> {
     const projectRef = db.collection('projects').doc(projectId);
     const doc = await projectRef.get();
     if (!doc.exists) {
@@ -166,7 +166,8 @@ export class ProjectsService {
     }
 
     const project = doc.data() as ProjectData;
-    if (project.ownerId !== userId) {
+    const member = await this.getMember(projectId, userId);
+    if (!isSystemAdmin && project.ownerId !== userId && member?.role !== 'OWNER') {
       throw new ForbiddenError('Only the project owner can delete the project');
     }
 
@@ -199,6 +200,9 @@ export class ProjectsService {
     }
 
     const projectData = projectDoc.data() as ProjectData;
+    if (projectData.ownerId === newMember.userId) {
+      throw new ForbiddenError('The project creator must remain the project owner');
+    }
     const memberRef = projectRef.collection('members').doc(newMember.userId);
 
     const batch = db.batch();
@@ -221,6 +225,12 @@ export class ProjectsService {
   }
 
   async updateMemberRole(projectId: string, targetUserId: string, role: ProjectRole) {
+    const projectDoc = await db.collection('projects').doc(projectId).get();
+    if (!projectDoc.exists) throw new NotFoundError('Project not found');
+    if (projectDoc.data()?.ownerId === targetUserId) {
+      throw new ForbiddenError('The project creator must remain the project owner');
+    }
+
     const memberRef = db
       .collection('projects')
       .doc(projectId)
@@ -271,9 +281,11 @@ export class ProjectsService {
       return null;
     }
     const data = memberDoc.data()!;
+    const role = normalizeProjectRole(data.role);
+    if (!role) return null;
     return {
       userId,
-      role: data.role as ProjectRole,
+      role,
       email: data.email || '',
       joinedAt: data.joinedAt,
     };

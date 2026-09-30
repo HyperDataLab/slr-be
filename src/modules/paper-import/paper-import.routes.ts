@@ -11,7 +11,7 @@ const router = Router();
 export const worksRouter = Router();
 const controller = new PaperImportController();
 
-const requireBodyProjectRole = (requiredRole: 'REVIEWER') => {
+const requireBodyProjectRole = (requiredRole: 'LECTURER') => {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const projectId = req.body?.projectId;
     if (typeof projectId !== 'string' || !projectId.trim()) {
@@ -24,8 +24,8 @@ const requireBodyProjectRole = (requiredRole: 'REVIEWER') => {
 };
 
 router.use(requireAuth);
-router.post('/import/doi', validate(doiImportSchema), requireBodyProjectRole('REVIEWER'), controller.importByDoi);
-router.post('/import/cross-ref', validate(crossrefImportSchema), requireBodyProjectRole('REVIEWER'), controller.importFromCrossref);
+router.post('/import/doi', validate(doiImportSchema), requireBodyProjectRole('LECTURER'), controller.importByDoi);
+router.post('/import/cross-ref', validate(crossrefImportSchema), requireBodyProjectRole('LECTURER'), controller.importFromCrossref);
 
 worksRouter.use(requireAuth);
 worksRouter.get('/', validate(crossrefSearchSchema), controller.searchWorks);

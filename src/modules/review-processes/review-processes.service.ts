@@ -283,7 +283,7 @@ export class ReviewProcessesService {
     const memberDoc = await projectRef.collection('members').doc(userId).get();
     const role = memberDoc.exists ? String(memberDoc.data()?.role || 'VIEWER') : project.ownerId === userId ? 'OWNER' : null;
 
-    if (!role || !['OWNER', 'ADMIN', 'REVIEWER'].includes(role)) {
+    if (!role || !['OWNER', 'ADMIN', 'LECTURER'].includes(role)) {
       throw new ForbiddenError('Requires REVIEWER role to add papers to a review process');
     }
 
