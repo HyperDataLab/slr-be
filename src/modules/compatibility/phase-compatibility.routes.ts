@@ -106,75 +106,7 @@ router.post('/quality-assessment/:processId/complete', async (req, res, next) =>
   }
 });
 
-router.get('/data-extraction-processes/:processId', async (req, res, next) => {
-  try {
-    const projectId = stripPhaseProcessPrefix(req.params.processId);
-    const projectDoc = await db.collection('projects').doc(projectId).get();
-    const deMeta = ((projectDoc.data() as any)?.dataExtraction || {}) as {
-      status?: number;
-      statusText?: string;
-    };
-    const status = typeof deMeta.status === 'number' ? deMeta.status : 0;
-    const statusText = deMeta.statusText || (status === 2 ? 'Completed' : status === 1 ? 'InProgress' : 'NotStarted');
 
-    res.status(200).json(success({
-      id: req.params.processId,
-      reviewProcessId: `rp_${projectId}`,
-      status,
-      statusText,
-    }));
-  } catch (error) {
-    next(error);
-  }
-});
-
-router.post('/data-extraction-processes/:processId/start', async (req, res, next) => {
-  try {
-    const projectId = stripPhaseProcessPrefix(req.params.processId);
-    const now = new Date().toISOString();
-    await db.collection('projects').doc(projectId).set({
-      dataExtraction: {
-        status: 1,
-        statusText: 'InProgress',
-        startedAt: now,
-        updatedAt: now,
-      },
-    }, { merge: true });
-
-    res.status(200).json(success({
-      id: req.params.processId,
-      reviewProcessId: `rp_${projectId}`,
-      status: 1,
-      statusText: 'InProgress',
-    }, 'Data extraction started successfully'));
-  } catch (error) {
-    next(error);
-  }
-});
-
-router.post('/data-extraction-processes/:processId/complete', async (req, res, next) => {
-  try {
-    const projectId = stripPhaseProcessPrefix(req.params.processId);
-    const now = new Date().toISOString();
-    await db.collection('projects').doc(projectId).set({
-      dataExtraction: {
-        status: 2,
-        statusText: 'Completed',
-        completedAt: now,
-        updatedAt: now,
-      },
-    }, { merge: true });
-
-    res.status(200).json(success({
-      id: req.params.processId,
-      reviewProcessId: `rp_${projectId}`,
-      status: 2,
-      statusText: 'Completed',
-    }, 'Data extraction completed successfully'));
-  } catch (error) {
-    next(error);
-  }
-});
 
 router.post('/identification-processes/:processId/start', async (req, res, next) => {
   try {
@@ -289,27 +221,7 @@ router.get('/quality-assessment/:processId/strategies', (_req, res) => {
   res.status(200).json(success([]));
 });
 
-router.get('/data-extraction-processes/:processId/dashboard', (req, res) => {
-  const pageNumber = getPagination(req.query.pageNumber, 1);
-  const pageSize = getPagination(req.query.pageSize, 10);
 
-  res.status(200).json(success({
-    summary: {
-      totalIncluded: 0,
-      inProgress: 0,
-      awaitingConsensus: 0,
-      completed: 0,
-    },
-    tasks: emptyPagination(pageNumber, pageSize),
-  }));
-});
-
-router.get('/data-extraction-processes/:processId/workload-summary', (_req, res) => {
-  res.status(200).json(success({
-    overallProgressPercentage: 0,
-    reviewerWorkloads: [],
-  }));
-});
 
 router.get('/synthesis/process/:processId/synthesis-strategies', (_req, res) => {
   res.status(200).json(success([]));
