@@ -61,9 +61,10 @@ export class PapersService {
 
     const papersRef = projectRef.collection('papers');
     const assignmentsRef = projectRef.collection('reviewProcessPapers');
-    const [paperSnapshots, memberSnapshots, assignmentSnapshots] = await Promise.all([
+    const [paperSnapshots, memberSnapshots, userSnapshots, assignmentSnapshots] = await Promise.all([
       Promise.all(paperIds.map((paperId) => papersRef.doc(paperId).get())),
       Promise.all(memberIds.map((memberId) => projectRef.collection('members').doc(memberId).get())),
+      Promise.all(memberIds.map((memberId) => db.collection('users').doc(memberId).get())),
       Promise.all(paperIds.map((paperId) => assignmentsRef.doc(paperId).get())),
     ]);
 
@@ -81,16 +82,32 @@ export class PapersService {
       throw new NotFoundError(`Project member not found: ${missingMemberIds.join(', ')}`);
     }
 
+    const projectOwnerId = String(projectDoc.data()?.ownerId || '');
+    const assignedRoles = memberSnapshots.map((snapshot, index) => {
+      const rawRole = snapshot.exists
+        ? snapshot.data()?.role
+        : projectOwnerId === memberIds[index]
+          ? 'OWNER'
+          : null;
+      return normalizeProjectRole(rawRole);
+    });
+    const targetRole = assignedRoles[0];
     const invalidReviewerIds = memberSnapshots
       .map((snapshot, index) => {
-        const rawRole = snapshot.exists ? snapshot.data()?.role : (project.ownerId === memberIds[index] ? 'OWNER' : null);
-        const role = normalizeProjectRole(rawRole);
-        return role && ['OWNER', 'LECTURER', 'REVIEWER'].includes(role) ? null : memberIds[index];
+        const role = assignedRoles[index];
+        const globalRole = String(userSnapshots[index].data()?.globalRole || '').toUpperCase();
+        return role !== null &&
+          ['LECTURER', 'REVIEWER'].includes(role) &&
+          role === targetRole &&
+          globalRole !== 'ADMIN' &&
+          memberIds[index] !== projectOwnerId
+          ? null
+          : memberIds[index];
       })
       .filter((memberId): memberId is string => Boolean(memberId));
     if (invalidReviewerIds.length) {
       throw new BadRequestError(
-        `Assignments must use project members with OWNER, LECTURER, or REVIEWER role: ${invalidReviewerIds.join(', ')}`,
+        `Assignments must use two members with the same LECTURER or REVIEWER role: ${invalidReviewerIds.join(', ')}`,
         'INVALID_REVIEWER_ROLE',
       );
     }

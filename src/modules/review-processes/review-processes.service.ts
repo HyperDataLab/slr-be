@@ -68,31 +68,48 @@ export function buildReviewProcessOverview(
   const assignedPaperIds = new Set(paperIds);
   const assignedPapers = papers.filter((paper) => assignedPaperIds.has(paper.id));
   const eligiblePapers = papers.filter(isPaperPoolVisible);
+  const finalIncludedCount = assignedPapers.filter((paper) => paper.status === 'INCLUDED').length;
+  const finalExcludedCount = assignedPapers.filter((paper) => paper.status === 'EXCLUDED').length;
   const configuredProcess = project.reviewProcess && typeof project.reviewProcess === 'object'
     ? project.reviewProcess as { name?: unknown; notes?: unknown }
     : undefined;
   const name = String(configuredProcess?.name || project.name || project.title || 'Systematic Literature Review');
   const createdAt = String(project.createdAt || now);
   const studySelectionProcessId = `sp_${projectId}`;
-  const includedCount = assignedPapers.filter((paper) => paper.status === 'INCLUDED').length;
-  const excludedCount = assignedPapers.filter((paper) => paper.status === 'EXCLUDED').length;
-  const inScreeningCount = assignedPapers.filter((paper) =>
-    paper.status === 'SCREENING_TITLE_ABSTRACT' || paper.status === 'SCREENING_FULL_TEXT'
-  ).length;
-  const pendingCount = Math.max(paperIds.length - includedCount - excludedCount - inScreeningCount, 0);
-  const selectionStatistics = {
-    studySelectionProcessId,
-    totalPapers: paperIds.length,
-    includedCount,
-    excludedCount,
-    inScreeningCount,
-    conflictCount: assignedPapers.filter((paper) => paper.isConflict).length,
-    pendingCount,
-    completionPercentage: paperIds.length > 0
-      ? Math.round(((includedCount + excludedCount) / paperIds.length) * 100)
-      : 0,
-    exclusionReasonBreakdown: [],
+  const buildSelectionStatistics = (phase: 'TITLE_ABSTRACT' | 'FULL_TEXT') => {
+    const conflictCount = assignedPapers.filter((paper) => paper.isConflict).length;
+    const includedCount = assignedPapers.filter((paper) =>
+      paper.status === 'INCLUDED' ||
+      (phase === 'TITLE_ABSTRACT' && paper.status === 'SCREENING_FULL_TEXT'),
+    ).length;
+    const excludedCount = assignedPapers.filter((paper) => paper.status === 'EXCLUDED').length;
+    const inScreeningCount = assignedPapers.filter((paper) =>
+      !paper.isConflict && (
+        (phase === 'TITLE_ABSTRACT' && paper.status === 'SCREENING_TITLE_ABSTRACT') ||
+        (phase === 'FULL_TEXT' && paper.status === 'SCREENING_FULL_TEXT')
+      ),
+    ).length;
+    const pendingCount = Math.max(
+      paperIds.length - includedCount - excludedCount - inScreeningCount - conflictCount,
+      0,
+    );
+
+    return {
+      studySelectionProcessId,
+      totalPapers: paperIds.length,
+      includedCount,
+      excludedCount,
+      inScreeningCount,
+      conflictCount,
+      pendingCount,
+      completionPercentage: paperIds.length > 0
+        ? Math.round(((includedCount + excludedCount) / paperIds.length) * 100)
+        : 0,
+      exclusionReasonBreakdown: [],
+    };
   };
+  const selectionStatistics = buildSelectionStatistics('TITLE_ABSTRACT');
+  const fullTextStatistics = buildSelectionStatistics('FULL_TEXT');
 
   const studySelectionMeta = ((project as any)?.studySelection || {}) as {
     status?: number;
@@ -161,8 +178,8 @@ export function buildReviewProcessOverview(
     currentPhaseText: studySelectionStatus === 2 ? 'Extraction/Quality' : 'Screening',
     progressPercent: calculateReviewProcessProgress(paperIds.length, eligiblePapers.length),
     totalPapersImported: paperIds.length,
-    totalIncludedPapers: includedCount,
-    totalExcludedPapers: excludedCount,
+    totalIncludedPapers: finalIncludedCount,
+    totalExcludedPapers: finalExcludedCount,
     identificationProcess: {
       id: `ip_${projectId}`,
       reviewProcessId,
@@ -184,7 +201,7 @@ export function buildReviewProcessOverview(
       selectionStatistics,
       phaseStatistics: {
         titleAbstract: selectionStatistics,
-        fullText: selectionStatistics,
+        fullText: fullTextStatistics,
       },
     },
     qualityAssessmentProcess: {
