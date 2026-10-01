@@ -278,8 +278,50 @@ export class StudySelectionController {
     }
   };
 
-  getAiResult = (_req: AuthenticatedRequest, res: Response) => {
-    res.status(200).json(success(null));
+  getAiResult = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const phase = Number(req.query.phase) || 0;
+      const data = await this.service.getAiResult(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        phase,
+      );
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  evaluateAi = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.evaluateAi(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        0,
+      );
+      res.status(200).json(success(data, 'AI evaluation completed successfully'));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  evaluateFullTextAi = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.evaluateAi(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        1,
+      );
+      res.status(200).json(success(data, 'AI full-text evaluation completed successfully'));
+    } catch (error) {
+      next(error);
+    }
   };
 
   getExclusionReasons = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -365,7 +407,10 @@ export class StudySelectionController {
         req.user!.uid,
         isGlobalAdmin(req),
       );
-      const submittedDecision = data.decisions[data.decisions.length - 1] || null;
+      const submittedDecision =
+        data.decisions.find((d) => d.reviewerId === req.user!.uid) ||
+        data.decisions[data.decisions.length - 1] ||
+        null;
       res.status(201).json(success(submittedDecision, 'Screening decision submitted'));
     } catch (error) {
       next(error);
