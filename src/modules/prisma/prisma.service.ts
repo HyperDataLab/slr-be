@@ -1,5 +1,6 @@
 import { db } from '../../config/firebase.js';
 import { PrismaStatistics, PrismaReport, PrismaFormattedReport } from './prisma.types.js';
+import { generatePrismaDocxReport } from './prisma-report.generator.js';
 
 export class PrismaService {
   formatReport(report: PrismaReport): PrismaFormattedReport {
@@ -186,5 +187,33 @@ export class PrismaService {
 
     return this.formatReport(doc.data() as PrismaReport);
   }
+
+  async generateDocxReport(projectId: string, reportId?: string): Promise<Buffer> {
+    let report: PrismaFormattedReport | null = null;
+    if (reportId && reportId !== 'latest') {
+      report = await this.getReportById(projectId, reportId);
+    }
+    if (!report) {
+      report = await this.getLatestReport(projectId);
+    }
+    if (!report) {
+      const stats = await this.calculateLiveStatistics(projectId);
+      report = this.formatReport({
+        id: `live_${projectId}`,
+        projectId,
+        version: '1.0',
+        generatedBy: 'System',
+        generatedAt: new Date().toISOString(),
+        notes: null,
+        statistics: stats,
+      });
+    }
+
+    const projectDoc = await db.collection('projects').doc(projectId).get();
+    const project = projectDoc.exists ? (projectDoc.data() as any) : undefined;
+
+    return await generatePrismaDocxReport(report, project);
+  }
 }
+
 
