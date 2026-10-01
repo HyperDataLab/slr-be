@@ -27,10 +27,10 @@ export function normalizeReviewAssignmentPhase(value: unknown): ReviewAssignment
   if (phase === '2' || phase === 'FULL_TEXT' || phase === 'SCREENING_FULL_TEXT') {
     return 'SCREENING_FULL_TEXT';
   }
-  if (phase === 'QUALITY' || phase === 'QA' || phase === 'QUALITY_ASSESSMENT') {
+  if (phase === '3' || phase === 'QUALITY' || phase === 'QA' || phase === 'QUALITY_ASSESSMENT') {
     return 'QUALITY_ASSESSMENT';
   }
-  if (phase === 'EXTRACTION' || phase === 'DE' || phase === 'DATA_EXTRACTION') {
+  if (phase === '4' || phase === 'EXTRACTION' || phase === 'DE' || phase === 'DATA_EXTRACTION') {
     return 'DATA_EXTRACTION';
   }
   throw new Error(`Unsupported review assignment phase: ${value}`);
