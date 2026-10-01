@@ -85,6 +85,27 @@ export class StudySelectionController {
     }
   };
 
+  getIncludedPapers = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const query = req.query;
+      const pageNumber = Number(query.pageNumber);
+      const pageSize = Number(query.pageSize);
+      const data = await this.service.getIncludedPapers(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        {
+          search: typeof query.search === 'string' ? query.search : undefined,
+          pageNumber: Number.isFinite(pageNumber) ? pageNumber : undefined,
+          pageSize: Number.isFinite(pageSize) ? pageSize : undefined,
+        },
+      );
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getStatistics = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       res.status(200).json(success(await this.service.getStatistics(
@@ -256,8 +277,45 @@ export class StudySelectionController {
     res.status(200).json(success(null));
   };
 
-  getExclusionReasons = (_req: AuthenticatedRequest, res: Response) => {
-    res.status(200).json(success([]));
+  getExclusionReasons = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const query = req.query;
+      const data = await this.service.getExclusionReasons(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        {
+          onlyActive: query.onlyActive === undefined ? undefined : String(query.onlyActive) === 'true',
+          source: query.source === undefined ? undefined : Number(query.source),
+          search: typeof query.search === 'string' ? query.search : undefined,
+          pageSize: query.pageSize === undefined ? undefined : Number(query.pageSize),
+        },
+      );
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  addExclusionReasons = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.addExclusionReasons(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        {
+          libraryReasonIds: Array.isArray(req.body?.libraryReasonIds)
+            ? req.body.libraryReasonIds.map(String)
+            : [],
+          customReasons: Array.isArray(req.body?.customReasons)
+            ? req.body.customReasons
+            : [],
+        },
+      );
+      res.status(201).json(success(data, 'Exclusion reasons added successfully'));
+    } catch (error) {
+      next(error);
+    }
   };
 
   getReviewerDecisions = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {

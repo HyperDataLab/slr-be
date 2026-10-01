@@ -1,5 +1,5 @@
 import { db } from '../../config/firebase.js';
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import type { Paper } from '../papers/papers.types.js';
 import { isPaperPoolVisible } from '../papers/papers.service.js';
 import type { ScreeningDecision, ScreeningStage } from '../screening/screening.types.js';
@@ -109,7 +109,17 @@ const decisionText = (decision: ScreeningDecision['decision']): string => {
 
 const phaseNumber = (stage: ScreeningDecision['stage']): number => stage === 'FULL_TEXT' ? 1 : 0;
 
+const isAdministratorReviewer = (projectRole: unknown, globalRole: unknown): boolean => {
+  const normalizedProjectRole = String(projectRole ?? '').trim().toUpperCase();
+  const normalizedGlobalRole = String(globalRole ?? '').trim().toUpperCase();
+  return ['OWNER', 'ADMIN', '1'].includes(normalizedProjectRole) || normalizedGlobalRole === 'ADMIN';
+};
+
 export class StudySelectionService {
+  private exclusionReasonsCollection(projectId: string) {
+    return db.collection('projects').doc(projectId).collection('studySelectionExclusionReasons');
+  }
+
   private async loadContext(processId: string, userId: string, isGlobalAdmin: boolean) {
     const projectId = getProjectIdFromStudySelectionId(processId);
     const projectRef = db.collection('projects').doc(projectId);
@@ -141,6 +151,36 @@ export class StudySelectionService {
       id: doc.id,
     }));
 
+    const assignedReviewerIds = Array.from(new Set(assignments.flatMap((assignment) => {
+      const ids = Array.isArray(assignment.reviewerIds)
+        ? assignment.reviewerIds
+        : Array.isArray(assignment.memberIds)
+          ? assignment.memberIds
+          : [];
+      return ids.map(String).filter(Boolean);
+    })));
+    const reviewerEligibility = new Map<string, boolean>();
+    const reviewerProfiles = new Map<string, { name: string; email: string }>();
+    await Promise.all(assignedReviewerIds.map(async (reviewerId) => {
+      const [memberDoc, userDoc] = await Promise.all([
+        projectRef.collection('members').doc(reviewerId).get(),
+        db.collection('users').doc(reviewerId).get(),
+      ]);
+      const member = memberDoc.data() || {};
+      const user = userDoc.data() || {};
+      const memberRole = member.role;
+      const globalRole = user.globalRole;
+      const isOwner = String(project.ownerId || '') === reviewerId;
+      reviewerEligibility.set(
+        reviewerId,
+        !isOwner && !isAdministratorReviewer(memberRole, globalRole),
+      );
+      reviewerProfiles.set(reviewerId, {
+        name: String(member.fullName || user.displayName || user.username || user.email || reviewerId),
+        email: String(member.email || user.email || ''),
+      });
+    }));
+
     const reviewerIdsByPaperId = new Map<string, string[]>();
     assignments.forEach((assignment) => {
       const paperId = String(assignment.paperId || assignment.id || '').trim();
@@ -149,7 +189,9 @@ export class StudySelectionService {
         : Array.isArray(assignment.memberIds)
           ? assignment.memberIds
           : [];
-      const reviewerIds = rawReviewerIds.map(String).filter(Boolean);
+      const reviewerIds = rawReviewerIds
+        .map(String)
+        .filter((reviewerId) => Boolean(reviewerId) && reviewerEligibility.get(reviewerId) !== false);
       if (paperId) reviewerIdsByPaperId.set(paperId, reviewerIds);
     });
 
@@ -171,8 +213,8 @@ export class StudySelectionService {
           ...paper,
           assignedReviewers: (reviewerIdsByPaperId.get(paper.id) || []).map((reviewerId) => ({
             reviewerId,
-            reviewerName: reviewerId,
-            reviewerEmail: '',
+            reviewerName: reviewerProfiles.get(reviewerId)?.name || reviewerId,
+            reviewerEmail: reviewerProfiles.get(reviewerId)?.email || '',
             decision: 'Pending',
           })),
         })),
@@ -196,7 +238,16 @@ export class StudySelectionService {
     paper: StudySelectionPaper,
     includeDecisions = true,
   ) {
-    const decisions = includeDecisions ? await this.getDecisions(paper.projectId, paper.id) : [];
+    const assignedReviewerIds = new Set(
+      (paper.assignedReviewers || []).map((reviewer) =>
+        String((reviewer as { reviewerId?: unknown }).reviewerId || ''),
+      ),
+    );
+    const decisions = includeDecisions
+      ? (await this.getDecisions(paper.projectId, paper.id)).filter((decision) =>
+          assignedReviewerIds.has(decision.reviewerId),
+        )
+      : [];
     const status = mapPaperSelectionStatus(paper);
     const finalDecision = paper.status === 'INCLUDED' ? 0 : paper.status === 'EXCLUDED' ? 1 : null;
     const statusText = status === 1 ? 'Included' : status === 2 ? 'Excluded' : status === 3 ? 'Conflict' : 'Pending';
@@ -345,6 +396,157 @@ export class StudySelectionService {
         });
       }),
     };
+  }
+
+  async getIncludedPapers(
+    processId: string,
+    userId: string,
+    isGlobalAdmin: boolean,
+    options: { search?: string; pageNumber?: number; pageSize?: number },
+  ) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const includedPapers = context.assignedPapers.filter(
+      (paper) => paper.status === 'SCREENING_FULL_TEXT' || paper.status === 'INCLUDED',
+    );
+    const page = this.filterAndPaginate(includedPapers, options);
+
+    return {
+      ...page,
+      items: page.items.map((paper) => ({
+        id: paper.id,
+        paperId: paper.id,
+        title: paper.title,
+        doi: paper.doi || null,
+        authors: toAuthorText(paper.authors),
+        abstract: paper.abstract || null,
+        publicationYear: paper.year == null ? null : String(paper.year),
+        publicationType: null,
+        journal: paper.journal || null,
+        source: paper.source || null,
+        keywords: null,
+        url: paper.doi ? `https://doi.org/${paper.doi}` : null,
+        pdfUrl: paper.pdfUrl || null,
+        createdAt: paper.createdAt || '',
+      })),
+    };
+  }
+
+  async getExclusionReasons(
+    processId: string,
+    userId: string,
+    isGlobalAdmin: boolean,
+    options: { onlyActive?: boolean; source?: number; search?: string; pageSize?: number },
+  ) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const snapshot = await this.exclusionReasonsCollection(context.projectId).get();
+    let reasons = snapshot.docs.map((doc) => ({
+      id: doc.id,
+      ...(doc.data() as {
+        studySelectionProcessId: string;
+        libraryReasonId: string | null;
+        code: number;
+        name: string;
+        source: number;
+        isActive: boolean;
+      }),
+    }));
+
+    if (options.onlyActive) reasons = reasons.filter((reason) => reason.isActive);
+    if (options.source === 1) reasons = reasons.filter((reason) => reason.source === 0);
+    if (options.source === 2) reasons = reasons.filter((reason) => reason.source === 1);
+    if (options.search?.trim()) {
+      const term = options.search.trim().toLowerCase();
+      reasons = reasons.filter(
+        (reason) => reason.name.toLowerCase().includes(term) || String(reason.code).includes(term),
+      );
+    }
+
+    reasons.sort((a, b) => a.code - b.code);
+    return options.pageSize ? reasons.slice(0, Math.max(1, options.pageSize)) : reasons;
+  }
+
+  async addExclusionReasons(
+    processId: string,
+    userId: string,
+    isGlobalAdmin: boolean,
+    input: {
+      libraryReasonIds?: string[];
+      customReasons?: Array<{ code: number; name: string }>;
+    },
+  ) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const libraryReasonIds = [...new Set(input.libraryReasonIds || [])];
+    const customReasons = (input.customReasons || []).map((reason) => ({
+      code: Number(reason.code),
+      name: String(reason.name || '').trim(),
+    }));
+
+    if (libraryReasonIds.length === 0 && customReasons.length === 0) {
+      throw new BadRequestError('Select at least one library reason or add a custom reason');
+    }
+    if (customReasons.some((reason) => !Number.isInteger(reason.code) || !reason.name)) {
+      throw new BadRequestError('Each custom exclusion reason needs an integer code and a name');
+    }
+
+    const libraryRefs = libraryReasonIds.map((id) => db.collection('exclusionReasonLibraries').doc(id));
+    const libraryDocs = await Promise.all(libraryRefs.map((ref) => ref.get()));
+    if (libraryDocs.some((doc) => !doc.exists || doc.data()?.isActive !== true)) {
+      throw new BadRequestError('One or more selected library reasons are unavailable');
+    }
+
+    const reasonsToAdd = [
+      ...libraryDocs.map((doc) => {
+        const data = doc.data()!;
+        return {
+          libraryReasonId: doc.id,
+          code: Number(data.code),
+          name: String(data.name || '').trim(),
+          source: 0,
+        };
+      }),
+      ...customReasons.map((reason) => ({ ...reason, libraryReasonId: null, source: 1 })),
+    ];
+
+    const collection = this.exclusionReasonsCollection(context.projectId);
+    const existingSnapshot = await collection.get();
+    const existing = existingSnapshot.docs.map((doc) => doc.data() as { code?: number; name?: string });
+    const existingCodes = new Set(existing.map((reason) => Number(reason.code)));
+    const existingNames = new Set(existing.map((reason) => String(reason.name || '').trim().toLowerCase()));
+    const seenCodes = new Set<number>();
+    const seenNames = new Set<string>();
+
+    for (const reason of reasonsToAdd) {
+      const normalizedName = reason.name.toLowerCase();
+      if (
+        existingCodes.has(reason.code) || existingNames.has(normalizedName) ||
+        seenCodes.has(reason.code) || seenNames.has(normalizedName)
+      ) {
+        throw new ConflictError(`Exclusion reason code or name already exists: ${reason.name}`);
+      }
+      seenCodes.add(reason.code);
+      seenNames.add(normalizedName);
+    }
+
+    const now = new Date().toISOString();
+    const batch = db.batch();
+    const created = reasonsToAdd.map((reason) => {
+      const ref = collection.doc();
+      const item = {
+        id: ref.id,
+        studySelectionProcessId: processId,
+        libraryReasonId: reason.libraryReasonId,
+        code: reason.code,
+        name: reason.name,
+        source: reason.source,
+        isActive: true,
+        createdAt: now,
+      };
+      batch.set(ref, item);
+      return item;
+    });
+
+    await batch.commit();
+    return created;
   }
 
   async getReviewerDecisionStatuses(
