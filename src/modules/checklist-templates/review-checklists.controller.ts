@@ -1,6 +1,7 @@
 import type { NextFunction, Response } from 'express';
 import type { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { ReviewChecklistsService } from './review-checklists.service.js';
+import { generateChecklistDocxReport } from './checklist-report.generator.js';
 
 const success = <T>(data: T, message = '') => ({
   success: true,
@@ -106,13 +107,27 @@ export class ReviewChecklistsController {
   ) => {
     try {
       const { checkListId } = req.params;
+      const { includeOnlyCompletedItems } = req.body || {};
       const checklist = await this.service.getChecklistById(checkListId);
-      
-      const content = `PRISMA 2020 Checklist Report\nReview: ${checklist.reviewTitle}\nTemplate: ${checklist.templateName}\nCompletion: ${checklist.completionPercentage}%\nGenerated on: ${new Date().toISOString()}`;
-      const buffer = Buffer.from(content, 'utf-8');
 
-      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-      res.setHeader('Content-Disposition', `attachment; filename="checklist-report-${checkListId}.docx"`);
+      const buffer = await generateChecklistDocxReport(checklist, {
+        includeOnlyCompletedItems,
+      });
+
+      const safeTitle = (checklist.reviewTitle || 'checklist-report')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '');
+
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      );
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${safeTitle}-${checkListId}.docx"`,
+      );
+      res.setHeader('Content-Length', buffer.length);
       res.status(200).send(buffer);
     } catch (error) {
       next(error);
