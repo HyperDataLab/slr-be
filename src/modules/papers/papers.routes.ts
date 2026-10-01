@@ -9,6 +9,7 @@ import {
   listPapersQuerySchema,
 } from './papers.schemas.js';
 
+import paperStatisticsRoutes from './paper-statistics.routes.js';
 import { upload } from '../../middleware/upload.middleware.js';
 
 const router = Router({ mergeParams: true });
@@ -19,6 +20,10 @@ router.use(requireAuth);
 router.get('/', requireProjectRole('MEMBER'), validate(listPapersQuerySchema), controller.list);
 router.post('/', requireProjectRole('LECTURER'), validate(createPaperSchema), controller.create);
 router.post('/import', requireProjectRole('LECTURER'), validate(importPapersBatchSchema), controller.importBatch);
+
+// Paper statistics routes (before :paperId wildcard)
+router.use('/', paperStatisticsRoutes);
+
 router.get('/:paperId', requireProjectRole('MEMBER'), controller.getById);
 router.post('/:paperId/pdf', requireProjectRole('LECTURER'), upload.single('file'), controller.uploadPdf);
 router.delete('/:paperId', requireProjectRole('OWNER'), controller.delete);

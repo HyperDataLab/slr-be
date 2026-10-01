@@ -163,6 +163,7 @@ router.use('/projects', projectsRoutes);
 router.use('/projects/:projectId/protocol', protocolRoutes);
 router.use('/projects/:projectId', checklistTemplateRoutes);
 router.use('/projects/:projectId/papers', papersRoutes);
+router.use('/project/:projectId/papers', papersRoutes);
 router.use('/projects/:projectId', paperPoolRoutes);
 router.use('/projects/:projectId', duplicatePairsRouter);
 router.use('/projects/:projectId/deduplication', deduplicationRoutes);
