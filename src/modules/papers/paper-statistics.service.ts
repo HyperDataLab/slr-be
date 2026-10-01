@@ -1,230 +1,273 @@
 import { db } from '../../config/firebase.js';
+import { isPaperPoolVisible } from './papers.service.js';
+import type { Paper } from './papers.types.js';
+import type {
+  CountItemDto,
+  DataQualityDto,
+  PaperOverviewDto,
+  PaperStatisticsFilter,
+  StatusCountItemDto,
+  YearCountDto,
+} from './paper-statistics.types.js';
 
-export interface PaperStatisticsFilter {
-  yearFrom?: number;
-  yearTo?: number;
-  source?: string;
-}
+type PaperStatisticsRecord = Paper & {
+  conference?: string;
+  bookTitle?: string;
+  venue?: string;
+  containerTitle?: string;
+  proceedings?: string;
+  publisher?: string;
+  language?: string;
+  publicationType?: string;
+  documentType?: string;
+  sourceType?: string;
+  fullText?: string;
+  keywords?: string[] | string;
+};
+
+const hasText = (value: unknown): boolean =>
+  typeof value === 'string' ? value.trim().length > 0 : Boolean(value);
+
+const limitValue = (value: number, fallback: number): number =>
+  Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
 
 export class PaperStatisticsService {
-  private async getFilteredPapers(projectId: string, filter?: PaperStatisticsFilter) {
-    const cleanProjectId = projectId.replace(/^(rp_|sp_)/, '');
+  private async getFilteredPapers(
+    projectId: string,
+    filter: PaperStatisticsFilter = {},
+  ): Promise<PaperStatisticsRecord[]> {
+    const cleanProjectId = projectId.replace(/^(?:rp_|sp_)/, '');
     const snapshot = await db
       .collection('projects')
       .doc(cleanProjectId)
       .collection('papers')
       .get();
 
-    let papers = snapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...(doc.data() as any),
-    }));
+    let papers = snapshot.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() }) as PaperStatisticsRecord)
+      .filter(isPaperPoolVisible);
 
-    if (filter?.source && String(filter.source).trim() && String(filter.source).toLowerCase() !== 'all') {
-      const src = String(filter.source).trim().toLowerCase();
-      papers = papers.filter((p) => String(p.source || '').toLowerCase() === src);
+    if (filter.yearFrom !== undefined && Number.isFinite(Number(filter.yearFrom))) {
+      const yearFrom = Number(filter.yearFrom);
+      papers = papers.filter((paper) => paper.year != null && Number(paper.year) >= yearFrom);
     }
 
-    if (filter?.yearFrom) {
-      const from = Number(filter.yearFrom);
-      if (!isNaN(from)) {
-        papers = papers.filter((p) => p.year && Number(p.year) >= from);
-      }
+    if (filter.yearTo !== undefined && Number.isFinite(Number(filter.yearTo))) {
+      const yearTo = Number(filter.yearTo);
+      papers = papers.filter((paper) => paper.year != null && Number(paper.year) <= yearTo);
     }
 
-    if (filter?.yearTo) {
-      const to = Number(filter.yearTo);
-      if (!isNaN(to)) {
-        papers = papers.filter((p) => p.year && Number(p.year) <= to);
-      }
+    const sourceFilter = filter.source?.trim().toLowerCase();
+    if (sourceFilter && sourceFilter !== 'all') {
+      papers = papers.filter((paper) => {
+        const source = String(paper.source ?? '').toLowerCase();
+        const sourceType = String(paper.sourceType ?? '').toLowerCase();
+        return source.includes(sourceFilter) || sourceType.includes(sourceFilter);
+      });
     }
 
     return papers;
   }
 
-  async getOverview(projectId: string, filter?: PaperStatisticsFilter) {
+  async getOverview(
+    projectId: string,
+    filter: PaperStatisticsFilter = {},
+  ): Promise<PaperOverviewDto> {
     const papers = await this.getFilteredPapers(projectId, filter);
     const totalPapers = papers.length;
-    const totalPapersWithFulltext = papers.filter(
-      (p) => Boolean(p.pdfUrl || p.pdf?.storagePath || p.fullText),
+    const totalPapersWithFulltext = papers.filter((paper) =>
+      hasText(paper.pdfUrl) || hasText(paper.pdf?.storagePath) || hasText(paper.pdfFileName) || hasText(paper.fullText),
     ).length;
-    const fulltextAvailablePercentage =
-      totalPapers > 0 ? Math.round((totalPapersWithFulltext / totalPapers) * 100) : 0;
-    const totalMissingDoi = papers.filter((p) => !p.doi || !String(p.doi).trim()).length;
-    const totalMissingAbstract = papers.filter((p) => !p.abstract || !String(p.abstract).trim()).length;
 
     return {
       totalPapers,
       totalPapersWithFulltext,
-      fulltextAvailablePercentage,
-      totalMissingDoi,
-      totalMissingAbstract,
+      fulltextAvailablePercentage:
+        totalPapers > 0 ? Number(((totalPapersWithFulltext / totalPapers) * 100).toFixed(1)) : 0,
+      totalMissingDoi: papers.filter((paper) => !hasText(paper.doi)).length,
+      totalMissingAbstract: papers.filter((paper) => !hasText(paper.abstract)).length,
     };
   }
 
-  async getByYear(projectId: string, filter?: PaperStatisticsFilter) {
+  async getByYear(
+    projectId: string,
+    filter: PaperStatisticsFilter = {},
+  ): Promise<YearCountDto[]> {
     const papers = await this.getFilteredPapers(projectId, filter);
     const yearMap = new Map<number, number>();
 
-    papers.forEach((p) => {
-      const yr = Number(p.year);
-      if (yr && yr > 0) {
-        yearMap.set(yr, (yearMap.get(yr) || 0) + 1);
+    papers.forEach((paper) => {
+      const year = Number(paper.year);
+      if (Number.isInteger(year) && year > 0) {
+        yearMap.set(year, (yearMap.get(year) ?? 0) + 1);
       }
     });
 
-    return Array.from(yearMap.entries())
-      .map(([year, count]) => ({ year, count }))
-      .sort((a, b) => a.year - b.year);
+    return Array.from(yearMap, ([year, count]) => ({ year, count })).sort(
+      (a, b) => a.year - b.year,
+    );
   }
 
-  async getPublicationTypes(projectId: string, filter?: PaperStatisticsFilter) {
+  async getPublicationTypes(
+    projectId: string,
+    filter: PaperStatisticsFilter = {},
+  ): Promise<CountItemDto[]> {
     const papers = await this.getFilteredPapers(projectId, filter);
     const typeMap = new Map<string, number>();
 
-    papers.forEach((p) => {
-      let type = p.publicationType || p.type || p.documentType;
-      if (!type) {
-        if (p.journal) type = 'Journal Article';
-        else if (p.conference || p.proceedings) type = 'Conference Paper';
-        else type = 'Article';
-      }
-      typeMap.set(type, (typeMap.get(type) || 0) + 1);
+    papers.forEach((paper) => {
+      const type = String(
+        paper.publicationType ||
+          paper.documentType ||
+          (paper.conference || paper.proceedings
+            ? 'Conference Paper'
+            : paper.journal
+              ? 'Journal Article'
+              : 'Article'),
+      ).trim();
+      typeMap.set(type, (typeMap.get(type) ?? 0) + 1);
     });
 
-    return Array.from(typeMap.entries())
-      .map(([label, count]) => ({ label, count }))
-      .sort((a, b) => b.count - a.count);
+    return Array.from(typeMap, ([label, count]) => ({ label, count })).sort(
+      (a, b) => b.count - a.count,
+    );
   }
 
-  async getTopJournals(projectId: string, filter?: PaperStatisticsFilter, top = 10) {
+  async getTopJournals(
+    projectId: string,
+    filter: PaperStatisticsFilter = {},
+    top = 10,
+  ): Promise<CountItemDto[]> {
     const papers = await this.getFilteredPapers(projectId, filter);
     const journalMap = new Map<string, number>();
 
-    papers.forEach((p) => {
-      const j = String(p.journal || p.venue || p.containerTitle || '').trim();
-      if (j) {
-        journalMap.set(j, (journalMap.get(j) || 0) + 1);
-      }
+    papers.forEach((paper) => {
+      const journal = String(paper.journal || '').trim();
+      if (journal) journalMap.set(journal, (journalMap.get(journal) ?? 0) + 1);
     });
 
-    return Array.from(journalMap.entries())
-      .map(([label, count]) => ({ label, count }))
+    return Array.from(journalMap, ([label, count]) => ({ label, count }))
       .sort((a, b) => b.count - a.count)
-      .slice(0, top);
+      .slice(0, limitValue(top, 10));
   }
 
-  async getTopConferences(projectId: string, filter?: PaperStatisticsFilter, top = 10) {
+  async getTopConferences(
+    projectId: string,
+    filter: PaperStatisticsFilter = {},
+    top = 10,
+  ): Promise<CountItemDto[]> {
     const papers = await this.getFilteredPapers(projectId, filter);
-    const confMap = new Map<string, number>();
+    const conferenceMap = new Map<string, number>();
 
-    papers.forEach((p) => {
-      const c = String(p.conference || p.proceedings || p.venue || '').trim();
-      if (c && !p.journal) {
-        confMap.set(c, (confMap.get(c) || 0) + 1);
+    papers.forEach((paper) => {
+      const conference = String(paper.conference || paper.bookTitle || paper.proceedings || paper.venue || '').trim();
+      if (conference && !hasText(paper.journal)) {
+        conferenceMap.set(conference, (conferenceMap.get(conference) ?? 0) + 1);
       }
     });
 
-    return Array.from(confMap.entries())
-      .map(([label, count]) => ({ label, count }))
+    return Array.from(conferenceMap, ([label, count]) => ({ label, count }))
       .sort((a, b) => b.count - a.count)
-      .slice(0, top);
+      .slice(0, limitValue(top, 10));
   }
 
-  async getTopPublishers(projectId: string, filter?: PaperStatisticsFilter, top = 10) {
+  async getTopPublishers(
+    projectId: string,
+    filter: PaperStatisticsFilter = {},
+    top = 10,
+  ): Promise<CountItemDto[]> {
     const papers = await this.getFilteredPapers(projectId, filter);
     const publisherMap = new Map<string, number>();
 
-    papers.forEach((p) => {
-      const pub = String(p.publisher || '').trim();
-      if (pub) {
-        publisherMap.set(pub, (publisherMap.get(pub) || 0) + 1);
-      }
+    papers.forEach((paper) => {
+      const publisher = String(paper.publisher || '').trim();
+      if (publisher) publisherMap.set(publisher, (publisherMap.get(publisher) ?? 0) + 1);
     });
 
-    return Array.from(publisherMap.entries())
-      .map(([label, count]) => ({ label, count }))
+    return Array.from(publisherMap, ([label, count]) => ({ label, count }))
       .sort((a, b) => b.count - a.count)
-      .slice(0, top);
+      .slice(0, limitValue(top, 10));
   }
 
-  async getLanguages(projectId: string, filter?: PaperStatisticsFilter) {
+  async getLanguages(
+    projectId: string,
+    filter: PaperStatisticsFilter = {},
+  ): Promise<CountItemDto[]> {
     const papers = await this.getFilteredPapers(projectId, filter);
-    const langMap = new Map<string, number>();
+    const languageMap = new Map<string, number>();
 
-    papers.forEach((p) => {
-      const lang = String(p.language || 'English').trim();
-      langMap.set(lang, (langMap.get(lang) || 0) + 1);
+    papers.forEach((paper) => {
+      const language = String(paper.language || 'English').trim() || 'English';
+      languageMap.set(language, (languageMap.get(language) ?? 0) + 1);
     });
 
-    return Array.from(langMap.entries())
-      .map(([label, count]) => ({ label, count }))
-      .sort((a, b) => b.count - a.count);
+    return Array.from(languageMap, ([label, count]) => ({ label, count })).sort(
+      (a, b) => b.count - a.count,
+    );
   }
 
-  async getFulltextStatus(projectId: string, filter?: PaperStatisticsFilter) {
+  async getFulltextStatus(
+    projectId: string,
+    filter: PaperStatisticsFilter = {},
+  ): Promise<StatusCountItemDto[]> {
     const papers = await this.getFilteredPapers(projectId, filter);
-    const withFulltext = papers.filter(
-      (p) => Boolean(p.pdfUrl || p.pdf?.storagePath || p.fullText),
+    const retrieved = papers.filter(
+      (paper) =>
+        hasText(paper.pdfUrl) ||
+        hasText(paper.pdf?.storagePath) ||
+        hasText(paper.pdfFileName) ||
+        hasText(paper.fullText),
     ).length;
-    const withoutFulltext = papers.length - withFulltext;
 
     return [
-      { status: 1, label: 'Fulltext Available', count: withFulltext },
-      { status: 0, label: 'Missing Fulltext', count: withoutFulltext },
+      { status: 1, label: 'Retrieved', count: retrieved },
+      { status: 2, label: 'NotRetrieved', count: papers.length - retrieved },
     ];
   }
 
-  async getTopKeywords(projectId: string, filter?: PaperStatisticsFilter, top = 20) {
+  async getTopKeywords(
+    projectId: string,
+    filter: PaperStatisticsFilter = {},
+    top = 20,
+  ): Promise<CountItemDto[]> {
     const papers = await this.getFilteredPapers(projectId, filter);
     const keywordMap = new Map<string, number>();
 
-    papers.forEach((p) => {
-      const kws = Array.isArray(p.keywords) ? p.keywords : [];
-      let foundKw = false;
-      kws.forEach((k: any) => {
-        const kw = String(k?.name || k || '').trim();
-        if (kw) {
-          foundKw = true;
-          keywordMap.set(kw, (keywordMap.get(kw) || 0) + 1);
-        }
-      });
+    papers.forEach((paper) => {
+      const rawKeywords = paper.keywords;
+      const keywords = Array.isArray(rawKeywords)
+        ? rawKeywords
+        : typeof rawKeywords === 'string'
+          ? rawKeywords.split(/[,;]+/)
+          : [];
 
-      if (!foundKw && p.title) {
-        const words = String(p.title)
-          .toLowerCase()
-          .split(/\W+/)
-          .filter(
-            (w) =>
-              w.length > 4 &&
-              !['about', 'after', 'their', 'which', 'using', 'study', 'based', 'studies'].includes(
-                w,
-              ),
-          );
-        words.forEach((w) => keywordMap.set(w, (keywordMap.get(w) || 0) + 1));
-      }
+      keywords
+        .map((keyword) => String(keyword).trim().toLowerCase())
+        .filter((keyword) => keyword.length > 1)
+        .forEach((keyword) => {
+          keywordMap.set(keyword, (keywordMap.get(keyword) ?? 0) + 1);
+        });
     });
 
-    return Array.from(keywordMap.entries())
-      .map(([label, count]) => ({ label, count }))
+    return Array.from(keywordMap, ([label, count]) => ({ label, count }))
       .sort((a, b) => b.count - a.count)
-      .slice(0, top);
+      .slice(0, limitValue(top, 20));
   }
 
-  async getDataQuality(projectId: string, filter?: PaperStatisticsFilter) {
+  async getDataQuality(
+    projectId: string,
+    filter: PaperStatisticsFilter = {},
+  ): Promise<DataQualityDto> {
     const papers = await this.getFilteredPapers(projectId, filter);
-    const missingDoiCount = papers.filter((p) => !p.doi || !String(p.doi).trim()).length;
-    const missingAbstractCount = papers.filter((p) => !p.abstract || !String(p.abstract).trim()).length;
-    const missingAuthorsCount = papers.filter(
-      (p) => !p.authors || !Array.isArray(p.authors) || p.authors.length === 0,
-    ).length;
-    const missingYearCount = papers.filter((p) => !p.year || Number(p.year) <= 0).length;
-
     return {
-      missingDoiCount,
-      missingAbstractCount,
-      missingAuthorsCount,
-      missingYearCount,
+      missingDoiCount: papers.filter((paper) => !hasText(paper.doi)).length,
+      missingAbstractCount: papers.filter((paper) => !hasText(paper.abstract)).length,
+      missingAuthorsCount: papers.filter(
+        (paper) => !Array.isArray(paper.authors) || paper.authors.length === 0,
+      ).length,
+      missingYearCount: papers.filter(
+        (paper) => !Number.isInteger(Number(paper.year)) || Number(paper.year) <= 0,
+      ).length,
     };
   }
 }
