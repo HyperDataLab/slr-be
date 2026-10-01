@@ -3,7 +3,7 @@ import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { CandidatePapersService } from './candidate-papers.service.js';
 
 export class CandidatePapersController {
-  private candidatePapersService = new CandidatePapersService();
+  private service = new CandidatePapersService();
 
   getPapersWithCandidates = async (
     req: AuthenticatedRequest,
@@ -13,8 +13,7 @@ export class CandidatePapersController {
     try {
       const { projectId } = req.params;
       const { pageNumber, pageSize, searchTerm, year } = req.query;
-
-      const result = await this.candidatePapersService.getPapersWithCandidates(projectId, {
+      const data = await this.service.getPapersWithCandidates(projectId, {
         pageNumber: pageNumber ? Number(pageNumber) : undefined,
         pageSize: pageSize ? Number(pageSize) : undefined,
         searchTerm: searchTerm as string | undefined,
@@ -24,8 +23,9 @@ export class CandidatePapersController {
       res.status(200).json({
         isSuccess: true,
         success: true,
+        data,
         message: 'Papers with candidates retrieved successfully.',
-        data: result,
+        errors: null,
       });
     } catch (error) {
       next(error);
@@ -40,8 +40,7 @@ export class CandidatePapersController {
     try {
       const { paperId } = req.params;
       const { pageNumber, pageSize, searchTerm, status, year } = req.query;
-
-      const result = await this.candidatePapersService.getCandidatesByPaperId(paperId, {
+      const data = await this.service.getCandidatesByPaperId(paperId, {
         pageNumber: pageNumber ? Number(pageNumber) : undefined,
         pageSize: pageSize ? Number(pageSize) : undefined,
         searchTerm: searchTerm as string | undefined,
@@ -52,8 +51,9 @@ export class CandidatePapersController {
       res.status(200).json({
         isSuccess: true,
         success: true,
+        data,
         message: 'Candidate papers retrieved successfully.',
-        data: result,
+        errors: null,
       });
     } catch (error) {
       next(error);
@@ -66,14 +66,13 @@ export class CandidatePapersController {
     next: NextFunction,
   ) => {
     try {
-      const { paperId } = req.params;
-      const result = await this.candidatePapersService.extractReferences(paperId);
-
+      const result = await this.service.extractReferences(req.params.paperId);
       res.status(200).json({
         isSuccess: true,
         success: true,
-        message: result.message || 'Reference extraction started successfully.',
-        data: result,
+        message: result.message,
+        data: null,
+        errors: null,
       });
     } catch (error) {
       next(error);
@@ -87,13 +86,13 @@ export class CandidatePapersController {
   ) => {
     try {
       const userId = req.user?.uid || 'system';
-      const result = await this.candidatePapersService.selectCandidates(req.body, userId);
-
+      const result = await this.service.selectCandidates(req.body, userId);
       res.status(200).json({
         isSuccess: true,
         success: true,
-        message: result.message || 'Candidates selected successfully.',
-        data: result,
+        message: result.message,
+        data: null,
+        errors: null,
       });
     } catch (error) {
       next(error);
@@ -107,13 +106,13 @@ export class CandidatePapersController {
   ) => {
     try {
       const userId = req.user?.uid || 'system';
-      const result = await this.candidatePapersService.rejectCandidates(req.body, userId);
-
+      const result = await this.service.rejectCandidates(req.body, userId);
       res.status(200).json({
         isSuccess: true,
         success: true,
-        message: result.message || 'Candidates rejected successfully.',
-        data: result,
+        message: result.message,
+        data: null,
+        errors: null,
       });
     } catch (error) {
       next(error);
@@ -128,8 +127,7 @@ export class CandidatePapersController {
     try {
       const processId = String(req.query.processId || req.params.processId || '');
       const { pageNumber, pageSize, searchTerm, status, year } = req.query;
-
-      const result = await this.candidatePapersService.getCandidatesByReviewProcess(processId, {
+      const data = await this.service.getCandidatesByReviewProcess(processId, {
         pageNumber: pageNumber ? Number(pageNumber) : undefined,
         pageSize: pageSize ? Number(pageSize) : undefined,
         searchTerm: searchTerm as string | undefined,
@@ -140,8 +138,9 @@ export class CandidatePapersController {
       res.status(200).json({
         isSuccess: true,
         success: true,
+        data,
         message: 'Candidate papers retrieved successfully.',
-        data: result,
+        errors: null,
       });
     } catch (error) {
       next(error);

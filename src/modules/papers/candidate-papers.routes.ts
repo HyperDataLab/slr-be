@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { CandidatePapersController } from './candidate-papers.controller.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
+import { CandidatePapersController } from './candidate-papers.controller.js';
 
 const router = Router();
 const controller = new CandidatePapersController();

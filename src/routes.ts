@@ -51,9 +51,13 @@ import {
   addSelectedPapersSchema,
 } from './modules/review-processes/review-processes.schemas.js';
 
+import candidatePapersRoutes from './modules/papers/candidate-papers.routes.js';
+import { CandidatePapersController } from './modules/papers/candidate-papers.controller.js';
+
 const paperFulltextController = new PaperFulltextController();
 const screeningController = new ScreeningController();
 const papersController = new PapersController();
+const candidatePapersController = new CandidatePapersController();
 const reviewProcessesController = new ReviewProcessesController();
 const masterSourcesController = new MasterSourcesController();
 
@@ -96,6 +100,10 @@ router.use('/papers', paperCandidateRouter);
 router.use('/candidate-papers', candidatePapersRoutes);
 router.use('/papers', paperImportRoutes);
 router.use('/papers', paperDiscoveryRoutes);
+router.get('/papers/:paperId/candidates', requireAuth, candidatePapersController.getCandidatesByPaperId);
+router.get('/papers/:paperId/candidate-papers', requireAuth, candidatePapersController.getCandidatesByPaperId);
+router.post('/papers/:paperId/extract-references', requireAuth, candidatePapersController.extractReferences);
+router.use('/candidate-papers', candidatePapersRoutes);
 router.get('/papers/:paperId', requireAuth, papersController.getByIdGlobal);
 router.use('/works', paperWorksRoutes);
 router.use('/', paperPoolTopLevelRoutes);

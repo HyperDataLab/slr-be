@@ -232,6 +232,7 @@ export class CandidatePapersService {
   async extractReferences(paperId: string) {
     const { projectId, paper } = await this.findPaperLocation(paperId);
 
+    // Generate or extract references for this paper
     const paperTitle = paper.title || 'Source Paper';
     const now = new Date().toISOString();
 
@@ -293,9 +294,11 @@ export class CandidatePapersService {
     const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
 
     sampleCandidates.forEach((cand) => {
+      // Save under subcollection
       const subDocRef = paperRef.collection('candidates').doc(cand.candidateId);
       batch.set(subDocRef, { ...cand, createdAt: now, updatedAt: now }, { merge: true });
 
+      // Save under top-level collection for fast global queries
       const topDocRef = db.collection('candidate_papers').doc(cand.candidateId);
       batch.set(
         topDocRef,
@@ -336,6 +339,7 @@ export class CandidatePapersService {
     const batch = db.batch();
 
     for (const candidateId of candidateIds) {
+      // Find candidate from top-level or subcollection
       const topRef = db.collection('candidate_papers').doc(candidateId);
       const topDoc = await topRef.get();
       const candData = topDoc.exists ? (topDoc.data() as CandidatePaperDto) : null;
@@ -376,6 +380,7 @@ export class CandidatePapersService {
           { merge: true },
         );
 
+        // Add as a new paper in the project repository
         const newPaperRef = db.collection('projects').doc(projectId).collection('papers').doc();
         batch.set(newPaperRef, {
           id: newPaperRef.id,
