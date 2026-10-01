@@ -100,7 +100,6 @@ export async function generatePrismaDocxReport(
           width: { size: 20, type: WidthType.PERCENTAGE },
           shading: { fill: '1E40AF' },
           verticalAlign: VerticalAlign.CENTER,
-          alignment: AlignmentType.RIGHT,
           margins: { top: 120, bottom: 120, left: 140, right: 140 },
           borders: CELL_BORDERS,
           children: [
@@ -227,7 +226,6 @@ export async function generatePrismaDocxReport(
             width: { size: 20, type: WidthType.PERCENTAGE },
             shading: { fill: bgFill },
             verticalAlign: VerticalAlign.CENTER,
-            alignment: AlignmentType.RIGHT,
             margins: { top: 100, bottom: 100, left: 140, right: 140 },
             borders: CELL_BORDERS,
             children: [
@@ -298,7 +296,6 @@ export async function generatePrismaDocxReport(
           width: { size: 20, type: WidthType.PERCENTAGE },
           shading: { fill: '991B1B' },
           verticalAlign: VerticalAlign.CENTER,
-          alignment: AlignmentType.RIGHT,
           margins: { top: 120, bottom: 120, left: 140, right: 140 },
           borders: CELL_BORDERS,
           children: [
@@ -319,7 +316,6 @@ export async function generatePrismaDocxReport(
           width: { size: 20, type: WidthType.PERCENTAGE },
           shading: { fill: '991B1B' },
           verticalAlign: VerticalAlign.CENTER,
-          alignment: AlignmentType.RIGHT,
           margins: { top: 120, bottom: 120, left: 140, right: 140 },
           borders: CELL_BORDERS,
           children: [
@@ -369,7 +365,6 @@ export async function generatePrismaDocxReport(
             width: { size: 20, type: WidthType.PERCENTAGE },
             shading: { fill: isEven ? 'FEF2F2' : 'FFFFFF' },
             verticalAlign: VerticalAlign.CENTER,
-            alignment: AlignmentType.RIGHT,
             margins: { top: 100, bottom: 100, left: 140, right: 140 },
             borders: CELL_BORDERS,
             children: [
@@ -390,7 +385,6 @@ export async function generatePrismaDocxReport(
             width: { size: 20, type: WidthType.PERCENTAGE },
             shading: { fill: isEven ? 'FEF2F2' : 'FFFFFF' },
             verticalAlign: VerticalAlign.CENTER,
-            alignment: AlignmentType.RIGHT,
             margins: { top: 100, bottom: 100, left: 140, right: 140 },
             borders: CELL_BORDERS,
             children: [
@@ -438,7 +432,6 @@ export async function generatePrismaDocxReport(
           width: { size: 20, type: WidthType.PERCENTAGE },
           shading: { fill: 'FEE2E2' },
           verticalAlign: VerticalAlign.CENTER,
-          alignment: AlignmentType.RIGHT,
           margins: { top: 120, bottom: 120, left: 140, right: 140 },
           borders: CELL_BORDERS,
           children: [
@@ -459,7 +452,6 @@ export async function generatePrismaDocxReport(
           width: { size: 20, type: WidthType.PERCENTAGE },
           shading: { fill: 'FEE2E2' },
           verticalAlign: VerticalAlign.CENTER,
-          alignment: AlignmentType.RIGHT,
           margins: { top: 120, bottom: 120, left: 140, right: 140 },
           borders: CELL_BORDERS,
           children: [

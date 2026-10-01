@@ -145,9 +145,10 @@ export function buildReviewProcessOverview(
   const identificationStatus = typeof identificationMeta.status === 'number' ? identificationMeta.status : 2;
   const identificationStatusText = identificationMeta.statusText || (identificationStatus === 2 ? 'Completed' : identificationStatus === 1 ? 'InProgress' : 'NotStarted');
 
+  const isExplicitlyCompleted = (configuredProcess as any)?.status === 2 || (configuredProcess as any)?.statusText === 'Completed';
   const isAllPhasesCompleted = studySelectionStatus === 2 && qualityAssessmentStatus === 2 && dataExtractionStatus === 2 && synthesisStatus === 2;
-  const reviewProcessStatus = isAllPhasesCompleted ? 2 : 1;
-  const reviewProcessStatusText = isAllPhasesCompleted ? 'Completed' : 'InProgress';
+  const reviewProcessStatus = (isExplicitlyCompleted || isAllPhasesCompleted) ? 2 : ((configuredProcess as any)?.status === 0 ? 0 : 1);
+  const reviewProcessStatusText = reviewProcessStatus === 2 ? 'Completed' : (reviewProcessStatus === 0 ? 'NotStarted' : 'InProgress');
 
   return {
     id: reviewProcessId,
@@ -220,8 +221,8 @@ export function buildReviewProcessOverview(
       createdAt,
       modifiedAt: String(project.updatedAt || createdAt),
     },
-    startedAt: createdAt,
-    completedAt: isAllPhasesCompleted ? (synthesisCompletedAt || now) : null,
+    startedAt: (configuredProcess as any)?.startedAt || createdAt,
+    completedAt: (configuredProcess as any)?.completedAt || (isAllPhasesCompleted ? (synthesisCompletedAt || now) : null),
     notes: typeof configuredProcess?.notes === 'string'
       ? configuredProcess.notes
       : 'Primary review process running on Firebase backend.',
@@ -589,6 +590,73 @@ export class ReviewProcessesService {
     }
 
     await projectRef.set(updatePayload, { merge: true });
+
+    return this.getOverview(reviewProcessId, userId, isGlobalAdmin);
+  }
+
+  async completeReviewProcess(
+    reviewProcessId: string,
+    userId: string,
+    isGlobalAdmin = false,
+  ) {
+    const { projectId, projectRef, project } = await this.assertCanManageProcess(
+      reviewProcessId,
+      userId,
+      isGlobalAdmin,
+    );
+
+    const now = new Date().toISOString();
+    const currentReviewProcess = (project as any)?.reviewProcess;
+
+    await projectRef.set(
+      {
+        reviewProcess: {
+          ...(typeof currentReviewProcess === 'object' && currentReviewProcess ? currentReviewProcess : {}),
+          id: reviewProcessId,
+          projectId,
+          status: 2,
+          statusText: 'Completed',
+          completedAt: now,
+          updatedAt: now,
+        },
+        updatedAt: now,
+      },
+      { merge: true },
+    );
+
+    return this.getOverview(reviewProcessId, userId, isGlobalAdmin);
+  }
+
+  async startReviewProcess(
+    reviewProcessId: string,
+    userId: string,
+    isGlobalAdmin = false,
+  ) {
+    const { projectId, projectRef, project } = await this.assertCanManageProcess(
+      reviewProcessId,
+      userId,
+      isGlobalAdmin,
+    );
+
+    const now = new Date().toISOString();
+    const currentReviewProcess = (project as any)?.reviewProcess;
+
+    await projectRef.set(
+      {
+        reviewProcess: {
+          ...(typeof currentReviewProcess === 'object' && currentReviewProcess ? currentReviewProcess : {}),
+          id: reviewProcessId,
+          projectId,
+          status: 1,
+          statusText: 'InProgress',
+          startedAt: (currentReviewProcess as any)?.startedAt || now,
+          completedAt: null,
+          updatedAt: now,
+        },
+        updatedAt: now,
+      },
+      { merge: true },
+    );
 
     return this.getOverview(reviewProcessId, userId, isGlobalAdmin);
   }
