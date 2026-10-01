@@ -9,7 +9,7 @@ export interface DevAuthAccount {
   aliases: string[];
 }
 
-const normalize = (value: string) => value.trim().toLowerCase();
+const normalize = (value: unknown) => String(value || '').trim().toLowerCase();
 
 const getExtraDevAuthAccounts = (): DevAuthAccount[] => {
   if (!env.DEV_AUTH_EXTRA_USERS_JSON?.trim()) return [];

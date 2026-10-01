@@ -6,6 +6,7 @@ import { validate } from '../../middleware/validation.middleware.js';
 import {
   createProjectSchema,
   updateProjectSchema,
+  updateDatesSchema,
   addMemberSchema,
   updateMemberRoleSchema,
 } from './projects.schemas.js';
@@ -23,7 +24,10 @@ router.get('/export/excel', controller.exportExcel);
 router.post('/', validate(createProjectSchema), controller.create);
 router.get('/:projectId', requireProjectRole('MEMBER'), controller.getById);
 router.put('/:projectId', requireProjectRole('OWNER'), validate(updateProjectSchema), controller.update);
+router.put('/:projectId/dates', requireProjectRole('OWNER'), validate(updateDatesSchema), controller.updateDates);
 router.post('/:projectId/activate', requireProjectRole('OWNER'), controller.activate);
+router.post('/:projectId/complete', requireProjectRole('OWNER'), controller.complete);
+router.post('/:projectId/archive', requireProjectRole('OWNER'), controller.archive);
 router.delete('/:projectId', requireProjectRole('OWNER'), controller.delete);
 router.get('/:projectId/review-processes', requireProjectRole('MEMBER'), controller.getReviewProcesses);
 router.get('/:projectId/picos', requireProjectRole('MEMBER'), controller.getPicocs);

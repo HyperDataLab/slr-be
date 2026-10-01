@@ -155,6 +155,57 @@ export class ProjectsController {
     }
   };
 
+  updateDates = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      await this.projectsService.updateProjectDates(projectId, req.body);
+      const detail = await this.projectsService.getProjectForMember(
+        projectId,
+        req.user!.uid,
+        req.user!.roles?.includes('ADMIN') ?? false,
+      );
+      res.status(200).json({
+        success: true,
+        isSuccess: true,
+        message: 'Project dates updated successfully',
+        errors: null,
+        data: detail,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  complete = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      const project = await this.projectsService.completeProject(projectId);
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        message: 'Project marked as completed',
+        data: formatProjectForMember(formatProject(project), 'OWNER'),
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  archive = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId } = req.params;
+      const project = await this.projectsService.archiveProject(projectId);
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        message: 'Project archived',
+        data: formatProjectForMember(formatProject(project), 'OWNER'),
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   delete = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { projectId } = req.params;

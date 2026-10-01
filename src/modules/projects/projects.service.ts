@@ -7,9 +7,11 @@ export interface ProjectData {
   name: string;
   description?: string;
   domain?: string;
-  status: 'PLANNING' | 'IDENTIFICATION' | 'SCREENING' | 'EXTRACTION' | 'SYNTHESIS' | 'COMPLETED';
+  status: 'PLANNING' | 'IDENTIFICATION' | 'SCREENING' | 'EXTRACTION' | 'SYNTHESIS' | 'COMPLETED' | 'ARCHIVED';
   ownerId: string;
   memberUserIds: string[];
+  startDate?: string | null;
+  endDate?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -92,6 +94,8 @@ export function formatProject(p: any): ProjectData & {
     code,
     status: (typeof p.status === 'number' ? p.status : statusNumber) as any,
     statusText,
+    startDate: p.startDate || null,
+    endDate: p.endDate || null,
     ...processProgress,
     createdAt,
     modifiedAt,
@@ -241,6 +245,58 @@ export class ProjectsService {
 
     const updates = {
       ...data,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await projectRef.update(updates);
+    return formatProject({ ...(doc.data() as ProjectData), ...updates });
+  }
+
+  async updateProjectDates(
+    projectId: string,
+    data: { startDate?: string | null; endDate?: string | null }
+  ): Promise<ProjectData> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const doc = await projectRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+
+    const updates = {
+      startDate: data.startDate || null,
+      endDate: data.endDate || null,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await projectRef.update(updates);
+    return formatProject({ ...(doc.data() as ProjectData), ...updates });
+  }
+
+  async completeProject(projectId: string): Promise<ProjectData> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const doc = await projectRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+
+    const updates = {
+      status: 'COMPLETED' as const,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await projectRef.update(updates);
+    return formatProject({ ...(doc.data() as ProjectData), ...updates });
+  }
+
+  async archiveProject(projectId: string): Promise<ProjectData> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const doc = await projectRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+
+    const updates = {
+      status: 'ARCHIVED' as const,
       updatedAt: new Date().toISOString(),
     };
 
