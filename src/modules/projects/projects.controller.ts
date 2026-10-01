@@ -17,7 +17,10 @@ export class ProjectsController {
   create = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const userId = req.user!.uid;
-      const project = await this.projectsService.createProject(userId, req.body);
+      const project = await this.projectsService.createProject(userId, req.body, {
+        email: req.user!.email,
+        displayName: req.user!.displayName,
+      });
       res.status(201).json({
         isSuccess: true,
         success: true,
@@ -177,12 +180,21 @@ export class ProjectsController {
       const { projectId } = req.params;
       const members = await this.projectsService.listMembers(projectId);
       const formatted = members.map((m: any) => {
+        const rawRole = String(m.role || '').trim().toUpperCase();
         const role = normalizeProjectRole(m.role);
         return {
           userId: m.userId || m.id,
           projectId,
-          role: role === 'OWNER' ? 1 : role === 'REVIEWER' ? 3 : role === 'VIEWER' ? 4 : 0,
-          roleText: role || 'UNKNOWN',
+          role: rawRole === 'LECTURER'
+            ? 2
+            : role === 'OWNER'
+              ? 1
+              : role === 'REVIEWER'
+                ? 3
+                : role === 'VIEWER'
+                  ? 4
+                  : 0,
+          roleText: rawRole === 'LECTURER' ? 'LECTURER' : role || 'UNKNOWN',
           joinedAt: m.joinedAt || new Date().toISOString(),
           userName: m.userName || m.username || m.email?.split('@')[0] || 'User',
           fullName: m.fullName || m.displayName || m.userName || 'User',

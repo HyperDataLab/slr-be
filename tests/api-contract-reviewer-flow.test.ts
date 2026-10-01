@@ -10,6 +10,7 @@ const canonicalReviewerFlowRoutes = [
   '/api/projects/project-1/screening/papers',
   '/api/projects/project-1/screening/statistics',
   '/api/projects/project-1/screening/conflicts',
+  '/api/projects/project-1/screening/criteria',
   '/api/projects/project-1/quality/templates',
   '/api/projects/project-1/quality/papers',
   '/api/projects/project-1/quality/progress',
@@ -35,5 +36,30 @@ describe('reviewer-flow canonical API contract', () => {
 
     expect(response.status).not.toBe(404);
     expect([400, 401, 403]).toContain(response.status);
+  });
+
+  it('registers the canonical project-scoped AI setup helper', async () => {
+    const response = await request(app)
+      .post('/api/projects/project-1/ai-setup/suggest-extraction-fields')
+      .set(invalidAuth)
+      .send({ sectionName: 'Outcomes' });
+
+    expect(response.status).not.toBe(404);
+    expect([400, 401, 403]).toContain(response.status);
+  });
+
+  it('registers canonical screening-criteria mutations', async () => {
+    for (const path of [
+      '/api/projects/project-1/screening/criteria',
+      '/api/projects/project-1/screening/criteria/ai-suggest',
+    ]) {
+      const response = await request(app)
+        .post(path)
+        .set(invalidAuth)
+        .send({ criteriaGroups: [{ description: 'Population', inclusionCriteria: ['Adults'], exclusionCriteria: [] }] });
+
+      expect(response.status).not.toBe(404);
+      expect([400, 401, 403]).toContain(response.status);
+    }
   });
 });

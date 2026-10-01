@@ -25,6 +25,7 @@ The project is the review-process boundary. Canonical APIs are plural and projec
 | Review-process lifecycle | `/api/projects/:projectId/review-processes` | Implemented; release/E2E verification remains |
 | Quality assessment | `/api/projects/:projectId/quality` | Canonical module implemented; FE dashboard adapter remains under Phase 07 |
 | Data extraction | `/api/projects/:projectId/extraction` | Canonical module implemented; FE workspace adapter remains under Phase 07 |
+| AI extraction-field suggestions | `/api/projects/:projectId/ai-setup/suggest-extraction-fields` | Canonical OWNER route; returns explicit `501` when the provider is unavailable |
 | Synthesis and PRISMA | `/api/projects/:projectId/synthesis`, `/api/projects/:projectId/prisma` | Existing; reviewer-flow authorization audit required |
 
 Legacy `/study-selection`, `/quality-assessment`, `/data-extraction-processes`, and singular `/review-processes/:id` routes are adapters only. They must translate IDs, delegate to canonical services, preserve the error contract, and never contain separate business logic.

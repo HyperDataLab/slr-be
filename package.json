@@ -9,6 +9,7 @@
     "start": "node dist/server.js",
     "emulators": "firebase emulators:start --project hyperdatalab-slr",
     "seed": "tsx src/scripts/seed.ts",
+    "seed:dev-users": "tsx src/scripts/seed-dev-users.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",

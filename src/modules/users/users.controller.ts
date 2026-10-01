@@ -63,8 +63,8 @@ export class UsersController {
 
   search = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const { keyword } = req.query;
-      const users = await this.usersService.searchUsers(keyword as string);
+      const { keyword, projectId } = req.query;
+      const users = await this.usersService.searchUsers(keyword as string, projectId as string);
 
       res.status(200).json({
         isSuccess: true,

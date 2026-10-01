@@ -1,6 +1,7 @@
 import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
 import { AIService } from '../ai/ai.service.js';
+import { AppError, BadRequestError } from '../../shared/errors/app-error.js';
 
 export class AISetupService {
   private aiService = new AIService();
@@ -124,5 +125,29 @@ export class AISetupService {
 
   async generateRqs(payload: { topic: string; objectives: string; domain: string; language?: string; picoc: any }) {
     return this.aiService.generateRqs(payload);
+  }
+
+  async suggestExtractionFields(payload: {
+    sectionName: string;
+    researchQuestion?: string;
+    language?: string;
+  }) {
+    const sectionName = payload.sectionName?.trim();
+    if (!sectionName) {
+      throw new BadRequestError('sectionName is required');
+    }
+
+    if (!env.AI_API_KEY || env.AI_PROVIDER !== 'gemini') {
+      throw new AppError(
+        'AI extraction-field suggestions are unavailable until a supported AI provider is configured',
+        501,
+        'AI_EXTRACTION_SUGGESTIONS_UNAVAILABLE',
+      );
+    }
+
+    return this.aiService.suggestExtractionFields({
+      ...payload,
+      sectionName,
+    });
   }
 }

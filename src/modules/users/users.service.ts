@@ -1,31 +1,49 @@
 import { db } from '../../config/firebase.js';
 
+export interface UserProfileSyncData {
+  email: string;
+  displayName?: string;
+  photoURL?: string;
+  username?: string;
+  globalRole?: string;
+  isActive?: boolean;
+}
+
 export class UsersService {
   /**
    * Syncs user profile data into Firestore after Firebase Auth login/signup.
    */
-  async syncUser(uid: string, data: { email: string; displayName?: string; photoURL?: string }) {
+  async syncUser(uid: string, data: UserProfileSyncData) {
     const userRef = db.collection('users').doc(uid);
     const userDoc = await userRef.get();
+    const existing = userDoc.data() || {};
+    const now = new Date().toISOString();
+    const email = data.email || existing.email || '';
+    const displayName =
+      data.displayName ||
+      existing.displayName ||
+      existing.fullName ||
+      existing.username ||
+      email.split('@')[0] ||
+      uid;
+    const username = data.username || existing.username || email.split('@')[0] || uid;
 
-    if (!userDoc.exists) {
-      await userRef.set({
-        email: data.email,
-        displayName: data.displayName || '',
-        photoURL: data.photoURL || '',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
-    } else {
-      await userRef.update({
-        email: data.email,
-        ...(data.displayName ? { displayName: data.displayName } : {}),
-        ...(data.photoURL ? { photoURL: data.photoURL } : {}),
-        updatedAt: new Date().toISOString(),
-      });
-    }
+    const profile = {
+      uid,
+      email,
+      displayName,
+      fullName: existing.fullName || displayName,
+      username,
+      globalRole: data.globalRole || existing.globalRole || existing.role || 'USER',
+      isActive: data.isActive ?? existing.isActive ?? true,
+      ...(data.photoURL || existing.photoURL ? { photoURL: data.photoURL || existing.photoURL } : {}),
+      createdAt: existing.createdAt || now,
+      updatedAt: now,
+    };
 
-    return { uid, ...data };
+    await userRef.set(profile, { merge: true });
+
+    return { id: uid, ...profile };
   }
 
   async getUser(uid: string) {
@@ -76,6 +94,10 @@ export class UsersService {
       };
     });
 
+    if (params?.isActive !== undefined) {
+      allUsers = allUsers.filter((user) => user.isActive === params.isActive);
+    }
+
     if (params?.search?.trim()) {
       const term = params.search.trim().toLowerCase();
       allUsers = allUsers.filter(
@@ -100,11 +122,22 @@ export class UsersService {
     };
   }
 
-  async searchUsers(keyword?: string) {
-    const res = await this.listUsers({ search: keyword, pageSize: 20 });
+  async searchUsers(keyword?: string, projectId?: string) {
+    const res = await this.listUsers({ search: keyword, isActive: true, pageSize: 20 });
+    let memberIds = new Set<string>();
+
+    if (projectId?.trim()) {
+      const memberSnapshot = await db
+        .collection('projects')
+        .doc(projectId.trim())
+        .collection('members')
+        .get();
+      memberIds = new Set(memberSnapshot.docs.map((doc) => doc.id));
+    }
+
     return res.items.map((u) => ({
       ...u,
-      isAlreadyMember: false,
+      isAlreadyMember: memberIds.has(u.id),
     }));
   }
 

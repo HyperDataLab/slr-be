@@ -13,5 +13,6 @@ router.put('/setup-details', requireProjectRole('OWNER'), controller.updateSetup
 router.post('/analyze-topic', requireProjectRole('OWNER'), controller.analyzeTopic);
 router.post('/generate-picoc', requireProjectRole('OWNER'), controller.generatePicoc);
 router.post('/generate-rqs', requireProjectRole('OWNER'), controller.generateRqs);
+router.post('/suggest-extraction-fields', requireProjectRole('OWNER'), controller.suggestExtractionFields);
 
 export default router;

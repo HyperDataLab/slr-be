@@ -8,6 +8,20 @@ export interface AIScreeningRecommendation {
   reasoning: string;
 }
 
+export interface AIExtractionFieldSuggestion {
+  name: string;
+  instruction: string;
+  fieldType: 0 | 1 | 2 | 3 | 4 | 5;
+  isRequired: boolean;
+  options: Array<{ value: string }>;
+}
+
+export interface AISelectionCriteriaGroup {
+  description: string;
+  inclusionCriteria: string[];
+  exclusionCriteria: string[];
+}
+
 export class AIService {
   private provider = env.AI_PROVIDER;
   private apiKey = env.AI_API_KEY;
@@ -193,5 +207,54 @@ Respond in JSON format:
     };
 
     return this.generateJson(prompt, fallback);
+  }
+
+  async suggestExtractionFields(payload: {
+    sectionName: string;
+    researchQuestion?: string;
+    language?: string;
+  }): Promise<AIExtractionFieldSuggestion[]> {
+    const prompt = `
+You are an expert systematic literature review data-extraction designer.
+Suggest concise extraction fields for the section "${payload.sectionName}".
+${payload.researchQuestion ? `Related research question: "${payload.researchQuestion}"` : ''}
+Language: ${payload.language || 'English'}
+
+Return JSON as an array. Each item must contain:
+- "name": a concise field label
+- "instruction": what the reviewer should extract
+- "fieldType": 0 (text), 1 (integer), 2 (decimal), 3 (boolean), 4 (single select), or 5 (multi select)
+- "isRequired": boolean
+- "options": an array of {"value": string}; use an empty array for non-select fields
+Do not include more than 12 fields.
+`;
+
+    return this.generateJson<AIExtractionFieldSuggestion[]>(prompt, []);
+  }
+
+  async generateSelectionCriteria(payload: {
+    topic: string;
+    objectives: string;
+    domain: string;
+    picoc: unknown;
+    researchQuestions: unknown[];
+  }): Promise<AISelectionCriteriaGroup[]> {
+    const prompt = `
+You are an expert systematic literature review methodologist.
+Create concise inclusion and exclusion criteria groups for this review.
+Topic: "${payload.topic}"
+Objectives: "${payload.objectives}"
+Domain: "${payload.domain}"
+PICO-C: ${JSON.stringify(payload.picoc)}
+Research questions: ${JSON.stringify(payload.researchQuestions)}
+
+Return JSON as an array of objects with:
+- "description": group label
+- "inclusionCriteria": array of rule strings
+- "exclusionCriteria": array of rule strings
+Use 2 to 6 groups and keep rules testable by reviewers.
+`;
+
+    return this.generateJson<AISelectionCriteriaGroup[]>(prompt, []);
   }
 }

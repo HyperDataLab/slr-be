@@ -81,4 +81,19 @@ export class AISetupController {
       next(error);
     }
   };
+
+  suggestExtractionFields = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const result = await this.aiSetupService.suggestExtractionFields(req.body);
+      res.status(200).json({
+        success: true,
+        isSuccess: true,
+        data: result,
+        message: '',
+        errors: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

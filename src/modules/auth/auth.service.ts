@@ -2,9 +2,25 @@ import { auth, db } from '../../config/firebase.js';
 import { logger } from '../../config/logger.js';
 import { env } from '../../config/env.js';
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
-import { findDevAuthAccountByLogin, findDevAuthAccountByUid } from './dev-auth.js';
+import { findDevAuthAccountByLogin, findDevAuthAccountByUid, type DevAuthAccount } from './dev-auth.js';
+import { UsersService } from '../users/users.service.js';
 
 export class AuthService {
+  private usersService = new UsersService();
+
+  private async syncDevelopmentProfile(account: DevAuthAccount) {
+    try {
+      await this.usersService.syncUser(account.uid, {
+        email: account.email,
+        displayName: account.displayName,
+        username: account.email.split('@')[0],
+        globalRole: account.globalRole,
+      });
+    } catch (error) {
+      logger.warn({ err: error, uid: account.uid }, 'Development profile sync failed');
+    }
+  }
+
   async register(data: { fullName: string; email: string; username?: string; password?: string }) {
     let uid = `user_${Date.now()}`;
 
@@ -56,6 +72,8 @@ export class AuthService {
       throw new UnauthorizedError('Invalid development credentials');
     }
 
+    await this.syncDevelopmentProfile(account);
+
     const token = `dev-${account.uid}`;
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -78,6 +96,8 @@ export class AuthService {
     if (!account) {
       throw new UnauthorizedError('Unknown development account');
     }
+
+    await this.syncDevelopmentProfile(account);
 
     return {
       userId: account.uid,
@@ -148,6 +168,8 @@ export class AuthService {
     if (!account) {
       throw new UnauthorizedError('Development authentication is not configured');
     }
+
+    await this.syncDevelopmentProfile(account);
 
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 

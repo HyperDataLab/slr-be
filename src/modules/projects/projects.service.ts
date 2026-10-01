@@ -101,9 +101,24 @@ export function formatProject(p: any): ProjectData & {
 }
 
 export class ProjectsService {
-  async createProject(userId: string, data: { name?: string; title?: string; description?: string; domain?: string }): Promise<ProjectData> {
+  async createProject(
+    userId: string,
+    data: { name?: string; title?: string; description?: string; domain?: string },
+    ownerProfile?: { email?: string; displayName?: string },
+  ): Promise<ProjectData> {
     const projectRef = db.collection('projects').doc();
     const now = new Date().toISOString();
+    const ownerSnapshot = await db.collection('users').doc(userId).get();
+    const ownerData = ownerSnapshot.data() || {};
+    const ownerEmail = ownerProfile?.email || ownerData.email || '';
+    const ownerFullName =
+      ownerProfile?.displayName ||
+      ownerData.fullName ||
+      ownerData.displayName ||
+      ownerData.username ||
+      ownerEmail.split('@')[0] ||
+      'User';
+    const ownerUsername = ownerData.username || ownerEmail.split('@')[0] || userId;
 
     const projectData: ProjectData = {
       id: projectRef.id,
@@ -125,6 +140,11 @@ export class ProjectsService {
     batch.set(memberRef, {
       userId,
       role: 'OWNER',
+      email: ownerEmail,
+      fullName: ownerFullName,
+      displayName: ownerFullName,
+      userName: ownerUsername,
+      username: ownerUsername,
       joinedAt: now,
     });
 
@@ -297,10 +317,45 @@ export class ProjectsService {
       .collection('members')
       .get();
 
-    return snapshot.docs.map((doc) => ({
+    const members = snapshot.docs.map((doc) => ({
       id: doc.id,
       ...doc.data(),
     }));
+
+    const profiles = await Promise.all(
+      members.map((member: any) =>
+        db.collection('users').doc(String(member.userId || member.id)).get(),
+      ),
+    );
+
+    return members.map((member: any, index) => {
+      const profile = profiles[index]?.data() || {};
+      const email = member.email || profile.email || '';
+      const fullName =
+        member.fullName ||
+        member.displayName ||
+        profile.fullName ||
+        profile.displayName ||
+        profile.username ||
+        email.split('@')[0] ||
+        'User';
+      const userName =
+        member.userName ||
+        member.username ||
+        profile.username ||
+        email.split('@')[0] ||
+        member.userId ||
+        member.id;
+
+      return {
+        ...member,
+        email,
+        fullName,
+        displayName: member.displayName || profile.displayName || fullName,
+        userName,
+        username: member.username || profile.username || userName,
+      };
+    });
   }
 
   async addMember(

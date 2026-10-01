@@ -7,11 +7,13 @@ import { validate } from '../../middleware/validation.middleware.js';
 import { submitDecisionSchema, resolveConflictSchema } from './screening.schemas.js';
 import { StudySelectionController } from '../study-selection/study-selection.controller.js';
 import { ScreeningChecklistController } from './screening-checklist.controller.js';
+import { ScreeningCriteriaController } from './screening-criteria.controller.js';
 
 const router = Router({ mergeParams: true });
 const controller = new ScreeningController();
 const studySelectionController = new StudySelectionController();
 const checklistController = new ScreeningChecklistController();
+const criteriaController = new ScreeningCriteriaController();
 
 const bridgeProcessId = (req: any, _res: any, next: any) => {
   req.params.processId = `rp_${req.params.projectId}`;
@@ -23,6 +25,9 @@ router.use(requireAuth);
 router.get('/checklist-submissions/context', requireProjectRole('REVIEWER'), checklistController.getContext);
 router.post('/checklist-submissions', requireProjectRole('REVIEWER'), checklistController.submit);
 router.get('/checklist-submissions/reviewer-submission', requireProjectRole('REVIEWER'), checklistController.getReviewerSubmission);
+router.get('/criteria', requireProjectRole('MEMBER'), criteriaController.list);
+router.post('/criteria', requireProjectRole('OWNER'), criteriaController.save);
+router.post('/criteria/ai-suggest', requireProjectRole('OWNER'), criteriaController.generateAi);
 
 // Canonical screening queue/read APIs reuse the role-aware selection projection.
 router.get('/papers', requireProjectRole('MEMBER'), bridgeProcessId, studySelectionController.getPapers);
