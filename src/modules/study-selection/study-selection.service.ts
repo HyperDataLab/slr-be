@@ -2,7 +2,7 @@ import { db } from '../../config/firebase.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import type { Paper } from '../papers/papers.types.js';
 import { isPaperPoolVisible } from '../papers/papers.service.js';
-import type { ScreeningDecision } from '../screening/screening.types.js';
+import type { ScreeningDecision, ScreeningStage } from '../screening/screening.types.js';
 
 const STUDY_SELECTION_PREFIX = 'sp_';
 const REVIEW_PROCESS_PREFIX = 'rp_';
@@ -310,13 +310,71 @@ export class StudySelectionService {
     };
   }
 
-  async getAssignmentPapers(processId: string, userId: string, isGlobalAdmin: boolean, options: StudySelectionPagination) {
+  async getAssignmentPapers(
+    processId: string,
+    userId: string,
+    isGlobalAdmin: boolean,
+    options: StudySelectionPagination,
+    stage: ScreeningStage = 'TITLE_ABSTRACT',
+  ) {
     const detailed = await this.getAssignedPapers(processId, userId, isGlobalAdmin, options);
 
     return {
       ...detailed,
-      items: detailed.items.map(toAssignmentPaperSummary),
+      items: detailed.items.map((paper) => {
+        const reviewers = (paper.assignedReviewers || []) as Array<{
+          reviewerId: string;
+          reviewerName: string;
+          reviewerEmail: string;
+          decision: string;
+        }>;
+        const decisionsByReviewer = new Map(
+          paper.decisions
+            .filter((decision) => decision.phase === phaseNumber(stage))
+            .map((decision) => [
+            decision.reviewerId,
+            decision.decisionText,
+            ]),
+        );
+        return toAssignmentPaperSummary({
+          ...paper,
+          assignedReviewers: reviewers.map((reviewer) => ({
+            ...reviewer,
+            decision: decisionsByReviewer.get(reviewer.reviewerId) || 'Pending',
+          })),
+        });
+      }),
     };
+  }
+
+  async getReviewerDecisionStatuses(
+    processId: string,
+    paperId: string,
+    userId: string,
+    isGlobalAdmin: boolean,
+    stage: ScreeningDecision['stage'],
+  ) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const paper = context.assignedPapers.find((item) => item.id === paperId);
+    if (!paper) throw new NotFoundError('Assigned paper not found');
+
+    const phase = phaseNumber(stage);
+    const paperResponse = await this.toPaperResponse(processId, paper);
+    const decisionsByReviewer = new Map<string, (typeof paperResponse.decisions)[number]>();
+    paperResponse.decisions
+      .filter((decision: { phase: number }) => decision.phase === phase)
+      .forEach((decision: (typeof paperResponse.decisions)[number]) =>
+        decisionsByReviewer.set(decision.reviewerId, decision),
+      );
+
+    return ((paper.assignedReviewers || []) as Array<{
+      reviewerId: string;
+      reviewerName: string;
+    }>).map((reviewer) => ({
+      reviewerId: reviewer.reviewerId,
+      reviewerName: reviewer.reviewerName,
+      decision: decisionsByReviewer.get(reviewer.reviewerId) || null,
+    }));
   }
 
   async getStatistics(processId: string, userId: string, isGlobalAdmin: boolean) {
@@ -325,6 +383,9 @@ export class StudySelectionService {
     const includedCount = context.assignedPapers.filter((paper) => paper.status === 'INCLUDED').length;
     const excludedCount = context.assignedPapers.filter((paper) => paper.status === 'EXCLUDED').length;
     const conflictCount = context.assignedPapers.filter((paper) => paper.isConflict).length;
+    const inScreeningCount = context.assignedPapers.filter((paper) =>
+      paper.status === 'SCREENING_TITLE_ABSTRACT' || paper.status === 'SCREENING_FULL_TEXT'
+    ).length;
 
     return {
       studySelectionProcessId: processId,
@@ -332,7 +393,8 @@ export class StudySelectionService {
       includedCount,
       excludedCount,
       conflictCount,
-      pendingCount: Math.max(totalPapers - includedCount - excludedCount, 0),
+      inScreeningCount,
+      pendingCount: Math.max(totalPapers - includedCount - excludedCount - inScreeningCount, 0),
       completionPercentage: calculateSelectionCompletion(totalPapers, includedCount, excludedCount),
     };
   }

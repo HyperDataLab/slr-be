@@ -1,5 +1,5 @@
 import { db } from '../../config/firebase.js';
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { isPaperPoolVisible, PapersService } from '../papers/papers.service.js';
 import type { Paper } from '../papers/papers.types.js';
 
@@ -37,6 +37,7 @@ type ReviewProcessProject = {
   title?: unknown;
   createdAt?: unknown;
   updatedAt?: unknown;
+  reviewProcess?: unknown;
 };
 
 type ReviewProcessAssignment = {
@@ -44,12 +45,16 @@ type ReviewProcessAssignment = {
   paperId?: unknown;
 };
 
+type ReviewProcessPaper = Pick<Paper, 'id' | 'status' | 'isDuplicate'> & {
+  isConflict?: boolean;
+};
+
 export function buildReviewProcessOverview(
   reviewProcessId: string,
   projectId: string,
   project: ReviewProcessProject,
   assignments: ReviewProcessAssignment[],
-  papers: Array<Pick<Paper, 'id' | 'status' | 'isDuplicate'>>,
+  papers: ReviewProcessPaper[],
   now = new Date().toISOString(),
 ) {
   const paperIds = Array.from(
@@ -62,22 +67,28 @@ export function buildReviewProcessOverview(
   const assignedPaperIds = new Set(paperIds);
   const assignedPapers = papers.filter((paper) => assignedPaperIds.has(paper.id));
   const eligiblePapers = papers.filter(isPaperPoolVisible);
-  const name = String(project.name || project.title || 'Systematic Literature Review');
+  const configuredProcess = project.reviewProcess && typeof project.reviewProcess === 'object'
+    ? project.reviewProcess as { name?: unknown; notes?: unknown }
+    : undefined;
+  const name = String(configuredProcess?.name || project.name || project.title || 'Systematic Literature Review');
   const createdAt = String(project.createdAt || now);
   const studySelectionProcessId = `sp_${projectId}`;
   const includedCount = assignedPapers.filter((paper) => paper.status === 'INCLUDED').length;
   const excludedCount = assignedPapers.filter((paper) => paper.status === 'EXCLUDED').length;
-  const resolvedCount = includedCount + excludedCount;
-  const pendingCount = Math.max(paperIds.length - resolvedCount, 0);
+  const inScreeningCount = assignedPapers.filter((paper) =>
+    paper.status === 'SCREENING_TITLE_ABSTRACT' || paper.status === 'SCREENING_FULL_TEXT'
+  ).length;
+  const pendingCount = Math.max(paperIds.length - includedCount - excludedCount - inScreeningCount, 0);
   const selectionStatistics = {
     studySelectionProcessId,
     totalPapers: paperIds.length,
     includedCount,
     excludedCount,
-    conflictCount: 0,
+    inScreeningCount,
+    conflictCount: assignedPapers.filter((paper) => paper.isConflict).length,
     pendingCount,
     completionPercentage: paperIds.length > 0
-      ? Math.round((resolvedCount / paperIds.length) * 100)
+      ? Math.round(((includedCount + excludedCount) / paperIds.length) * 100)
       : 0,
     exclusionReasonBreakdown: [],
   };
@@ -210,7 +221,9 @@ export function buildReviewProcessOverview(
     },
     startedAt: createdAt,
     completedAt: isAllPhasesCompleted ? (synthesisCompletedAt || now) : null,
-    notes: 'Primary review process running on Firebase backend.',
+    notes: typeof configuredProcess?.notes === 'string'
+      ? configuredProcess.notes
+      : 'Primary review process running on Firebase backend.',
     createdAt,
     modifiedAt: String(project.updatedAt || createdAt),
   };
@@ -220,6 +233,60 @@ type PaperPoolQueryOptions = Parameters<PapersService['listPaperPool']>[1];
 
 export class ReviewProcessesService {
   private papersService = new PapersService();
+
+  async createProjectReviewProcess(
+    projectId: string,
+    input: { name: string; notes?: string | null },
+    userId: string,
+    isGlobalAdmin = false,
+  ) {
+    const normalizedProjectId = projectId.trim();
+    if (!normalizedProjectId) {
+      throw new BadRequestError('Project ID is required', 'PROJECT_ID_REQUIRED');
+    }
+
+    const projectRef = db.collection('projects').doc(normalizedProjectId);
+    const processId = `rp_${normalizedProjectId}`;
+    const now = new Date().toISOString();
+
+    await db.runTransaction(async (transaction) => {
+      const projectDoc = await transaction.get(projectRef);
+      if (!projectDoc.exists) {
+        throw new NotFoundError('Project not found');
+      }
+
+      if (!isGlobalAdmin) {
+        const project = projectDoc.data() as { ownerId?: unknown };
+        const memberDoc = await transaction.get(projectRef.collection('members').doc(userId));
+        if (!memberDoc.exists && project.ownerId !== userId) {
+          throw new ForbiddenError('You are not allowed to create a review process for this project');
+        }
+        const role = memberDoc.exists ? String(memberDoc.data()?.role || '') : 'OWNER';
+        if (!['OWNER', 'ADMIN'].includes(role)) {
+          throw new ForbiddenError('Only the project owner can create a review process');
+        }
+      }
+
+      if (projectDoc.data()?.reviewProcess) {
+        throw new ConflictError('A review process already exists for this project', 'REVIEW_PROCESS_EXISTS');
+      }
+
+      transaction.update(projectRef, {
+        reviewProcess: {
+          id: processId,
+          projectId: normalizedProjectId,
+          name: input.name.trim(),
+          notes: input.notes?.trim() || '',
+          createdBy: userId,
+          createdAt: now,
+          updatedAt: now,
+        },
+        updatedAt: now,
+      });
+    });
+
+    return this.getOverview(processId, userId, isGlobalAdmin);
+  }
 
   private async assertCanViewProcess(reviewProcessId: string, userId: string, isGlobalAdmin: boolean) {
     const projectId = getProjectIdFromReviewProcessId(reviewProcessId);
@@ -260,7 +327,7 @@ export class ReviewProcessesService {
       project,
       assignmentsSnapshot.docs.map((doc) => doc.data() as ReviewProcessAssignment),
       papersSnapshot.docs.map((doc) => ({
-        ...(doc.data() as Pick<Paper, 'status' | 'isDuplicate'>),
+        ...(doc.data() as Omit<ReviewProcessPaper, 'id'>),
         id: String((doc.data() as { id?: unknown }).id || doc.id),
       })),
     );
@@ -308,10 +375,13 @@ export class ReviewProcessesService {
     const existingPaperIds = assignmentsSnapshot.docs
       .map((doc) => String(doc.data().paperId || doc.id))
       .filter(Boolean);
+    const configuredProcess = project.reviewProcess && typeof project.reviewProcess === 'object'
+      ? project.reviewProcess as { name?: unknown }
+      : undefined;
 
     return {
       reviewProcessId,
-      reviewProcessName: String(project.name || project.title || 'Systematic Literature Review'),
+      reviewProcessName: String(configuredProcess?.name || project.name || project.title || 'Systematic Literature Review'),
       statusText: 'InProgress',
       progressPercent: calculateReviewProcessProgress(existingPaperIds.length, eligiblePapers.totalCount),
       existingPaperIds,

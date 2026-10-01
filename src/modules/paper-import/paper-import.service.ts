@@ -5,6 +5,8 @@ import { logger } from '../../config/logger.js';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 import { DeduplicationService } from '../deduplication/deduplication.service.js';
 import { PapersService } from '../papers/papers.service.js';
+import type { Paper } from '../papers/papers.types.js';
+import { parseBibTex, parseRis, type ParsedPaper } from './paper-parser.util.js';
 
 export interface CrossrefAuthor {
   given?: string;
@@ -187,6 +189,82 @@ export function mapCrossrefWorkToDto(work: CrossrefWork, isImported = false): Cr
 
 export class PaperImportService {
   private papersService = new PapersService();
+
+  async importBibliographyFile(
+    projectId: string,
+    content: string,
+    format: 'RIS' | 'BIBTEX',
+    searchSourceId?: string,
+  ): Promise<PaperImportResult> {
+    const parsedPapers = format === 'RIS'
+      ? parseRis(content.replace(/^\uFEFF/, ''), searchSourceId)
+      : parseBibTex(content.replace(/^\uFEFF/, ''), searchSourceId);
+
+    if (!parsedPapers.length) {
+      throw new BadRequestError(`No valid papers found in the ${format} file`, 'NO_IMPORTABLE_PAPERS');
+    }
+
+    const existingSnapshot = await db
+      .collection('projects')
+      .doc(projectId)
+      .collection('papers')
+      .get();
+    const seenPapers = existingSnapshot.docs.map((doc) => ({
+      ...(doc.data() as Paper),
+      id: String(doc.data().id || doc.id),
+    }));
+
+    const papersToImport: ParsedPaper[] = [];
+    let duplicateRecords = 0;
+    let skippedRecords = 0;
+
+    for (const paper of parsedPapers) {
+      if (!paper.title.trim()) {
+        skippedRecords += 1;
+        continue;
+      }
+
+      if (deduplicationService.findDuplicateInList(paper, seenPapers)) {
+        duplicateRecords += 1;
+        continue;
+      }
+
+      papersToImport.push(paper);
+      seenPapers.push({
+        id: `import-${papersToImport.length}`,
+        projectId,
+        title: paper.title,
+        normalizedTitle: deduplicationService.normalizeTitle(paper.title),
+        abstract: paper.abstract || '',
+        authors: paper.authors,
+        doi: paper.doi,
+        normalizedDoi: deduplicationService.normalizeDoi(paper.doi),
+        year: paper.year,
+        journal: paper.journal || '',
+        source: format,
+        sourceId: paper.sourceId,
+        status: 'IMPORTED',
+        isDuplicate: false,
+        createdAt: '',
+        updatedAt: '',
+      });
+    }
+
+    const importResult = papersToImport.length
+      ? await this.papersService.importBatch(projectId, format, papersToImport)
+      : null;
+
+    return {
+      importBatchId: importResult?.batchId || null,
+      totalRecords: parsedPapers.length,
+      importedRecords: importResult?.importedCount || 0,
+      duplicateRecords,
+      skippedRecords,
+      updatedRecords: 0,
+      errors: [],
+      importedPaperIds: importResult?.importedPaperIds || [],
+    };
+  }
 
   private get headers(): Record<string, string> {
     return {

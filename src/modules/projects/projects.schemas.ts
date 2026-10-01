@@ -45,3 +45,13 @@ export const updateMemberRoleSchema = z.object({
     role: z.enum(['OWNER', 'LECTURER', 'REVIEWER']),
   }),
 });
+
+export const createReviewProcessSchema = z.object({
+  params: z.object({
+    projectId: z.string().min(1),
+  }),
+  body: z.object({
+    name: z.string().trim().min(1).max(200),
+    notes: z.string().trim().max(5000).optional().nullable(),
+  }),
+});

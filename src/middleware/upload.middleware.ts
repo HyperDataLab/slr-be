@@ -9,3 +9,10 @@ export const upload = multer({
     fileSize: 50 * 1024 * 1024, // 50 MB
   },
 });
+
+export const paperImportUpload = multer({
+  storage,
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+  },
+});

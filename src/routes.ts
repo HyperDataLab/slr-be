@@ -8,6 +8,7 @@ import checklistTemplatesRoutes from './modules/checklist-templates/checklist-te
 import reviewChecklistsRoutes from './modules/checklist-templates/review-checklists.routes.js';
 import usersRoutes from './modules/users/users.routes.js';
 import projectsRoutes from './modules/projects/projects.routes.js';
+import reviewNeedsRoutes from './modules/projects/review-needs.routes.js';
 import protocolRoutes from './modules/protocol/protocol.routes.js';
 import papersRoutes from './modules/papers/papers.routes.js';
 import deduplicationRoutes, { duplicatePairsRouter } from './modules/deduplication/deduplication.routes.js';
@@ -101,26 +102,7 @@ router.post('/paper-fulltext/upload-pdf', requireAuth, upload.single('file'), re
 
 // Core Govern routes
 const coreGovernRouter = Router();
-coreGovernRouter.get('/review-needs/project/:projectId', (req, res) => {
-  const { projectId } = req.params;
-  const createdAt = new Date().toISOString();
-
-  res.status(200).json({
-    isSuccess: true,
-    data: [
-      {
-        needId: 'need_1',
-        projectId,
-        description: 'Synthesize recent advancements and open questions in the literature.',
-        justification: 'The review is needed to identify the current research gap and guide the project scope.',
-        identifiedBy: 'System',
-        createdAt,
-      },
-    ],
-    message: '',
-    errors: null,
-  });
-});
+coreGovernRouter.use('/review-needs', reviewNeedsRoutes);
 coreGovernRouter.get('/commissioning-documents/project/:projectId', (_req, res) => {
   res.status(200).json({ isSuccess: true, data: [], message: '', errors: null });
 });

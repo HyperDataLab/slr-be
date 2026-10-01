@@ -124,7 +124,12 @@ export class StudySelectionController {
     }
   };
 
-  getAssignmentPapers = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  getAssignmentPapers = async (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+    stage: ScreeningStage = 'TITLE_ABSTRACT',
+  ) => {
     try {
       const query = req.query;
       const status = query.decisionStatus === undefined ? undefined : Number(query.decisionStatus);
@@ -140,6 +145,7 @@ export class StudySelectionController {
           pageNumber: Number(query.pageNumber) || undefined,
           pageSize: Number(query.pageSize) || undefined,
         },
+        stage,
       );
       res.status(200).json(success(data));
     } catch (error) {
@@ -256,17 +262,14 @@ export class StudySelectionController {
 
   getReviewerDecisions = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const decisions = await this.service.getPaperDecisions(
+      const decisions = await this.service.getReviewerDecisionStatuses(
         req.params.processId,
         req.params.paperId,
         req.user!.uid,
         isGlobalAdmin(req),
+        Number(req.query.phase) === 1 ? 'FULL_TEXT' : 'TITLE_ABSTRACT',
       );
-      res.status(200).json(success(decisions.map((decision) => ({
-        reviewerId: decision.reviewerId,
-        reviewerName: decision.reviewerName,
-        decision,
-      }))));
+      res.status(200).json(success(decisions));
     } catch (error) {
       next(error);
     }

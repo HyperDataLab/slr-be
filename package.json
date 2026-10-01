@@ -7,7 +7,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "emulators": "firebase emulators:start --project hyperdatalab-slr",
+    "emulators": "firebase emulators:start --only auth,firestore --project systematic-literature-re-52b46 --import=./.firebase-emulator-data --export-on-exit",
     "seed": "tsx src/scripts/seed.ts",
     "test": "vitest run",
     "test:watch": "vitest",
