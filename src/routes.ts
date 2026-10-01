@@ -119,6 +119,8 @@ reviewProcessesRouter.post(
   reviewProcessesController.addPapersFromFilterSetting,
 );
 reviewProcessesRouter.post('/:id/reopen-phase/:phase', reviewProcessesController.reopenPhase);
+reviewProcessesRouter.post('/:id/start', reviewProcessesController.start);
+reviewProcessesRouter.post('/:id/complete', reviewProcessesController.complete);
 reviewProcessesRouter.get('/:id', reviewProcessesController.getOverview);
 router.use('/review-processes', reviewProcessesRouter);
 
@@ -163,6 +165,7 @@ router.use('/projects', projectsRoutes);
 router.use('/projects/:projectId/protocol', protocolRoutes);
 router.use('/projects/:projectId', checklistTemplateRoutes);
 router.use('/projects/:projectId/papers', papersRoutes);
+router.use('/project/:projectId/papers', papersRoutes);
 router.use('/projects/:projectId', paperPoolRoutes);
 router.use('/projects/:projectId', duplicatePairsRouter);
 router.use('/projects/:projectId/deduplication', deduplicationRoutes);

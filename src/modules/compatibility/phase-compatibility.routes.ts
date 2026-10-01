@@ -170,24 +170,6 @@ router.post('/synthesis-execution/:processId/complete', async (req, res, next) =
   }
 });
 
-router.post('/review-processes/:processId/start', async (req, res, next) => {
-  try {
-    const projectId = stripPhaseProcessPrefix(req.params.processId);
-    res.status(200).json(success({ id: req.params.processId, status: 1, statusText: 'InProgress' }));
-  } catch (error) {
-    next(error);
-  }
-});
-
-router.post('/review-processes/:processId/complete', async (req, res, next) => {
-  try {
-    const projectId = stripPhaseProcessPrefix(req.params.processId);
-    res.status(200).json(success({ id: req.params.processId, status: 2, statusText: 'Completed' }));
-  } catch (error) {
-    next(error);
-  }
-});
-
 router.get('/quality-assessment/:processId/leader', (req, res) => {
   const pageNumber = getPagination(req.query.pageNumber, 1);
   const pageSize = getPagination(req.query.pageSize, 20);
