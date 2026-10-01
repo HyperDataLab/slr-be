@@ -26,6 +26,7 @@ import invitationsRoutes from './modules/invitations/invitations.routes.js';
 import coreGovernanceRoutes from './modules/core-governance/core-governance.routes.js';
 import paperImportRoutes, { worksRouter as paperWorksRoutes } from './modules/paper-import/paper-import.routes.js';
 import paperDiscoveryRoutes from './modules/papers/paper-discovery.routes.js';
+import candidatePapersRoutes, { paperCandidateRouter } from './modules/papers/candidate-papers.routes.js';
 import paperPoolRoutes, { paperPoolTopLevelRoutes } from './modules/paper-pool/paper-pool.routes.js';
 import phaseCompatibilityRoutes from './modules/compatibility/phase-compatibility.routes.js';
 import {
@@ -91,6 +92,8 @@ router.use('/data-extraction-processes', dataExtractionProcessesRouter);
 router.use(phaseCompatibilityRoutes);
 // Legacy paper import/search contract used by the current frontend.
 router.post('/papers/assign', requireAuth, validate(assignPapersSchema), papersController.assign);
+router.use('/papers', paperCandidateRouter);
+router.use('/candidate-papers', candidatePapersRoutes);
 router.use('/papers', paperImportRoutes);
 router.use('/papers', paperDiscoveryRoutes);
 router.get('/papers/:paperId', requireAuth, papersController.getByIdGlobal);

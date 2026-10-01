@@ -12,8 +12,11 @@ import {
 
 import { upload } from '../../middleware/upload.middleware.js';
 
+import { CandidatePapersController } from './candidate-papers.controller.js';
+
 const router = Router({ mergeParams: true });
 const controller = new PapersController();
+const candidateController = new CandidatePapersController();
 const statsController = new PaperStatisticsController();
 
 router.use(requireAuth);
@@ -21,6 +24,7 @@ router.use(requireAuth);
 router.get('/', requireProjectRole('MEMBER'), validate(listPapersQuerySchema), controller.list);
 router.post('/', requireProjectRole('LECTURER'), validate(createPaperSchema), controller.create);
 router.post('/import', requireProjectRole('LECTURER'), validate(importPapersBatchSchema), controller.importBatch);
+router.get('/papers-with-candidates', requireProjectRole('MEMBER'), candidateController.getPapersWithCandidates);
 
 // Paper Statistics endpoints
 router.get('/overview', requireProjectRole('MEMBER'), statsController.getOverview);
