@@ -23,6 +23,7 @@ import searchRoutes from './modules/search/search.routes.js';
 import notificationsRoutes from './modules/notifications/notifications.routes.js';
 import uploadRoutes from './modules/upload/upload.routes.js';
 import invitationsRoutes from './modules/invitations/invitations.routes.js';
+import coreGovernanceRoutes from './modules/core-governance/core-governance.routes.js';
 import paperImportRoutes, { worksRouter as paperWorksRoutes } from './modules/paper-import/paper-import.routes.js';
 import paperDiscoveryRoutes from './modules/papers/paper-discovery.routes.js';
 import paperPoolRoutes, { paperPoolTopLevelRoutes } from './modules/paper-pool/paper-pool.routes.js';
@@ -101,12 +102,8 @@ router.post('/paper-fulltext/upload', requireAuth, upload.single('File'), requir
 router.post('/paper-fulltext/upload-pdf', requireAuth, upload.single('file'), requireLecturerForFulltext, paperFulltextController.uploadPdf);
 
 // Core Govern routes
-const coreGovernRouter = Router();
-coreGovernRouter.use('/review-needs', reviewNeedsRoutes);
-coreGovernRouter.get('/commissioning-documents/project/:projectId', (_req, res) => {
-  res.status(200).json({ isSuccess: true, data: [], message: '', errors: null });
-});
-router.use('/core-govern', coreGovernRouter);
+router.use('/core-govern', coreGovernanceRoutes);
+router.use('/research-questions', coreGovernanceRoutes);
 
 // Review Processes routes (Model 1.1: 1 Project = 1 Review Process)
 const reviewProcessesRouter = Router();

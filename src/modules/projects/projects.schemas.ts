@@ -25,6 +25,17 @@ export const updateProjectSchema = z.object({
   }),
 });
 
+export const updateDatesSchema = z.object({
+  params: z.object({
+    projectId: z.string().min(1),
+  }),
+  body: z.object({
+    id: z.string().optional(),
+    startDate: z.string().nullable().optional(),
+    endDate: z.string().nullable().optional(),
+  }),
+});
+
 export const addMemberSchema = z.object({
   params: z.object({
     projectId: z.string().min(1),
