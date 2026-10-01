@@ -24,6 +24,24 @@ export interface ExtractionRecord {
   reviewerId: string;
   templateId?: string;
   values: Record<string, any>;
+  status: 'DRAFT' | 'SUBMITTED' | 'AWAITING_CONSENSUS' | 'RESOLVED' | 'REOPENED';
+  fieldConflicts?: Record<string, { reviewerValues: Record<string, any> }>;
+  comments?: Array<{ authorId: string; text: string; createdAt: string }>;
+  submittedAt?: string;
+  resolvedBy?: string;
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExtractionConsensus {
+  id: 'current';
+  projectId: string;
+  paperId: string;
+  status: 'AWAITING_CONSENSUS' | 'RESOLVED' | 'REOPENED';
+  values: Record<string, any>;
+  fieldConflicts: Record<string, { reviewerValues: Record<string, any> }>;
+  resolvedBy?: string;
+  resolutionComment?: string;
+  resolvedAt?: string;
   updatedAt: string;
 }

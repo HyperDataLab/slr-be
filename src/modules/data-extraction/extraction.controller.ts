@@ -44,8 +44,108 @@ export class ExtractionController {
   getRecords = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { projectId, paperId } = req.params;
-      const records = await this.extractionService.getRecords(projectId, paperId);
+      const records = await this.extractionService.getRecords(
+        projectId,
+        paperId,
+        req.user!.uid,
+        req.projectContext?.role,
+      );
       res.status(200).json({ success: true, data: records });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getConsensus = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const consensus = await this.extractionService.getConsensus(req.params.projectId, req.params.paperId);
+      res.status(200).json({ success: true, data: consensus });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  resolveConsensus = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const consensus = await this.extractionService.resolveConsensus(
+        req.params.projectId,
+        req.params.paperId,
+        req.user!.uid,
+        req.body,
+      );
+      res.status(200).json({ success: true, data: consensus });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getProgress = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json({ success: true, data: await this.extractionService.getProgress(req.params.projectId) });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  export = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json({ success: true, data: await this.extractionService.exportSnapshot(req.params.projectId) });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  listPapers = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.extractionService.listAssignedPapers(
+        req.params.projectId,
+        req.user!.uid,
+        req.projectContext?.role,
+      );
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  saveDraft = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.extractionService.saveDraft(
+        req.params.projectId,
+        req.params.paperId,
+        req.user!.uid,
+        req.body,
+      );
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getWorkspace = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const records = await this.extractionService.getRecords(
+        req.params.projectId,
+        req.params.paperId,
+        req.user!.uid,
+        req.projectContext?.role,
+      );
+      const consensus = await this.extractionService.getConsensus(req.params.projectId, req.params.paperId);
+      res.status(200).json({ success: true, data: { records, consensus } });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  addComment = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.extractionService.addComment(
+        req.params.projectId,
+        req.params.paperId,
+        req.user!.uid,
+        req.body.text,
+      );
+      res.status(201).json({ success: true, data });
     } catch (error) {
       next(error);
     }

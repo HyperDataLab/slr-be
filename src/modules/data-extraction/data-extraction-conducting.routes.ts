@@ -1,6 +1,9 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { db } from '../../config/firebase.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
+import { requireProcessProjectRole } from '../../middleware/role.middleware.js';
+import { requireReviewerAssignment } from '../../middleware/reviewer-access.middleware.js';
+import { NotFoundError } from '../../shared/errors/app-error.js';
 import { stripPhaseProcessPrefix } from '../compatibility/phase-compatibility.routes.js';
 import { isPaperPoolVisible } from '../papers/papers.service.js';
 
@@ -11,6 +14,45 @@ const success = <T>(data: T, message = '') => ({
   message,
   errors: null,
 });
+
+const legacyMember = requireProcessProjectRole('MEMBER');
+const legacyOwner = requireProcessProjectRole('OWNER');
+const legacyReviewer = requireProcessProjectRole('REVIEWER');
+
+const bodyProcessRole = (role: 'OWNER' | 'REVIEWER') => (req: any, res: any, next: any) => {
+  req.params.processId = String(req.body?.dataExtractionProcessId || '');
+  return requireProcessProjectRole(role)(req, res, next);
+};
+
+const templateMember = async (req: any, res: any, next: any) => {
+  try {
+    const snapshot = await db.collectionGroup('extractionTemplates')
+      .where('templateId', '==', req.params.templateId)
+      .limit(1)
+      .get();
+    const projectId = snapshot.docs[0]?.ref.parent.parent?.id;
+    if (!projectId) return next(new NotFoundError('Extraction template not found'));
+    req.params.processId = projectId;
+    return requireProcessProjectRole('MEMBER')(req, res, next);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+const templateOwner = async (req: any, res: any, next: any) => {
+  try {
+    const snapshot = await db.collectionGroup('extractionTemplates')
+      .where('templateId', '==', req.params.templateId)
+      .limit(1)
+      .get();
+    const projectId = snapshot.docs[0]?.ref.parent.parent?.id;
+    if (!projectId) return next(new NotFoundError('Extraction template not found'));
+    req.params.processId = projectId;
+    return requireProcessProjectRole('OWNER')(req, res, next);
+  } catch (error) {
+    return next(error);
+  }
+};
 
 function toAuthorText(authors: any): string | null {
   if (!authors) return null;
@@ -160,7 +202,7 @@ function toPaperDto(paper: any) {
 export const dataExtractionTemplateRouter = Router();
 dataExtractionTemplateRouter.use(requireAuth);
 
-dataExtractionTemplateRouter.get('/process/:processId/templates', async (req: Request, res: Response, next: NextFunction) => {
+dataExtractionTemplateRouter.get('/process/:processId/templates', legacyMember, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     const templatesSnapshot = await db
@@ -193,7 +235,7 @@ dataExtractionTemplateRouter.get('/process/:processId/templates', async (req: Re
   }
 });
 
-dataExtractionTemplateRouter.post('/templates/upsert', async (req: Request, res: Response, next: NextFunction) => {
+dataExtractionTemplateRouter.post('/templates/upsert', bodyProcessRole('OWNER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const payload = req.body || {};
     const processId = payload.dataExtractionProcessId || '';
@@ -220,7 +262,7 @@ dataExtractionTemplateRouter.post('/templates/upsert', async (req: Request, res:
   }
 });
 
-dataExtractionTemplateRouter.get('/templates/:templateId', async (req: Request, res: Response, next: NextFunction) => {
+dataExtractionTemplateRouter.get('/templates/:templateId', templateMember, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { templateId } = req.params;
     const querySnapshot = await db
@@ -241,7 +283,7 @@ dataExtractionTemplateRouter.get('/templates/:templateId', async (req: Request, 
   }
 });
 
-dataExtractionTemplateRouter.delete('/templates/:templateId', async (req: Request, res: Response, next: NextFunction) => {
+dataExtractionTemplateRouter.delete('/templates/:templateId', templateOwner, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { templateId } = req.params;
     const querySnapshot = await db
@@ -260,7 +302,7 @@ dataExtractionTemplateRouter.delete('/templates/:templateId', async (req: Reques
 export const dataExtractionProcessesRouter = Router();
 dataExtractionProcessesRouter.use(requireAuth);
 
-dataExtractionProcessesRouter.get('/:processId', async (req: Request, res: Response, next: NextFunction) => {
+dataExtractionProcessesRouter.get('/:processId', legacyMember, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     const projectDoc = await db.collection('projects').doc(projectId).get();
@@ -282,7 +324,7 @@ dataExtractionProcessesRouter.get('/:processId', async (req: Request, res: Respo
   }
 });
 
-dataExtractionProcessesRouter.post('/:processId/start', async (req: Request, res: Response, next: NextFunction) => {
+dataExtractionProcessesRouter.post('/:processId/start', legacyOwner, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     const now = new Date().toISOString();
@@ -306,7 +348,7 @@ dataExtractionProcessesRouter.post('/:processId/start', async (req: Request, res
   }
 });
 
-dataExtractionProcessesRouter.post('/:processId/complete', async (req: Request, res: Response, next: NextFunction) => {
+dataExtractionProcessesRouter.post('/:processId/complete', legacyOwner, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     const now = new Date().toISOString();
@@ -330,7 +372,7 @@ dataExtractionProcessesRouter.post('/:processId/complete', async (req: Request, 
   }
 });
 
-dataExtractionProcessesRouter.get('/:processId/unique-papers', async (req: Request, res: Response, next: NextFunction) => {
+dataExtractionProcessesRouter.get('/:processId/unique-papers', legacyMember, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     const search = String(req.query.search || '').trim().toLowerCase();
@@ -377,7 +419,7 @@ dataExtractionProcessesRouter.get('/:processId/unique-papers', async (req: Reque
   }
 });
 
-dataExtractionProcessesRouter.get('/:processId/dashboard', async (req: Request, res: Response, next: NextFunction) => {
+dataExtractionProcessesRouter.get('/:processId/dashboard', legacyMember, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     const pageNumber = Math.max(Number(req.query.pageNumber) || 1, 1);
@@ -440,21 +482,21 @@ dataExtractionProcessesRouter.get('/:processId/dashboard', async (req: Request, 
   }
 });
 
-dataExtractionProcessesRouter.get('/:processId/workload-summary', (_req: Request, res: Response) => {
+dataExtractionProcessesRouter.get('/:processId/workload-summary', legacyMember, (_req: Request, res: Response) => {
   res.status(200).json(success({
     overallProgressPercentage: 0,
     reviewerWorkloads: [],
   }));
 });
 
-dataExtractionProcessesRouter.get('/:processId/export-preview', (_req: Request, res: Response) => {
+dataExtractionProcessesRouter.get('/:processId/export-preview', legacyMember, (_req: Request, res: Response) => {
   res.status(200).json(success({
     headers: ['Title', 'Authors', 'Year', 'Status'],
     rows: [],
   }));
 });
 
-dataExtractionProcessesRouter.get(['/:processId/export', '/:processId/export/csv'], (_req: Request, res: Response) => {
+dataExtractionProcessesRouter.get(['/:processId/export', '/:processId/export/csv'], legacyMember, (_req: Request, res: Response) => {
   const csvContent = 'Paper Title,Authors,Publication Year,Status\n';
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', 'attachment; filename="Extraction_Data.csv"');
@@ -463,6 +505,8 @@ dataExtractionProcessesRouter.get(['/:processId/export', '/:processId/export/csv
 
 dataExtractionProcessesRouter.get(
   ['/:processId/papers/:paperId/reviewer-workspace', '/:processId/reviewer-workspace/:paperId'],
+  legacyReviewer,
+  requireReviewerAssignment('DATA_EXTRACTION'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const projectId = stripPhaseProcessPrefix(req.params.processId);
@@ -543,6 +587,7 @@ dataExtractionProcessesRouter.get(
 
 dataExtractionProcessesRouter.get(
   ['/:processId/papers/:paperId/consensus', '/:processId/consensus/:paperId'],
+  legacyOwner,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const projectId = stripPhaseProcessPrefix(req.params.processId);
@@ -598,7 +643,7 @@ dataExtractionProcessesRouter.get(
   }
 );
 
-dataExtractionProcessesRouter.put('/:processId/papers/:paperId/assign', async (req: Request, res: Response, next: NextFunction) => {
+dataExtractionProcessesRouter.put('/:processId/papers/:paperId/assign', legacyOwner, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     const { paperId } = req.params;
@@ -618,6 +663,8 @@ dataExtractionProcessesRouter.put('/:processId/papers/:paperId/assign', async (r
 
 dataExtractionProcessesRouter.post(
   ['/:processId/papers/:paperId/submit', '/:processId/papers/:paperId/direct-extract'],
+  legacyReviewer,
+  requireReviewerAssignment('DATA_EXTRACTION'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const projectId = stripPhaseProcessPrefix(req.params.processId);
@@ -656,19 +703,19 @@ dataExtractionProcessesRouter.post(
   }
 );
 
-dataExtractionProcessesRouter.post('/:processId/papers/:paperId/consensus/submit', async (_req: Request, res: Response) => {
+dataExtractionProcessesRouter.post('/:processId/papers/:paperId/consensus/submit', legacyOwner, async (_req: Request, res: Response) => {
   res.status(200).json(success(null, 'Consensus submitted successfully'));
 });
 
-dataExtractionProcessesRouter.post('/:processId/papers/:paperId/reopen', async (_req: Request, res: Response) => {
+dataExtractionProcessesRouter.post('/:processId/papers/:paperId/reopen', legacyOwner, async (_req: Request, res: Response) => {
   res.status(200).json(success(null, 'Extraction reopened successfully'));
 });
 
-dataExtractionProcessesRouter.post('/:processId/papers/:paperId/fields/:fieldId/comments', async (_req: Request, res: Response) => {
+dataExtractionProcessesRouter.post('/:processId/papers/:paperId/fields/:fieldId/comments', legacyReviewer, requireReviewerAssignment('DATA_EXTRACTION'), async (_req: Request, res: Response) => {
   res.status(200).json(success(null, 'Comment added successfully'));
 });
 
-dataExtractionProcessesRouter.post('/:processId/ask-ai-field', async (req: Request, res: Response) => {
+dataExtractionProcessesRouter.post('/:processId/ask-ai-field', legacyReviewer, async (req: Request, res: Response) => {
   res.status(200).json(success({
     fieldId: req.body?.fieldId || '',
     stringValue: 'Extracted automatically from full text.',
@@ -681,18 +728,18 @@ dataExtractionProcessesRouter.post('/:processId/ask-ai-field', async (req: Reque
   }));
 });
 
-dataExtractionProcessesRouter.post('/:processId/papers/:paperId/auto-extract', async (_req: Request, res: Response) => {
+dataExtractionProcessesRouter.post('/:processId/papers/:paperId/auto-extract', legacyReviewer, requireReviewerAssignment('DATA_EXTRACTION'), async (_req: Request, res: Response) => {
   res.status(200).json(success([]));
 });
 
-dataExtractionProcessesRouter.get('/:processId/audit-logs', (_req: Request, res: Response) => {
+dataExtractionProcessesRouter.get('/:processId/audit-logs', legacyMember, (_req: Request, res: Response) => {
   res.status(200).json(success([]));
 });
 
-dataExtractionProcessesRouter.get(['/:processId/editable-grid', '/:processId/grid'], (_req: Request, res: Response) => {
+dataExtractionProcessesRouter.get(['/:processId/editable-grid', '/:processId/grid'], legacyMember, (_req: Request, res: Response) => {
   res.status(200).json(success({ columns: [], rows: [] }));
 });
 
-dataExtractionProcessesRouter.put(['/:processId/editable-grid/cell', '/:processId/grid/cell'], (_req: Request, res: Response) => {
+dataExtractionProcessesRouter.put(['/:processId/editable-grid/cell', '/:processId/grid/cell'], legacyOwner, (_req: Request, res: Response) => {
   res.status(200).json(success(null));
 });

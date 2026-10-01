@@ -36,10 +36,15 @@ import { PapersController } from './modules/papers/papers.controller.js';
 import { upload } from './middleware/upload.middleware.js';
 import { requireAuth } from './middleware/auth.middleware.js';
 import { requireProjectRole } from './middleware/role.middleware.js';
+import { requireProcessProjectRole } from './middleware/role.middleware.js';
+import { requireReviewerAssignment } from './middleware/reviewer-access.middleware.js';
 import { validate } from './middleware/validation.middleware.js';
 import { AuthenticatedRequest } from './shared/types/common.types.js';
+import { env } from './config/env.js';
 import { assignPapersSchema } from './modules/papers/papers.schemas.js';
 import { ReviewProcessesController } from './modules/review-processes/review-processes.controller.js';
+import reviewAssignmentsRoutes from './modules/review-assignments/review-assignments.routes.js';
+import reviewProcessLifecycleRoutes from './modules/review-processes/review-process-lifecycle.routes.js';
 import studySelectionRoutes from './modules/study-selection/study-selection.routes.js';
 import selectionCriteriaRoutes from './modules/study-selection/selection-criteria.routes.js';
 import checklistTemplateRoutes, { activationRouter as checklistTemplateActivationRoutes } from './modules/study-selection/checklist-template.routes.js';
@@ -84,9 +89,13 @@ router.use('/users', usersRoutes);
 router.use('/notifications', notificationsRoutes);
 router.use('/upload', uploadRoutes);
 router.use('/invitations', invitationsRoutes);
-router.use('/data-extraction', dataExtractionTemplateRouter);
-router.use('/data-extraction-processes', dataExtractionProcessesRouter);
-router.use(phaseCompatibilityRoutes);
+if (env.ENABLE_COMPATIBILITY_ROUTES) {
+  router.use('/data-extraction', dataExtractionTemplateRouter);
+  router.use('/data-extraction-processes', dataExtractionProcessesRouter);
+}
+if (env.ENABLE_COMPATIBILITY_ROUTES) {
+  router.use(phaseCompatibilityRoutes);
+}
 // Legacy paper import/search contract used by the current frontend.
 router.post('/papers/assign', requireAuth, validate(assignPapersSchema), papersController.assign);
 router.use('/papers', paperImportRoutes);
@@ -131,19 +140,25 @@ const reviewProcessesRouter = Router();
 reviewProcessesRouter.use(requireAuth);
 reviewProcessesRouter.post(
   '/:id/papers',
+  requireProcessProjectRole('OWNER'),
   validate(addSelectedPapersSchema),
   reviewProcessesController.addSelectedPapers,
 );
 reviewProcessesRouter.post(
   '/:id/papers/add-from-filter-setting',
+  requireProcessProjectRole('OWNER'),
   validate(addPapersFromFilterSettingSchema),
   reviewProcessesController.addPapersFromFilterSetting,
 );
-reviewProcessesRouter.get('/:id', reviewProcessesController.getOverview);
-router.use('/review-processes', reviewProcessesRouter);
+reviewProcessesRouter.get('/:id', requireProcessProjectRole('MEMBER'), reviewProcessesController.getOverview);
+if (env.ENABLE_COMPATIBILITY_ROUTES) {
+  router.use('/review-processes', reviewProcessesRouter);
+}
 
 // Study Selection compatibility routes used by the current frontend.
-router.use('/study-selection', studySelectionRoutes);
+if (env.ENABLE_COMPATIBILITY_ROUTES) {
+  router.use('/study-selection', studySelectionRoutes);
+}
 
 // Legacy decision routes continue to use the canonical screening service.
 const studySelectionRouter = Router();
@@ -156,27 +171,37 @@ const bridgeProjectId = (req: any, _res: any, next: any) => {
 studySelectionRouter.post(
   '/:processId/papers/:paperId/decision',
   requireAuth,
+  requireProcessProjectRole('REVIEWER'),
+  requireReviewerAssignment('SCREENING'),
   bridgeProjectId,
   screeningController.submitDecision
 );
 studySelectionRouter.get(
   '/:processId/papers/:paperId/decisions',
   requireAuth,
+  requireProcessProjectRole('MEMBER'),
+  requireReviewerAssignment('SCREENING'),
   bridgeProjectId,
   screeningController.getDecisions
 );
 studySelectionRouter.post(
   '/:processId/papers/:paperId/resolve',
   requireAuth,
+  requireProcessProjectRole('OWNER'),
   bridgeProjectId,
   screeningController.resolveConflict
 );
-router.use('/study-selection', studySelectionRouter);
+if (env.ENABLE_COMPATIBILITY_ROUTES) {
+  router.use('/study-selection', studySelectionRouter);
+}
 
-router.use('/selection-criteria', selectionCriteriaRoutes);
-router.use('/study-selection-checklist-templates', checklistTemplateActivationRoutes);
+if (env.ENABLE_COMPATIBILITY_ROUTES) {
+  router.use('/selection-criteria', selectionCriteriaRoutes);
+  router.use('/study-selection-checklist-templates', checklistTemplateActivationRoutes);
+}
 
 // Project top-level routes
+router.use('/projects/:projectId/review-processes', reviewProcessLifecycleRoutes);
 router.use('/projects', projectsRoutes);
 
 // Project nested sub-resource routes
@@ -189,6 +214,7 @@ router.use('/projects/:projectId/deduplication', deduplicationRoutes);
 router.use('/projects/:projectId/screening', screeningRoutes);
 router.use('/projects/:projectId/quality', qualityRoutes);
 router.use('/projects/:projectId/extraction', extractionRoutes);
+router.use('/projects/:projectId/review-assignments', reviewAssignmentsRoutes);
 router.use('/projects/:projectId/synthesis', synthesisRoutes);
 router.use('/projects/:projectId/prisma', prismaRoutes);
 router.use('/projects/:projectId/ai', aiRoutes);

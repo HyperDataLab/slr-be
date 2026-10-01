@@ -34,3 +34,15 @@ export const submitQualityAssessmentSchema = z.object({
     totalScore: z.number(),
   }),
 });
+
+export const resolveQualityConsensusSchema = z.object({
+  params: z.object({
+    projectId: z.string().min(1),
+    paperId: z.string().min(1),
+  }),
+  body: z.object({
+    scores: z.record(z.object({ score: z.number(), comment: z.string().optional() })),
+    totalScore: z.number(),
+    comment: z.string().optional(),
+  }),
+});

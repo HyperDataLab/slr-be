@@ -1,7 +1,48 @@
 import { db } from '../../config/firebase.js';
 import { NotFoundError, BadRequestError } from '../../shared/errors/app-error.js';
 import { ScreeningDecision, ScreeningStage, ScreeningDecisionValue } from './screening.types.js';
-import { Paper } from '../papers/papers.types.js';
+import { Paper, PaperStatus } from '../papers/papers.types.js';
+
+export function evaluateScreeningConsensus(
+  paperStatus: PaperStatus,
+  stage: ScreeningStage,
+  decisions: ScreeningDecision[],
+): { nextStatus: PaperStatus; isConflict: boolean } {
+  let nextStatus = paperStatus;
+  let isConflict = false;
+  const distinctReviewerCount = new Set(decisions.map((decision) => decision.reviewerId)).size;
+
+  if (distinctReviewerCount >= 2) {
+    const values = decisions.map((decision) => decision.decision);
+    const hasUncertain = values.includes('UNCERTAIN');
+    const allInclude = values.every((decision) => decision === 'INCLUDE');
+    const allExclude = values.every((decision) => decision === 'EXCLUDE');
+
+    if (allInclude) {
+      nextStatus = stage === 'TITLE_ABSTRACT' ? 'SCREENING_FULL_TEXT' : 'INCLUDED';
+    } else if (allExclude) {
+      nextStatus = 'EXCLUDED';
+    } else if (hasUncertain || (values.includes('INCLUDE') && values.includes('EXCLUDE'))) {
+      isConflict = true;
+    }
+  } else if (stage === 'TITLE_ABSTRACT' && paperStatus === 'IMPORTED') {
+    nextStatus = 'SCREENING_TITLE_ABSTRACT';
+  }
+
+  return { nextStatus, isConflict };
+}
+
+export function projectScreeningDecisions(
+  decisions: ScreeningDecision[],
+  userRole: string | undefined,
+  requestingUserId?: string,
+): ScreeningDecision[] {
+  if (userRole === 'OWNER') return decisions;
+  if (userRole === 'REVIEWER' && requestingUserId) {
+    return decisions.filter((decision) => decision.reviewerId === requestingUserId);
+  }
+  return [];
+}
 
 export class ScreeningService {
   async submitDecision(
@@ -25,6 +66,12 @@ export class ScreeningService {
 
       const paper = paperDoc.data() as Paper;
       const decisionRef = paperRef.collection('screeningDecisions').doc(`${reviewerId}_${data.stage}`);
+      const decisionsQuery = paperRef.collection('screeningDecisions')
+        .where('stage', '==', data.stage);
+      // Every read used for consensus must be part of this transaction. A
+      // separate query after the decision write can observe an interleaving
+      // reviewer vote and incorrectly resolve a conflict.
+      const decisionsSnapshot = await transaction.get(decisionsQuery);
       const now = new Date().toISOString();
 
       const decision: ScreeningDecision = {
@@ -40,47 +87,19 @@ export class ScreeningService {
         updatedAt: now,
       };
 
-      transaction.set(decisionRef, decision, { merge: true });
-
-      // Read all decisions for this stage to evaluate double-blind consensus
-      const decisionsQuery = await paperRef.collection('screeningDecisions')
-        .where('stage', '==', data.stage)
-        .get();
-
       // Collect existing decisions plus the newly set one
-      const existingDecisions = decisionsQuery.docs
+      const existingDecisions = decisionsSnapshot.docs
         .filter((d) => d.id !== decisionRef.id)
         .map((d) => d.data() as ScreeningDecision);
       
       const allStageDecisions = [...existingDecisions, decision];
+      transaction.set(decisionRef, decision, { merge: true });
 
-      let nextStatus = paper.status;
-      let isConflict = false;
-
-      // If we have at least 2 reviewer votes for double-blind:
-      if (allStageDecisions.length >= 2) {
-        const decisions = allStageDecisions.map((d) => d.decision);
-        const hasUncertain = decisions.includes('UNCERTAIN');
-        const allInclude = decisions.every((d) => d === 'INCLUDE');
-        const allExclude = decisions.every((d) => d === 'EXCLUDE');
-
-        if (allInclude) {
-          nextStatus = data.stage === 'TITLE_ABSTRACT' ? 'SCREENING_FULL_TEXT' : 'INCLUDED';
-          isConflict = false;
-        } else if (allExclude) {
-          nextStatus = 'EXCLUDED';
-          isConflict = false;
-        } else if (hasUncertain || (decisions.includes('INCLUDE') && decisions.includes('EXCLUDE'))) {
-          // Disagreement exists -> flag conflict for Lead Reviewer
-          isConflict = true;
-        }
-      } else {
-        // Single vote received so far in double-blind mode:
-        // Paper stays in current screening stage, waiting for peer reviewer
-        if (data.stage === 'TITLE_ABSTRACT' && paper.status === 'IMPORTED') {
-          nextStatus = 'SCREENING_TITLE_ABSTRACT';
-        }
-      }
+      const { nextStatus, isConflict } = evaluateScreeningConsensus(
+        paper.status,
+        data.stage,
+        allStageDecisions,
+      );
 
       transaction.update(paperRef, {
         status: nextStatus,
@@ -152,13 +171,7 @@ export class ScreeningService {
 
     const decisions = snapshot.docs.map((doc) => doc.data() as ScreeningDecision);
 
-    // If user is regular REVIEWER and less than 2 decisions exist, only show own decision
-    if (userRole === 'REVIEWER' && requestingUserId) {
-      const ownDecisions = decisions.filter((d) => d.reviewerId === requestingUserId);
-      return ownDecisions;
-    }
-
-    return decisions;
+    return projectScreeningDecisions(decisions, userRole, requestingUserId);
   }
 }
 

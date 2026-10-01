@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { ScreeningController } from './screening.controller.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireProjectRole } from '../../middleware/role.middleware.js';
+import { requireReviewerAssignment } from '../../middleware/reviewer-access.middleware.js';
 import { validate } from '../../middleware/validation.middleware.js';
 import { submitDecisionSchema, resolveConflictSchema } from './screening.schemas.js';
 
@@ -13,6 +14,7 @@ router.use(requireAuth);
 router.post(
   '/:paperId/decisions',
   requireProjectRole('REVIEWER'),
+  requireReviewerAssignment('SCREENING'),
   validate(submitDecisionSchema),
   controller.submitDecision
 );
@@ -20,6 +22,7 @@ router.post(
 router.get(
   '/:paperId/decisions',
   requireProjectRole('MEMBER'),
+  requireReviewerAssignment('SCREENING'),
   controller.getDecisions
 );
 

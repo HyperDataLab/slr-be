@@ -29,3 +29,14 @@ export const submitExtractionRecordSchema = z.object({
     values: z.record(z.any()),
   }),
 });
+
+export const resolveExtractionSchema = z.object({
+  params: z.object({
+    projectId: z.string().min(1),
+    paperId: z.string().min(1),
+  }),
+  body: z.object({
+    values: z.record(z.any()),
+    comment: z.string().optional(),
+  }),
+});

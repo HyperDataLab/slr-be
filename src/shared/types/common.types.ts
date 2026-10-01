@@ -33,7 +33,8 @@ export interface AuthenticatedUser {
 
 export interface ProjectContext {
   projectId: string;
-  role: 'OWNER' | 'LECTURER' | 'REVIEWER';
+  /** Canonical project role resolved by the authorization middleware. */
+  role: 'OWNER' | 'REVIEWER' | 'VIEWER';
 }
 
 export interface AuthenticatedRequest extends Request {

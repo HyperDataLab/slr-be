@@ -3,6 +3,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/err
 import type { Paper } from '../papers/papers.types.js';
 import { isPaperPoolVisible } from '../papers/papers.service.js';
 import type { ScreeningDecision } from '../screening/screening.types.js';
+import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 
 const STUDY_SELECTION_PREFIX = 'sp_';
 const REVIEW_PROCESS_PREFIX = 'rp_';
@@ -120,12 +121,15 @@ export class StudySelectionService {
     }
 
     const project = projectDoc.data() as Project;
-    if (!isGlobalAdmin) {
-      const memberDoc = await projectRef.collection('members').doc(userId).get();
-      if (!memberDoc.exists && project.ownerId !== userId) {
-        throw new ForbiddenError('You are not a member of this project');
-      }
+    const memberDoc = isGlobalAdmin
+      ? null
+      : await projectRef.collection('members').doc(userId).get();
+    if (!isGlobalAdmin && !memberDoc?.exists && project.ownerId !== userId) {
+      throw new ForbiddenError('You are not a member of this project');
     }
+    const projectRole = isGlobalAdmin || project.ownerId === userId
+      ? 'OWNER' as const
+      : normalizeProjectRole(memberDoc?.data()?.role) || 'VIEWER';
 
     const [papersSnapshot, assignmentsSnapshot] = await Promise.all([
       projectRef.collection('papers').get(),
@@ -165,16 +169,22 @@ export class StudySelectionService {
       project,
       papers,
       assignments,
+      projectRole,
       assignedPapers: papers
-        .filter((paper) => assignedPaperIds.has(paper.id) && isPaperPoolVisible(paper))
+        .filter((paper) => {
+          if (!assignedPaperIds.has(paper.id) || !isPaperPoolVisible(paper)) return false;
+          return projectRole !== 'REVIEWER' || reviewerIdsByPaperId.get(paper.id)?.includes(userId) === true;
+        })
         .map((paper) => ({
           ...paper,
-          assignedReviewers: (reviewerIdsByPaperId.get(paper.id) || []).map((reviewerId) => ({
+          assignedReviewers: (reviewerIdsByPaperId.get(paper.id) || [])
+            .filter((reviewerId) => projectRole === 'OWNER' || reviewerId === userId)
+            .map((reviewerId) => ({
             reviewerId,
             reviewerName: reviewerId,
             reviewerEmail: '',
             decision: 'Pending',
-          })),
+            })),
         })),
     };
   }
@@ -195,8 +205,15 @@ export class StudySelectionService {
     processId: string,
     paper: StudySelectionPaper,
     includeDecisions = true,
+    requestingUserId?: string,
+    userRole: 'OWNER' | 'REVIEWER' | 'VIEWER' = 'VIEWER',
   ) {
-    const decisions = includeDecisions ? await this.getDecisions(paper.projectId, paper.id) : [];
+    const allDecisions = includeDecisions ? await this.getDecisions(paper.projectId, paper.id) : [];
+    const decisions = userRole === 'OWNER'
+      ? allDecisions
+      : userRole === 'REVIEWER' && requestingUserId
+        ? allDecisions.filter((decision) => decision.reviewerId === requestingUserId)
+        : [];
     const status = mapPaperSelectionStatus(paper);
     const finalDecision = paper.status === 'INCLUDED' ? 0 : paper.status === 'EXCLUDED' ? 1 : null;
     const statusText = status === 1 ? 'Included' : status === 2 ? 'Excluded' : status === 3 ? 'Conflict' : 'Pending';
@@ -300,7 +317,13 @@ export class StudySelectionService {
   async getAssignedPapers(processId: string, userId: string, isGlobalAdmin: boolean, options: StudySelectionPagination) {
     const context = await this.loadContext(processId, userId, isGlobalAdmin);
     const page = this.filterAndPaginate(context.assignedPapers, options);
-    const items = await Promise.all(page.items.map((paper) => this.toPaperResponse(processId, paper)));
+    const items = await Promise.all(page.items.map((paper) => this.toPaperResponse(
+      processId,
+      paper,
+      true,
+      userId,
+      context.projectRole,
+    )));
 
     return {
       ...page,
@@ -404,7 +427,7 @@ export class StudySelectionService {
     const context = await this.loadContext(processId, userId, isGlobalAdmin);
     const paper = context.assignedPapers.find((item) => item.id === paperId);
     if (!paper) throw new NotFoundError('Assigned paper not found');
-    return this.toPaperResponse(processId, paper);
+    return this.toPaperResponse(processId, paper, true, userId, context.projectRole);
   }
 
   async getPaperDecisions(processId: string, paperId: string, userId: string, isGlobalAdmin: boolean) {
@@ -433,7 +456,13 @@ export class StudySelectionService {
       paperId: paper.id,
       title: paper.title,
       doi: paper.doi || null,
-      conflictingDecisions: (await this.toPaperResponse(processId, paper)).decisions,
+      conflictingDecisions: (await this.toPaperResponse(
+        processId,
+        paper,
+        true,
+        userId,
+        context.projectRole,
+      )).decisions,
     })));
   }
 

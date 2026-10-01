@@ -3,19 +3,23 @@ import { db } from '../config/firebase.js';
 import { ForbiddenError, NotFoundError } from '../shared/errors/app-error.js';
 import { AuthenticatedRequest } from '../shared/types/common.types.js';
 
-export type ProjectRole = 'OWNER' | 'LECTURER' | 'REVIEWER';
+export type CanonicalProjectRole = 'OWNER' | 'REVIEWER' | 'VIEWER';
+export type ProjectRole = CanonicalProjectRole | 'LECTURER';
 export type RequiredProjectRole = ProjectRole | 'MEMBER';
 
-/** Convert legacy project roles without granting permissions to unknown values. */
-export const normalizeProjectRole = (role: unknown): ProjectRole | null => {
+/** Convert legacy project roles to the canonical role set. */
+export const normalizeProjectRole = (role: unknown): CanonicalProjectRole | null => {
   switch (String(role || '').trim().toUpperCase()) {
     case 'OWNER':
     case 'ADMIN': // Legacy project admins become project owners.
       return 'OWNER';
     case 'LECTURER':
-      return 'LECTURER';
+      return 'VIEWER';
     case 'REVIEWER':
       return 'REVIEWER';
+    case 'VIEWER':
+    case 'MEMBER':
+      return 'VIEWER';
     default:
       return null;
   }
@@ -71,11 +75,14 @@ export const requireProjectRole = (requiredRole: RequiredProjectRole) => {
         return next(new ForbiddenError('Project member has no recognized role'));
       }
 
+      const requiredRoleName = String(requiredRole).trim().toUpperCase();
       const allowed = memberRole === 'OWNER'
-        || requiredRole === 'MEMBER'
-        || memberRole === requiredRole;
+        || requiredRoleName === 'MEMBER'
+        || requiredRoleName === 'VIEWER'
+        || requiredRoleName === 'LECTURER'
+        || memberRole === requiredRoleName;
       if (!allowed) {
-        return next(new ForbiddenError(`Requires ${requiredRole} role, but user is ${memberRole}`));
+        return next(new ForbiddenError(`Requires ${requiredRoleName} role, but user is ${memberRole}`));
       }
 
       req.projectContext = {
@@ -88,4 +95,15 @@ export const requireProjectRole = (requiredRole: RequiredProjectRole) => {
       return next(error);
     }
   };
+};
+
+/** Apply the same project-role policy to legacy process-scoped URLs. */
+export const requireProcessProjectRole = (requiredRole: RequiredProjectRole) => (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  const processId = String(req.params.processId || req.params.id || '').trim();
+  req.params.projectId = processId.replace(/^(?:qa_|de_|sy_|rp_|sp_)/, '');
+  return requireProjectRole(requiredRole)(req, res, next);
 };

@@ -1,5 +1,9 @@
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
+import { requireProjectRole, type RequiredProjectRole } from '../../middleware/role.middleware.js';
+import type { AuthenticatedRequest } from '../../shared/types/common.types.js';
+import { db } from '../../config/firebase.js';
+import { ReviewProcessLifecycleService } from '../review-processes/review-process-lifecycle.service.js';
 
 export const stripPhaseProcessPrefix = (processId: string): string =>
   processId.replace(/^(?:qa_|de_|sy_|rp_|sp_)/, '');
@@ -28,12 +32,19 @@ const getPagination = (value: unknown, fallback: number) => {
 const router = Router();
 router.use(requireAuth);
 
-import { db } from '../../config/firebase.js';
+const requireLegacyProjectRole = (role: RequiredProjectRole) => (req: AuthenticatedRequest, res: any, next: any) => {
+  req.params.projectId = stripPhaseProcessPrefix(req.params.processId || '');
+  return requireProjectRole(role)(req, res, next);
+};
+
+const requireLegacyMember = requireLegacyProjectRole('MEMBER');
+const requireLegacyOwner = requireLegacyProjectRole('OWNER');
+const lifecycleService = new ReviewProcessLifecycleService();
 
 // The current frontend still uses process-centric endpoints while the backend
 // canonical modules are project-scoped. Keep these read & lifecycle contracts available
 // until the frontend finishes migrating to the project-scoped API.
-router.get('/quality-assessment/:processId', async (req, res, next) => {
+router.get('/quality-assessment/:processId', requireLegacyMember, async (req, res, next) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     const projectDoc = await db.collection('projects').doc(projectId).get();
@@ -56,7 +67,7 @@ router.get('/quality-assessment/:processId', async (req, res, next) => {
   }
 });
 
-router.post('/quality-assessment/:processId/start', async (req, res, next) => {
+router.post('/quality-assessment/:processId/start', requireLegacyOwner, async (req, res, next) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     const now = new Date().toISOString();
@@ -81,7 +92,7 @@ router.post('/quality-assessment/:processId/start', async (req, res, next) => {
   }
 });
 
-router.post('/quality-assessment/:processId/complete', async (req, res, next) => {
+router.post('/quality-assessment/:processId/complete', requireLegacyOwner, async (req, res, next) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     const now = new Date().toISOString();
@@ -108,7 +119,7 @@ router.post('/quality-assessment/:processId/complete', async (req, res, next) =>
 
 
 
-router.post('/identification-processes/:processId/start', async (req, res, next) => {
+router.post('/identification-processes/:processId/start', requireLegacyOwner, async (req, res, next) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     await db.collection('projects').doc(projectId).set({
@@ -120,7 +131,7 @@ router.post('/identification-processes/:processId/start', async (req, res, next)
   }
 });
 
-router.post('/identification-processes/:processId/complete', async (req, res, next) => {
+router.post('/identification-processes/:processId/complete', requireLegacyOwner, async (req, res, next) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     await db.collection('projects').doc(projectId).set({
@@ -132,7 +143,7 @@ router.post('/identification-processes/:processId/complete', async (req, res, ne
   }
 });
 
-router.post('/identification-processes/:processId/reopen', async (req, res, next) => {
+router.post('/identification-processes/:processId/reopen', requireLegacyOwner, async (req, res, next) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     await db.collection('projects').doc(projectId).set({
@@ -144,7 +155,7 @@ router.post('/identification-processes/:processId/reopen', async (req, res, next
   }
 });
 
-router.post('/synthesis-execution/:processId/start', async (req, res, next) => {
+router.post('/synthesis-execution/:processId/start', requireLegacyOwner, async (req, res, next) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     const now = new Date().toISOString();
@@ -157,7 +168,7 @@ router.post('/synthesis-execution/:processId/start', async (req, res, next) => {
   }
 });
 
-router.post('/synthesis-execution/:processId/complete', async (req, res, next) => {
+router.post('/synthesis-execution/:processId/complete', requireLegacyOwner, async (req, res, next) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
     const now = new Date().toISOString();
@@ -170,25 +181,35 @@ router.post('/synthesis-execution/:processId/complete', async (req, res, next) =
   }
 });
 
-router.post('/review-processes/:processId/start', async (req, res, next) => {
+router.post('/review-processes/:processId/start', requireLegacyOwner, async (req, res, next) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
-    res.status(200).json(success({ id: req.params.processId, status: 1, statusText: 'InProgress' }));
+    const lifecycle = await lifecycleService.transition(projectId, (req as any).user.uid, 'start');
+    res.status(200).json(success({
+      id: req.params.processId,
+      status: lifecycle.status === 'ACTIVE' ? 1 : lifecycle.status,
+      statusText: lifecycle.status,
+    }));
   } catch (error) {
     next(error);
   }
 });
 
-router.post('/review-processes/:processId/complete', async (req, res, next) => {
+router.post('/review-processes/:processId/complete', requireLegacyOwner, async (req, res, next) => {
   try {
     const projectId = stripPhaseProcessPrefix(req.params.processId);
-    res.status(200).json(success({ id: req.params.processId, status: 2, statusText: 'Completed' }));
+    const lifecycle = await lifecycleService.transition(projectId, (req as any).user.uid, 'complete');
+    res.status(200).json(success({
+      id: req.params.processId,
+      status: lifecycle.status === 'COMPLETED' ? 2 : lifecycle.status,
+      statusText: lifecycle.status,
+    }));
   } catch (error) {
     next(error);
   }
 });
 
-router.get('/quality-assessment/:processId/leader', (req, res) => {
+router.get('/quality-assessment/:processId/leader', requireLegacyMember, (req, res) => {
   const pageNumber = getPagination(req.query.pageNumber, 1);
   const pageSize = getPagination(req.query.pageSize, 20);
 
@@ -203,7 +224,7 @@ router.get('/quality-assessment/:processId/leader', (req, res) => {
   }));
 });
 
-router.get('/quality-assessment/:processId/assignments/my', (req, res) => {
+router.get('/quality-assessment/:processId/assignments/my', requireLegacyMember, (req, res) => {
   const pageNumber = getPagination(req.query.pageNumber, 1);
   const pageSize = getPagination(req.query.pageSize, 20);
 
@@ -217,17 +238,17 @@ router.get('/quality-assessment/:processId/assignments/my', (req, res) => {
   }));
 });
 
-router.get('/quality-assessment/:processId/strategies', (_req, res) => {
+router.get('/quality-assessment/:processId/strategies', requireLegacyMember, (_req, res) => {
   res.status(200).json(success([]));
 });
 
 
 
-router.get('/synthesis/process/:processId/synthesis-strategies', (_req, res) => {
+router.get('/synthesis/process/:processId/synthesis-strategies', requireLegacyMember, (_req, res) => {
   res.status(200).json(success([]));
 });
 
-router.get('/synthesis-execution/:processId/workspace', (req, res) => {
+router.get('/synthesis-execution/:processId/workspace', requireLegacyMember, (req, res) => {
   const projectId = stripPhaseProcessPrefix(req.params.processId);
 
   res.status(200).json(success({
@@ -244,7 +265,7 @@ router.get('/synthesis-execution/:processId/workspace', (req, res) => {
   }));
 });
 
-router.get('/synthesis-execution/:processId/extracted-data', (_req, res) => {
+router.get('/synthesis-execution/:processId/extracted-data', requireLegacyMember, (_req, res) => {
   res.status(200).json(success([]));
 });
 

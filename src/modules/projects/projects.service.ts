@@ -22,6 +22,7 @@ const PROJECT_ROLE_NUMBERS: Record<ProjectRole, number> = {
   OWNER: 1,
   LECTURER: 2,
   REVIEWER: 3,
+  VIEWER: 4,
 };
 
 export function formatProjectForMember<T extends ProjectData>(
