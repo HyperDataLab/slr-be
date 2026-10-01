@@ -22,6 +22,8 @@ router.use(requireAuth);
 
 router.get('/templates', requireProjectRole('MEMBER'), controller.listTemplates);
 router.post('/templates', requireProjectRole('OWNER'), validate(createExtractionTemplateSchema), controller.createTemplate);
+router.get('/templates/:templateId', requireProjectRole('MEMBER'), controller.getTemplate);
+router.delete('/templates/:templateId', requireProjectRole('OWNER'), controller.deleteTemplate);
 router.post('/assignments', requireProjectRole('OWNER'), validate(assignReviewersSchema), assignmentController.assign);
 
 router.get('/papers', requireProjectRole('MEMBER'), controller.listPapers);

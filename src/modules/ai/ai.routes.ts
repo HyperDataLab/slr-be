@@ -9,5 +9,6 @@ const controller = new AIController();
 router.use(requireAuth);
 
 router.get('/papers/:paperId/screen-assist', requireProjectRole('REVIEWER'), controller.screenAssistance);
+router.post('/papers/:paperId/screen-assist', requireProjectRole('REVIEWER'), controller.screenAssistance);
 
 export default router;

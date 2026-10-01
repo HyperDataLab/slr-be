@@ -31,22 +31,39 @@ export function getExtractionStatus(recordCount: number, fieldConflicts: Record<
 
 export class ExtractionService {
   private reviewAssignmentsService = new ReviewAssignmentsService();
-  async createTemplate(projectId: string, data: { name: string; fields: any[] }): Promise<ExtractionTemplate> {
-    const templateRef = db.collection('projects').doc(projectId).collection('extractionTemplates').doc();
+  async createTemplate(projectId: string, data: { templateId?: string; name: string; description?: string; dataExtractionProcessId?: string; fields?: any[]; sections?: any[] }): Promise<ExtractionTemplate> {
+    const templatesRef = db.collection('projects').doc(projectId).collection('extractionTemplates');
+    const templateRef = data.templateId ? templatesRef.doc(data.templateId) : templatesRef.doc();
     const template: ExtractionTemplate = {
       id: templateRef.id,
       projectId,
       name: data.name,
       fields: data.fields,
+      description: data.description,
+      dataExtractionProcessId: data.dataExtractionProcessId,
+      sections: data.sections,
       createdAt: new Date().toISOString(),
     };
-    await templateRef.set(template);
+    await templateRef.set(template, { merge: Boolean(data.templateId) });
     return template;
   }
 
   async listTemplates(projectId: string): Promise<ExtractionTemplate[]> {
     const snapshot = await db.collection('projects').doc(projectId).collection('extractionTemplates').get();
     return snapshot.docs.map((doc) => doc.data() as ExtractionTemplate);
+  }
+
+  async getTemplate(projectId: string, templateId: string): Promise<ExtractionTemplate> {
+    const snapshot = await db.collection('projects').doc(projectId).collection('extractionTemplates').doc(templateId).get();
+    if (!snapshot.exists) throw new NotFoundError('Extraction template not found');
+    return snapshot.data() as ExtractionTemplate;
+  }
+
+  async deleteTemplate(projectId: string, templateId: string): Promise<void> {
+    const templateRef = db.collection('projects').doc(projectId).collection('extractionTemplates').doc(templateId);
+    const snapshot = await templateRef.get();
+    if (!snapshot.exists) throw new NotFoundError('Extraction template not found');
+    await templateRef.delete();
   }
 
   async submitRecord(

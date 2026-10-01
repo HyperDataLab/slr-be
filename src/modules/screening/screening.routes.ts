@@ -6,10 +6,12 @@ import { requireReviewerAssignment } from '../../middleware/reviewer-access.midd
 import { validate } from '../../middleware/validation.middleware.js';
 import { submitDecisionSchema, resolveConflictSchema } from './screening.schemas.js';
 import { StudySelectionController } from '../study-selection/study-selection.controller.js';
+import { ScreeningChecklistController } from './screening-checklist.controller.js';
 
 const router = Router({ mergeParams: true });
 const controller = new ScreeningController();
 const studySelectionController = new StudySelectionController();
+const checklistController = new ScreeningChecklistController();
 
 const bridgeProcessId = (req: any, _res: any, next: any) => {
   req.params.processId = `rp_${req.params.projectId}`;
@@ -18,10 +20,25 @@ const bridgeProcessId = (req: any, _res: any, next: any) => {
 
 router.use(requireAuth);
 
+router.get('/checklist-submissions/context', requireProjectRole('REVIEWER'), checklistController.getContext);
+router.post('/checklist-submissions', requireProjectRole('REVIEWER'), checklistController.submit);
+router.get('/checklist-submissions/reviewer-submission', requireProjectRole('REVIEWER'), checklistController.getReviewerSubmission);
+
 // Canonical screening queue/read APIs reuse the role-aware selection projection.
 router.get('/papers', requireProjectRole('MEMBER'), bridgeProcessId, studySelectionController.getPapers);
 router.get('/statistics', requireProjectRole('MEMBER'), bridgeProcessId, studySelectionController.getStatistics);
 router.get('/conflicts', requireProjectRole('MEMBER'), bridgeProcessId, studySelectionController.getConflicts);
+router.get('/process', requireProjectRole('MEMBER'), bridgeProcessId, studySelectionController.getById);
+router.get('/phase-status', requireProjectRole('MEMBER'), bridgeProcessId, studySelectionController.getPhaseStatus);
+router.get('/conflicts-by-phase', requireProjectRole('MEMBER'), bridgeProcessId, studySelectionController.getConflictsByPhase);
+router.get('/included-full-text-papers', requireProjectRole('MEMBER'), bridgeProcessId, studySelectionController.getPapers);
+router.get('/included-papers', requireProjectRole('MEMBER'), bridgeProcessId, studySelectionController.getPapers);
+router.get('/papers/conflict-status', requireProjectRole('MEMBER'), bridgeProcessId, studySelectionController.getConflictStatus);
+router.get('/final-resolution-progress', requireProjectRole('MEMBER'), bridgeProcessId, studySelectionController.getPapers);
+router.get('/reviewers/:reviewerId/assignment-table', requireProjectRole('MEMBER'), controller.unsupportedLegacyProjection);
+router.get('/live-review-import', requireProjectRole('MEMBER'), controller.unsupportedLegacyProjection);
+router.post('/bulk-resolve', requireProjectRole('OWNER'), controller.unsupportedBatchOperation);
+router.post('/bulk-dataset', requireProjectRole('OWNER'), controller.unsupportedBatchOperation);
 router.get(
   '/papers/:paperId',
   requireProjectRole('MEMBER'),
@@ -43,6 +60,9 @@ router.get(
   requireReviewerAssignment('SCREENING'),
   controller.getDecisions,
 );
+router.get('/papers/:paperId/status', requireProjectRole('MEMBER'), requireReviewerAssignment('SCREENING'), bridgeProcessId, studySelectionController.getPaperStatus);
+router.get('/papers/:paperId/conflict-detail', requireProjectRole('MEMBER'), requireReviewerAssignment('SCREENING'), bridgeProcessId, studySelectionController.getConflictDetail);
+router.get('/papers/:paperId/reviewer-decisions', requireProjectRole('MEMBER'), requireReviewerAssignment('SCREENING'), bridgeProcessId, studySelectionController.getReviewerDecisions);
 router.post(
   '/papers/:paperId/resolve',
   requireProjectRole('OWNER'),

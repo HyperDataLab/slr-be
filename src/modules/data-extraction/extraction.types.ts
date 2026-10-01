@@ -13,7 +13,10 @@ export interface ExtractionTemplate {
   id: string;
   projectId: string;
   name: string;
-  fields: ExtractionField[];
+  fields?: ExtractionField[];
+  description?: string;
+  dataExtractionProcessId?: string;
+  sections?: any[];
   createdAt: string;
 }
 

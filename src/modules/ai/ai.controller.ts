@@ -24,7 +24,7 @@ export class AIController {
         }
       );
 
-      res.status(200).json({ success: true, data: recommendation });
+      res.status(200).json({ success: true, isSuccess: true, data: recommendation });
     } catch (error) {
       next(error);
     }

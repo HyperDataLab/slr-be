@@ -10,7 +10,7 @@ export class QualityController {
     try {
       const { projectId } = req.params;
       const template = await this.qualityService.createTemplate(projectId, req.body);
-      res.status(201).json({ success: true, data: template });
+      res.status(201).json({ success: true, isSuccess: true, data: template });
     } catch (error) {
       next(error);
     }
@@ -20,7 +20,7 @@ export class QualityController {
     try {
       const { projectId } = req.params;
       const templates = await this.qualityService.listTemplates(projectId);
-      res.status(200).json({ success: true, data: templates });
+      res.status(200).json({ success: true, isSuccess: true, data: templates });
     } catch (error) {
       next(error);
     }
@@ -36,7 +36,7 @@ export class QualityController {
         reviewerId,
         req.body
       );
-      res.status(201).json({ success: true, data: assessment });
+      res.status(201).json({ success: true, isSuccess: true, data: assessment });
     } catch (error) {
       next(error);
     }
@@ -51,7 +51,7 @@ export class QualityController {
         req.user!.uid,
         req.projectContext?.role,
       );
-      res.status(200).json({ success: true, data: assessments });
+      res.status(200).json({ success: true, isSuccess: true, data: assessments });
     } catch (error) {
       next(error);
     }
@@ -59,7 +59,7 @@ export class QualityController {
 
   saveChecklists = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      res.status(200).json({ success: true, data: await this.qualityService.saveChecklists(
+      res.status(200).json({ success: true, isSuccess: true, data: await this.qualityService.saveChecklists(
         req.params.projectId,
         req.params.templateId,
         req.body.checklists,
@@ -71,7 +71,7 @@ export class QualityController {
 
   saveCriteria = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      res.status(200).json({ success: true, data: await this.qualityService.saveCriteria(
+      res.status(200).json({ success: true, isSuccess: true, data: await this.qualityService.saveCriteria(
         req.params.projectId,
         req.params.templateId,
         req.body.criteria,
@@ -84,7 +84,7 @@ export class QualityController {
   getConsensus = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const consensus = await this.qualityService.getConsensus(req.params.projectId, req.params.paperId);
-      res.status(200).json({ success: true, data: consensus });
+      res.status(200).json({ success: true, isSuccess: true, data: consensus });
     } catch (error) {
       next(error);
     }
@@ -98,7 +98,7 @@ export class QualityController {
         req.user!.uid,
         req.body,
       );
-      res.status(200).json({ success: true, data: consensus });
+      res.status(200).json({ success: true, isSuccess: true, data: consensus });
     } catch (error) {
       next(error);
     }
@@ -111,7 +111,7 @@ export class QualityController {
         req.user!.uid,
         req.projectContext?.role,
       );
-      res.status(200).json({ success: true, data });
+      res.status(200).json({ success: true, isSuccess: true, data });
     } catch (error) {
       next(error);
     }
@@ -119,7 +119,7 @@ export class QualityController {
 
   getProgress = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      res.status(200).json({ success: true, data: await this.qualityService.getProgress(req.params.projectId) });
+      res.status(200).json({ success: true, isSuccess: true, data: await this.qualityService.getProgress(req.params.projectId) });
     } catch (error) {
       next(error);
     }
@@ -136,7 +136,7 @@ export class QualityController {
         res.status(200).type('text/csv').attachment(`quality-${req.params.projectId}.csv`).send(csv);
         return;
       }
-      res.status(200).json({ success: true, data: snapshot });
+      res.status(200).json({ success: true, isSuccess: true, data: snapshot });
     } catch (error) {
       next(error);
     }

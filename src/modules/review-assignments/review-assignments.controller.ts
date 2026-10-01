@@ -13,7 +13,7 @@ export class ReviewAssignmentsController {
         req.user?.roles?.includes('ADMIN') ?? false,
         req.body,
       );
-      res.status(200).json({ success: true, data: result });
+      res.status(200).json({ success: true, isSuccess: true, data: result });
     } catch (error) {
       next(error);
     }

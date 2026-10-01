@@ -22,7 +22,7 @@ The project is the review-process boundary. Canonical APIs are plural and projec
 |---|---|---|
 | Project and members | `/api/projects/:projectId/...` | Existing, authorization audit required |
 | Screening decisions | `/api/projects/:projectId/screening` | Partial; assignment guard required |
-| Review-process lifecycle | `/api/projects/:projectId/review-processes` | Missing canonical implementation |
+| Review-process lifecycle | `/api/projects/:projectId/review-processes` | Implemented; release/E2E verification remains |
 | Quality assessment | `/api/projects/:projectId/quality` | Canonical module implemented; FE dashboard adapter remains under Phase 07 |
 | Data extraction | `/api/projects/:projectId/extraction` | Canonical module implemented; FE workspace adapter remains under Phase 07 |
 | Synthesis and PRISMA | `/api/projects/:projectId/synthesis`, `/api/projects/:projectId/prisma` | Existing; reviewer-flow authorization audit required |

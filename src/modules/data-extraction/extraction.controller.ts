@@ -10,7 +10,7 @@ export class ExtractionController {
     try {
       const { projectId } = req.params;
       const template = await this.extractionService.createTemplate(projectId, req.body);
-      res.status(201).json({ success: true, data: template });
+      res.status(201).json({ success: true, isSuccess: true, data: template });
     } catch (error) {
       next(error);
     }
@@ -20,7 +20,7 @@ export class ExtractionController {
     try {
       const { projectId } = req.params;
       const templates = await this.extractionService.listTemplates(projectId);
-      res.status(200).json({ success: true, data: templates });
+      res.status(200).json({ success: true, isSuccess: true, data: templates });
     } catch (error) {
       next(error);
     }
@@ -36,7 +36,7 @@ export class ExtractionController {
         reviewerId,
         req.body
       );
-      res.status(201).json({ success: true, data: record });
+      res.status(201).json({ success: true, isSuccess: true, data: record });
     } catch (error) {
       next(error);
     }
@@ -51,7 +51,24 @@ export class ExtractionController {
         req.user!.uid,
         req.projectContext?.role,
       );
-      res.status(200).json({ success: true, data: records });
+      res.status(200).json({ success: true, isSuccess: true, data: records });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getTemplate = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json({ success: true, isSuccess: true, data: await this.extractionService.getTemplate(req.params.projectId, req.params.templateId) });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteTemplate = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      await this.extractionService.deleteTemplate(req.params.projectId, req.params.templateId);
+      res.status(200).json({ success: true, isSuccess: true, data: null });
     } catch (error) {
       next(error);
     }
@@ -60,7 +77,33 @@ export class ExtractionController {
   getConsensus = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const consensus = await this.extractionService.getConsensus(req.params.projectId, req.params.paperId);
-      res.status(200).json({ success: true, data: consensus });
+      const records = await this.extractionService.getRecords(
+        req.params.projectId,
+        req.params.paperId,
+        req.user!.uid,
+        'OWNER',
+      );
+      const fieldIds = Array.from(new Set([
+        ...records.flatMap((record) => Object.keys(record.values || {})),
+        ...Object.keys(consensus.values || {}),
+      ]));
+      const sections = [{
+        sectionId: 'extraction',
+        name: 'Extraction',
+        sectionType: 0,
+        fields: fieldIds.map((fieldId) => ({
+          fieldId,
+          name: fieldId,
+          fieldType: 0,
+          isRequired: false,
+          answers: [{
+            reviewer1Answer: records[0]?.values?.[fieldId] == null ? null : { displayValue: String(records[0].values[fieldId]) },
+            reviewer2Answer: records[1]?.values?.[fieldId] == null ? null : { displayValue: String(records[1].values[fieldId]) },
+            finalAnswer: consensus.values?.[fieldId] == null ? null : { displayValue: String(consensus.values[fieldId]) },
+          }],
+        })),
+      }];
+      res.status(200).json({ success: true, isSuccess: true, data: { ...consensus, records, sections } });
     } catch (error) {
       next(error);
     }
@@ -74,7 +117,7 @@ export class ExtractionController {
         req.user!.uid,
         req.body,
       );
-      res.status(200).json({ success: true, data: consensus });
+      res.status(200).json({ success: true, isSuccess: true, data: consensus });
     } catch (error) {
       next(error);
     }
@@ -82,7 +125,7 @@ export class ExtractionController {
 
   getProgress = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      res.status(200).json({ success: true, data: await this.extractionService.getProgress(req.params.projectId) });
+      res.status(200).json({ success: true, isSuccess: true, data: await this.extractionService.getProgress(req.params.projectId) });
     } catch (error) {
       next(error);
     }
@@ -99,7 +142,7 @@ export class ExtractionController {
         res.status(200).type('text/csv').attachment(`extraction-${req.params.projectId}.csv`).send(csv);
         return;
       }
-      res.status(200).json({ success: true, data: snapshot });
+      res.status(200).json({ success: true, isSuccess: true, data: snapshot });
     } catch (error) {
       next(error);
     }
@@ -112,7 +155,7 @@ export class ExtractionController {
         req.user!.uid,
         req.projectContext?.role,
       );
-      res.status(200).json({ success: true, data });
+      res.status(200).json({ success: true, isSuccess: true, data });
     } catch (error) {
       next(error);
     }
@@ -126,7 +169,7 @@ export class ExtractionController {
         req.user!.uid,
         req.body,
       );
-      res.status(200).json({ success: true, data });
+      res.status(200).json({ success: true, isSuccess: true, data });
     } catch (error) {
       next(error);
     }
@@ -162,7 +205,7 @@ export class ExtractionController {
           })),
         })),
       }];
-      res.status(200).json({ success: true, data: { records, consensus, sections } });
+      res.status(200).json({ success: true, isSuccess: true, data: { records, consensus, sections } });
     } catch (error) {
       next(error);
     }
@@ -177,7 +220,7 @@ export class ExtractionController {
         req.body.text,
         req.body.fieldId,
       );
-      res.status(201).json({ success: true, data });
+      res.status(201).json({ success: true, isSuccess: true, data });
     } catch (error) {
       next(error);
     }
@@ -185,7 +228,7 @@ export class ExtractionController {
 
   getGrid = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      res.status(200).json({ success: true, data: await this.extractionService.getEditableGrid(req.params.projectId) });
+      res.status(200).json({ success: true, isSuccess: true, data: await this.extractionService.getEditableGrid(req.params.projectId) });
     } catch (error) {
       next(error);
     }
@@ -195,6 +238,7 @@ export class ExtractionController {
     try {
       res.status(200).json({
         success: true,
+        isSuccess: true,
         data: await this.extractionService.getAuditLogs(req.params.projectId, req.params.paperId, String(req.query.fieldId || '') || undefined),
       });
     } catch (error) {
@@ -204,7 +248,7 @@ export class ExtractionController {
 
   reopen = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      res.status(200).json({ success: true, data: await this.extractionService.reopen(
+      res.status(200).json({ success: true, isSuccess: true, data: await this.extractionService.reopen(
         req.params.projectId,
         req.params.paperId,
         req.user!.uid,

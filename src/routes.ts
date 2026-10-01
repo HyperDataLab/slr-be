@@ -41,6 +41,7 @@ import { requireReviewerAssignment } from './middleware/reviewer-access.middlewa
 import { validate } from './middleware/validation.middleware.js';
 import { AuthenticatedRequest } from './shared/types/common.types.js';
 import { env } from './config/env.js';
+import { compatibilityTelemetry } from './middleware/compatibility-telemetry.middleware.js';
 import { assignPapersSchema } from './modules/papers/papers.schemas.js';
 import { ReviewProcessesController } from './modules/review-processes/review-processes.controller.js';
 import reviewAssignmentsRoutes from './modules/review-assignments/review-assignments.routes.js';
@@ -90,11 +91,11 @@ router.use('/notifications', notificationsRoutes);
 router.use('/upload', uploadRoutes);
 router.use('/invitations', invitationsRoutes);
 if (env.ENABLE_COMPATIBILITY_ROUTES) {
-  router.use('/data-extraction', dataExtractionTemplateRouter);
-  router.use('/data-extraction-processes', dataExtractionProcessesRouter);
+  router.use('/data-extraction', compatibilityTelemetry, dataExtractionTemplateRouter);
+  router.use('/data-extraction-processes', compatibilityTelemetry, dataExtractionProcessesRouter);
 }
 if (env.ENABLE_COMPATIBILITY_ROUTES) {
-  router.use(phaseCompatibilityRoutes);
+  router.use(compatibilityTelemetry, phaseCompatibilityRoutes);
 }
 // Legacy paper import/search contract used by the current frontend.
 router.post('/papers/assign', requireAuth, validate(assignPapersSchema), papersController.assign);
@@ -152,12 +153,12 @@ reviewProcessesRouter.post(
 );
 reviewProcessesRouter.get('/:id', requireProcessProjectRole('MEMBER'), reviewProcessesController.getOverview);
 if (env.ENABLE_COMPATIBILITY_ROUTES) {
-  router.use('/review-processes', reviewProcessesRouter);
+  router.use('/review-processes', compatibilityTelemetry, reviewProcessesRouter);
 }
 
 // Study Selection compatibility routes used by the current frontend.
 if (env.ENABLE_COMPATIBILITY_ROUTES) {
-  router.use('/study-selection', studySelectionRoutes);
+  router.use('/study-selection', compatibilityTelemetry, studySelectionRoutes);
 }
 
 // Legacy decision routes continue to use the canonical screening service.
@@ -192,7 +193,7 @@ studySelectionRouter.post(
   screeningController.resolveConflict
 );
 if (env.ENABLE_COMPATIBILITY_ROUTES) {
-  router.use('/study-selection', studySelectionRouter);
+  router.use('/study-selection', compatibilityTelemetry, studySelectionRouter);
 }
 
 if (env.ENABLE_COMPATIBILITY_ROUTES) {

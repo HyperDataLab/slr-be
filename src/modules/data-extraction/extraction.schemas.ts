@@ -5,7 +5,10 @@ export const createExtractionTemplateSchema = z.object({
     projectId: z.string().min(1),
   }),
   body: z.object({
+    templateId: z.string().nullable().optional(),
     name: z.string().min(1),
+    description: z.string().optional(),
+    dataExtractionProcessId: z.string().optional(),
     fields: z.array(
       z.object({
         id: z.string(),
@@ -15,7 +18,10 @@ export const createExtractionTemplateSchema = z.object({
         options: z.array(z.string()).optional(),
         required: z.boolean().default(false),
       })
-    ).min(1),
+    ).optional(),
+    sections: z.array(z.unknown()).optional(),
+  }).refine((body) => (body.fields?.length || 0) > 0 || (body.sections?.length || 0) > 0, {
+    message: 'At least one extraction field or section is required',
   }),
 });
 

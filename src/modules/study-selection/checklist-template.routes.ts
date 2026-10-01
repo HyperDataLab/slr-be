@@ -25,6 +25,11 @@ projectRouter.get(
   requireProjectRole('MEMBER'),
   controller.getDetail,
 );
+projectRouter.post(
+  '/study-selection-checklist-templates/:templateId/activate',
+  requireProjectRole('OWNER'),
+  controller.activate,
+);
 
 export const activationRouter = Router();
 activationRouter.use(requireAuth);
