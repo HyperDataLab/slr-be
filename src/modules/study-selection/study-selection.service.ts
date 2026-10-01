@@ -239,16 +239,41 @@ export class StudySelectionService {
     paper: StudySelectionPaper,
     includeDecisions = true,
   ) {
-    const assignedReviewerIds = new Set(
-      (paper.assignedReviewers || []).map((reviewer) =>
-        String((reviewer as { reviewerId?: unknown }).reviewerId || ''),
-      ),
-    );
-    const decisions = includeDecisions
-      ? (await this.getDecisions(paper.projectId, paper.id)).filter((decision) =>
-          assignedReviewerIds.has(decision.reviewerId),
-        )
+    const rawDecisions = includeDecisions
+      ? await this.getDecisions(paper.projectId, paper.id)
       : [];
+
+    const assignedReviewersList = [
+      ...((paper.assignedReviewers || []) as Array<{
+        reviewerId: string;
+        reviewerName: string;
+        reviewerEmail: string;
+        decision?: string;
+      }>),
+    ];
+    const assignedReviewerIds = new Set(
+      assignedReviewersList.map((reviewer) => String(reviewer.reviewerId || '')),
+    );
+
+    // Ensure any reviewer who submitted a decision is recognized in assignedReviewers
+    for (const d of rawDecisions) {
+      if (!assignedReviewerIds.has(d.reviewerId)) {
+        assignedReviewersList.push({
+          reviewerId: d.reviewerId,
+          reviewerName: d.reviewerId,
+          reviewerEmail: '',
+          decision:
+            d.decision === 'INCLUDE'
+              ? 'Include'
+              : d.decision === 'EXCLUDE'
+                ? 'Exclude'
+                : 'Pending',
+        });
+        assignedReviewerIds.add(d.reviewerId);
+      }
+    }
+
+    const decisions = rawDecisions;
     const status = mapPaperSelectionStatus(paper);
     const finalDecision = paper.status === 'INCLUDED' ? 0 : paper.status === 'EXCLUDED' ? 1 : null;
     const statusText = status === 1 ? 'Included' : status === 2 ? 'Excluded' : status === 3 ? 'Conflict' : 'Pending';
@@ -308,7 +333,7 @@ export class StudySelectionService {
       extraction: null,
       metadataSources: null,
       extractionResult: null,
-      assignedReviewers: paper.assignedReviewers || [],
+      assignedReviewers: assignedReviewersList,
       fullTextSections: [],
     };
   }
