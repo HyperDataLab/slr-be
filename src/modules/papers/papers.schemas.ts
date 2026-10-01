@@ -1,5 +1,14 @@
 import { z } from 'zod';
 
+const queryBoolean = z.preprocess(
+  (value) => {
+    if (value === true || value === 'true') return true;
+    if (value === false || value === 'false') return false;
+    return value;
+  },
+  z.boolean()
+).optional();
+
 export const createPaperSchema = z.object({
   body: z.object({
     title: z.string().min(1),
@@ -41,5 +50,26 @@ export const listPapersQuerySchema = z.object({
     ]).optional(),
     limit: z.coerce.number().min(1).max(100).default(50),
     cursor: z.string().optional(),
+    searchText: z.string().optional(),
+    keyword: z.string().optional(),
+    yearFrom: z.coerce.number().int().optional(),
+    yearTo: z.coerce.number().int().optional(),
+    searchSourceId: z.string().optional(),
+    importBatchId: z.string().optional(),
+    doiState: z.enum(['all', 'has', 'missing']).optional(),
+    fullTextState: z.enum(['all', 'has', 'missing']).optional(),
+    onlyUnused: queryBoolean,
+    recentlyImported: queryBoolean,
+    pageNumber: z.coerce.number().int().min(1).optional(),
+    pageSize: z.coerce.number().int().min(1).max(100).optional(),
+  }).passthrough(),
+});
+
+export const assignPapersSchema = z.object({
+  body: z.object({
+    paperIds: z.array(z.string().min(1)).min(1),
+    memberIds: z.array(z.string().min(1)).length(2),
+    studySelectionProcessId: z.string().min(1),
+    phase: z.coerce.number().int().min(1).max(2),
   }),
 });

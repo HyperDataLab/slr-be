@@ -1,6 +1,6 @@
 import { db } from '../../config/firebase.js';
 import { NotFoundError, ForbiddenError } from '../../shared/errors/app-error.js';
-import { ProjectRole } from '../../middleware/role.middleware.js';
+import { normalizeProjectRole, ProjectRole } from '../../middleware/role.middleware.js';
 
 export interface ProjectData {
   id: string;
@@ -14,14 +14,99 @@ export interface ProjectData {
   updatedAt: string;
 }
 
+export function getActivatedProjectStatus(status: ProjectData['status']): ProjectData['status'] {
+  return status === 'PLANNING' ? 'IDENTIFICATION' : status;
+}
+
+const PROJECT_ROLE_NUMBERS: Record<ProjectRole, number> = {
+  OWNER: 1,
+  LECTURER: 2,
+  REVIEWER: 3,
+};
+
+export function formatProjectForMember<T extends ProjectData>(
+  project: T,
+  roleValue: unknown,
+) {
+  const role = normalizeProjectRole(roleValue);
+  return {
+    ...project,
+    role: role ? PROJECT_ROLE_NUMBERS[role] : null,
+    roleText: role || 'UNKNOWN',
+    isLeader: role === 'OWNER',
+  };
+}
+
+const REVIEW_PHASES = [
+  'identification',
+  'studySelection',
+  'qualityAssessment',
+  'dataExtraction',
+  'synthesis',
+] as const;
+
+function isPhaseCompleted(phase: unknown, defaultStatus = 0): boolean {
+  if (!phase || typeof phase !== 'object') return defaultStatus === 2;
+  const phaseData = phase as { status?: unknown; statusText?: unknown };
+  const statusText = String(phaseData.statusText || '').toLowerCase();
+  if (phaseData.status === 2 || statusText === 'completed') return true;
+  if (phaseData.status == null && !statusText) return defaultStatus === 2;
+  return false;
+}
+
+function getProjectProcessProgress(project: Record<string, unknown>) {
+  const completedProcesses = REVIEW_PHASES.reduce((completed, phaseName) => {
+    const defaultStatus = phaseName === 'identification' ? 2 : 0;
+    return completed + Number(isPhaseCompleted(project[phaseName], defaultStatus));
+  }, 0);
+
+  return { totalProcesses: REVIEW_PHASES.length, completedProcesses };
+}
+
+export function formatProject(p: any): ProjectData & {
+  title: string;
+  code: string;
+  modifiedAt: string;
+  statusText: string;
+  totalProcesses: number;
+  completedProcesses: number;
+} {
+  const title = p.title || p.name || 'Untitled Project';
+  const modifiedAt = p.modifiedAt || p.updatedAt || p.createdAt || new Date().toISOString();
+  const createdAt = p.createdAt || new Date().toISOString();
+  const code = p.code || (p.id ? p.id.slice(0, 8).toUpperCase() : 'PRJ');
+  const statusText = p.statusText || (
+    p.status === 'PLANNING' || p.status === 'DRAFT'
+      ? 'Draft'
+      : p.status === 'COMPLETED'
+        ? 'Completed'
+        : 'Active'
+  );
+  const statusNumber = p.status === 'COMPLETED' ? 2 : 1;
+  const processProgress = getProjectProcessProgress(p);
+
+  return {
+    ...p,
+    title,
+    name: p.name || title,
+    code,
+    status: (typeof p.status === 'number' ? p.status : statusNumber) as any,
+    statusText,
+    ...processProgress,
+    createdAt,
+    modifiedAt,
+    updatedAt: p.updatedAt || modifiedAt,
+  };
+}
+
 export class ProjectsService {
-  async createProject(userId: string, data: { name: string; description?: string; domain?: string }): Promise<ProjectData> {
+  async createProject(userId: string, data: { name?: string; title?: string; description?: string; domain?: string }): Promise<ProjectData> {
     const projectRef = db.collection('projects').doc();
     const now = new Date().toISOString();
 
     const projectData: ProjectData = {
       id: projectRef.id,
-      name: data.name,
+      name: (data.name || data.title || 'Untitled Project').trim(),
       description: data.description || '',
       domain: data.domain || '',
       status: 'PLANNING',
@@ -60,16 +145,80 @@ export class ProjectsService {
 
     await batch.commit();
 
-    return projectData;
+    return formatProject(projectData);
   }
 
-  async listUserProjects(userId: string): Promise<ProjectData[]> {
-    const snapshot = await db
-      .collection('projects')
-      .where('memberUserIds', 'array-contains', userId)
-      .get();
+  async listUserProjects(userId: string, isSystemAdmin = false): Promise<ProjectData[]> {
+    const projects = db.collection('projects');
+    const snapshot = isSystemAdmin
+      ? await projects.get()
+      : await projects.where('memberUserIds', 'array-contains', userId).get();
 
-    return snapshot.docs.map((doc) => doc.data() as ProjectData);
+    return snapshot.docs.map((doc) => formatProject(doc.data()));
+  }
+
+  async listUserProjectsWithLeaders(userId: string, isSystemAdmin = false) {
+    const projects = await this.listUserProjects(userId, isSystemAdmin);
+    if (!projects.length) return projects;
+
+    const ownerIds = Array.from(new Set(projects.map((project) => project.ownerId).filter(Boolean)));
+    const [ownerDocs, memberDocs] = await Promise.all([
+      ownerIds.length
+        ? db.getAll(...ownerIds.map((ownerId) => db.collection('users').doc(ownerId)))
+        : Promise.resolve([]),
+      db.getAll(...projects.map((project) =>
+        db.collection('projects').doc(project.id).collection('members').doc(userId),
+      )),
+    ]);
+    const ownersById = new Map(ownerDocs.map((doc) => [doc.id, doc.data() || {}]));
+    const membersByProjectId = new Map(projects.map((project, index) => [
+      project.id,
+      memberDocs[index]?.exists ? normalizeProjectRole(memberDocs[index].data()?.role) : null,
+    ]));
+
+    return projects.map((project) => {
+      const owner = ownersById.get(project.ownerId) || {};
+      const email = String(owner.email || '');
+      const username = String(owner.username || (email ? email.split('@')[0] : project.ownerId));
+      const fullName = String(owner.fullName || owner.displayName || owner.name || username || 'Project owner');
+      const leader = project.ownerId ? {
+        userId: project.ownerId,
+        fullName,
+        username,
+        email,
+      } : undefined;
+      const role = isSystemAdmin
+        ? 'OWNER'
+        : membersByProjectId.get(project.id) || (project.ownerId === userId ? 'OWNER' : null);
+
+      return {
+        ...formatProjectForMember(project, role),
+        ...(leader ? { leader } : {}),
+      };
+    });
+  }
+
+  async getProjectForMember(projectId: string, userId: string, isSystemAdmin = false) {
+    const project = await this.getProject(projectId);
+    const [member, ownerDoc] = await Promise.all([
+      isSystemAdmin ? Promise.resolve({ role: 'OWNER' as const }) : this.getMember(projectId, userId),
+      project.ownerId ? db.collection('users').doc(project.ownerId).get() : Promise.resolve(null),
+    ]);
+    const owner = ownerDoc?.data() || {};
+    const email = String(owner.email || '');
+    const username = String(owner.username || (email ? email.split('@')[0] : project.ownerId));
+
+    return {
+      ...formatProjectForMember(project, member?.role || (project.ownerId === userId ? 'OWNER' : null)),
+      ...(project.ownerId ? {
+        leader: {
+          userId: project.ownerId,
+          fullName: String(owner.fullName || owner.displayName || owner.name || username || 'Project owner'),
+          username,
+          email,
+        },
+      } : {}),
+    };
   }
 
   async getProject(projectId: string): Promise<ProjectData> {
@@ -77,7 +226,7 @@ export class ProjectsService {
     if (!doc.exists) {
       throw new NotFoundError(`Project with ID ${projectId} not found`);
     }
-    return doc.data() as ProjectData;
+    return formatProject(doc.data());
   }
 
   async updateProject(
@@ -96,10 +245,10 @@ export class ProjectsService {
     };
 
     await projectRef.update(updates);
-    return { ...(doc.data() as ProjectData), ...updates };
+    return formatProject({ ...(doc.data() as ProjectData), ...updates });
   }
 
-  async deleteProject(projectId: string, userId: string): Promise<void> {
+  async activateProject(projectId: string): Promise<ProjectData> {
     const projectRef = db.collection('projects').doc(projectId);
     const doc = await projectRef.get();
     if (!doc.exists) {
@@ -107,7 +256,31 @@ export class ProjectsService {
     }
 
     const project = doc.data() as ProjectData;
-    if (project.ownerId !== userId) {
+    const status = getActivatedProjectStatus(project.status);
+
+    if (status === project.status) {
+      return formatProject(project);
+    }
+
+    const updates = {
+      status,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await projectRef.update(updates);
+    return formatProject({ ...project, ...updates });
+  }
+
+  async deleteProject(projectId: string, userId: string, isSystemAdmin = false): Promise<void> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const doc = await projectRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+
+    const project = doc.data() as ProjectData;
+    const member = await this.getMember(projectId, userId);
+    if (!isSystemAdmin && project.ownerId !== userId && member?.role !== 'OWNER') {
       throw new ForbiddenError('Only the project owner can delete the project');
     }
 
@@ -140,6 +313,9 @@ export class ProjectsService {
     }
 
     const projectData = projectDoc.data() as ProjectData;
+    if (projectData.ownerId === newMember.userId) {
+      throw new ForbiddenError('The project creator must remain the project owner');
+    }
     const memberRef = projectRef.collection('members').doc(newMember.userId);
 
     const batch = db.batch();
@@ -162,20 +338,34 @@ export class ProjectsService {
   }
 
   async updateMemberRole(projectId: string, targetUserId: string, role: ProjectRole) {
-    const memberRef = db
-      .collection('projects')
-      .doc(projectId)
-      .collection('members')
-      .doc(targetUserId);
+    const projectRef = db.collection('projects').doc(projectId);
+    const memberRef = projectRef.collection('members').doc(targetUserId);
+    const now = new Date().toISOString();
 
-    const doc = await memberRef.get();
-    if (!doc.exists) {
-      throw new NotFoundError('Member not found in project');
-    }
+    await db.runTransaction(async (transaction) => {
+      const projectDoc = await transaction.get(projectRef);
+      if (!projectDoc.exists) throw new NotFoundError('Project not found');
 
-    await memberRef.update({
-      role,
-      updatedAt: new Date().toISOString(),
+      const memberDoc = await transaction.get(memberRef);
+      if (!memberDoc.exists) throw new NotFoundError('Member not found in project');
+
+      const currentOwnerId = String(projectDoc.data()?.ownerId || '');
+      if (role === 'OWNER' && currentOwnerId !== targetUserId) {
+        const previousOwnerRef = currentOwnerId
+          ? projectRef.collection('members').doc(currentOwnerId)
+          : null;
+        if (previousOwnerRef) {
+          const previousOwnerDoc = await transaction.get(previousOwnerRef);
+          if (previousOwnerDoc.exists) {
+            transaction.update(previousOwnerRef, { role: 'REVIEWER', updatedAt: now });
+          }
+        }
+        transaction.update(projectRef, { ownerId: targetUserId, updatedAt: now });
+      } else if (role !== 'OWNER' && currentOwnerId === targetUserId) {
+        throw new ForbiddenError('Assign another project leader before changing the current leader role');
+      }
+
+      transaction.update(memberRef, { role, updatedAt: now });
     });
 
     return { userId: targetUserId, role };
@@ -205,4 +395,21 @@ export class ProjectsService {
     await batch.commit();
     return { success: true };
   }
+
+  async getMember(projectId: string, userId: string) {
+    const memberDoc = await db.collection('projects').doc(projectId).collection('members').doc(userId).get();
+    if (!memberDoc.exists) {
+      return null;
+    }
+    const data = memberDoc.data()!;
+    const role = normalizeProjectRole(data.role);
+    if (!role) return null;
+    return {
+      userId,
+      role,
+      email: data.email || '',
+      joinedAt: data.joinedAt,
+    };
+  }
 }
+

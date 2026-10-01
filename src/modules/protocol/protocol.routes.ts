@@ -10,7 +10,7 @@ const controller = new ProtocolController();
 
 router.use(requireAuth);
 
-router.get('/', requireProjectRole('VIEWER'), controller.get);
-router.put('/', requireProjectRole('ADMIN'), validate(updateProtocolSchema), controller.update);
+router.get('/', requireProjectRole('MEMBER'), controller.get);
+router.put('/', requireProjectRole('OWNER'), validate(updateProtocolSchema), controller.update);
 
 export default router;

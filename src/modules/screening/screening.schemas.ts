@@ -12,3 +12,17 @@ export const submitDecisionSchema = z.object({
     comment: z.string().optional(),
   }),
 });
+
+export const resolveConflictSchema = z.object({
+  params: z.object({
+    projectId: z.string().min(1),
+    paperId: z.string().min(1),
+  }),
+  body: z.object({
+    stage: z.enum(['TITLE_ABSTRACT', 'FULL_TEXT']),
+    finalDecision: z.enum(['INCLUDE', 'EXCLUDE']),
+    reason: z.string().optional(),
+    exclusionReasonId: z.string().optional(),
+  }),
+});
+

@@ -1,3 +1,7 @@
+import dns from 'node:dns';
+dns.setDefaultResultOrder('ipv4first');
+process.env.GRPC_DNS_RESOLVER = 'native';
+
 import admin from 'firebase-admin';
 import fs from 'fs';
 import path from 'path';

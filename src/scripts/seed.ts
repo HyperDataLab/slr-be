@@ -1,8 +1,13 @@
 import { db, auth } from '../config/firebase.js';
 import { logger } from '../config/logger.js';
+import { env } from '../config/env.js';
 
 export async function seedDatabase() {
   logger.info('🌱 Starting database seeding...');
+
+  if (!env.SEED_ADMIN_PASSWORD || !env.SEED_REVIEWER_PASSWORD) {
+    throw new Error('SEED_ADMIN_PASSWORD and SEED_REVIEWER_PASSWORD must be set before seeding');
+  }
 
   const now = new Date().toISOString();
 
@@ -27,8 +32,19 @@ export async function seedDatabase() {
     updatedAt: now,
   };
 
+  const leaderUser = {
+    uid: 'leader_user',
+    email: 'leader@slr.local',
+    displayName: 'Project Leader',
+    username: 'leader',
+    globalRole: 'USER',
+    createdAt: now,
+    updatedAt: now,
+  };
+
   await db.collection('users').doc(adminUser.uid).set(adminUser);
   await db.collection('users').doc(reviewerUser.uid).set(reviewerUser);
+  await db.collection('users').doc(leaderUser.uid).set(leaderUser);
 
   // Try creating in Firebase Auth if supported (ignoring error if already exists or in emulator)
   try {
@@ -36,7 +52,7 @@ export async function seedDatabase() {
       uid: adminUser.uid,
       email: adminUser.email,
       displayName: adminUser.displayName,
-      password: 'Password123!',
+      password: env.SEED_ADMIN_PASSWORD,
     });
   } catch (e) {
     // Ignore if exists
@@ -47,7 +63,18 @@ export async function seedDatabase() {
       uid: reviewerUser.uid,
       email: reviewerUser.email,
       displayName: reviewerUser.displayName,
-      password: 'Password123!',
+      password: env.SEED_REVIEWER_PASSWORD,
+    });
+  } catch (e) {
+    // Ignore if exists
+  }
+
+  try {
+    await auth.createUser({
+      uid: leaderUser.uid,
+      email: leaderUser.email,
+      displayName: leaderUser.displayName,
+      password: env.SEED_REVIEWER_PASSWORD,
     });
   } catch (e) {
     // Ignore if exists
@@ -63,8 +90,8 @@ export async function seedDatabase() {
     description: 'A comprehensive review examining the adoption, efficacy, and challenges of LLMs in software development workflows.',
     domain: 'Computer Science / Software Engineering',
     status: 'SCREENING',
-    ownerId: adminUser.uid,
-    memberUserIds: [adminUser.uid, reviewerUser.uid],
+    ownerId: leaderUser.uid,
+    memberUserIds: [adminUser.uid, leaderUser.uid, reviewerUser.uid],
     createdAt: now,
     updatedAt: now,
   });
@@ -81,6 +108,14 @@ export async function seedDatabase() {
     userId: reviewerUser.uid,
     role: 'REVIEWER',
     email: reviewerUser.email,
+    joinedAt: now,
+  });
+
+  await project1Ref.collection('members').doc(leaderUser.uid).set({
+    userId: leaderUser.uid,
+    role: 'OWNER',
+    email: leaderUser.email,
+    fullName: leaderUser.displayName,
     joinedAt: now,
   });
 
@@ -215,7 +250,82 @@ export async function seedDatabase() {
     joinedAt: now,
   });
 
-  logger.info('✅ Database seeded successfully with test users, projects, protocols, and sample literature papers!');
+  // 4. Seed Audit Logs
+  const auditLogs = [
+    {
+      id: 'audit_log_001',
+      timestamp: new Date(Date.now() - 1000 * 60 * 10).toISOString(),
+      user: adminUser.email,
+      action: 'Created Project: AI-assisted Software Engineering',
+      actionType: 'create',
+      resourceType: 'Project',
+      resourceId: project1Id,
+      status: 'Success',
+      ipAddress: '127.0.0.1',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      importance: 'high',
+      oldValue: null,
+      newValue: { id: project1Id, name: 'AI-assisted Software Engineering' },
+      projectId: project1Id,
+    },
+    {
+      id: 'audit_log_002',
+      timestamp: new Date(Date.now() - 1000 * 60 * 25).toISOString(),
+      user: reviewerUser.email,
+      action: 'Screened Paper: Prompt Engineering for Code Synthesis',
+      actionType: 'review',
+      resourceType: 'PaperScreening',
+      resourceId: 'paper_001',
+      status: 'Success',
+      ipAddress: '127.0.0.1',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      importance: 'normal',
+      oldValue: { status: 'UNSCREENED' },
+      newValue: { status: 'INCLUDED', rationale: 'Direct empirical relevance to RQ1' },
+      projectId: project1Id,
+    },
+    {
+      id: 'audit_log_003',
+      timestamp: new Date(Date.now() - 1000 * 60 * 40).toISOString(),
+      user: adminUser.email,
+      action: 'Updated Protocol Research Questions',
+      actionType: 'update',
+      resourceType: 'Protocol',
+      resourceId: 'main',
+      status: 'Success',
+      ipAddress: '127.0.0.1',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      importance: 'normal',
+      oldValue: null,
+      newValue: { questionsCount: 2 },
+      projectId: project1Id,
+    },
+    {
+      id: 'audit_log_004',
+      timestamp: new Date(Date.now() - 1000 * 60 * 60).toISOString(),
+      user: 'admin@slr.local',
+      action: 'Exported PRISMA Flow Diagram Data',
+      actionType: 'export',
+      resourceType: 'PrismaFlow',
+      resourceId: project1Id,
+      status: 'Success',
+      ipAddress: '127.0.0.1',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      importance: 'normal',
+      oldValue: null,
+      newValue: { format: 'csv', totalRecords: 2 },
+      projectId: project1Id,
+    },
+  ];
+
+  for (const log of auditLogs) {
+    await db.collection('auditLogs').doc(log.id).set(log);
+    if (log.projectId) {
+      await db.collection('projects').doc(log.projectId).collection('auditLogs').doc(log.id).set(log);
+    }
+  }
+
+  logger.info('✅ Database seeded successfully with test users, projects, protocols, sample literature papers, and audit logs!');
 }
 
 // Allow direct CLI execution: `tsx src/scripts/seed.ts`

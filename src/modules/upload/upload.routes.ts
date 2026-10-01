@@ -2,14 +2,17 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { upload } from '../../middleware/upload.middleware.js';
 import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
 import { BadRequestError } from '../../shared/errors/app-error.js';
+import { requireAuth } from '../../middleware/auth.middleware.js';
+import { requireGlobalAdmin } from '../../middleware/global-admin.middleware.js';
 
 const router = Router();
+router.use(requireAuth);
 
 /**
  * General file upload to Firebase Storage
  * POST /api/upload
  */
-router.post('/', upload.single('file'), async (req: Request, res: Response, next: NextFunction) => {
+router.post('/', requireGlobalAdmin, upload.single('file'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const file = req.file;
     if (!file) {

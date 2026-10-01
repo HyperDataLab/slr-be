@@ -1,0 +1,480 @@
+import { db } from '../../config/firebase.js';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
+import type { Paper } from '../papers/papers.types.js';
+import { isPaperPoolVisible } from '../papers/papers.service.js';
+import type { ScreeningDecision } from '../screening/screening.types.js';
+
+const STUDY_SELECTION_PREFIX = 'sp_';
+const REVIEW_PROCESS_PREFIX = 'rp_';
+const ASSIGNMENT_COLLECTION = 'reviewProcessPapers';
+
+type StudySelectionPaper = Paper & {
+  isConflict?: boolean;
+  screeningStage?: 'TITLE_ABSTRACT' | 'FULL_TEXT';
+  finalDecision?: 'INCLUDE' | 'EXCLUDE';
+  assignedReviewers?: unknown[];
+};
+
+type Assignment = {
+  id?: unknown;
+  paperId?: unknown;
+  reviewProcessId?: unknown;
+  reviewerIds?: unknown[];
+  memberIds?: unknown[];
+};
+
+type Project = {
+  ownerId?: unknown;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+};
+
+export type StudySelectionPagination = {
+  search?: string;
+  year?: number;
+  status?: number;
+  pageNumber?: number;
+  pageSize?: number;
+  hasFullText?: boolean;
+  hasConflict?: boolean;
+};
+
+export function getProjectIdFromStudySelectionId(processId: string): string {
+  const normalized = processId.trim();
+  const projectId = normalized.startsWith(STUDY_SELECTION_PREFIX)
+    ? normalized.slice(STUDY_SELECTION_PREFIX.length)
+    : normalized.startsWith(REVIEW_PROCESS_PREFIX)
+      ? normalized.slice(REVIEW_PROCESS_PREFIX.length)
+      : normalized;
+
+  if (!projectId) {
+    throw new BadRequestError('Study selection process ID is required', 'INVALID_STUDY_SELECTION_ID');
+  }
+
+  return projectId;
+}
+
+export function mapPaperSelectionStatus(paper: Pick<StudySelectionPaper, 'status' | 'isConflict'>): number {
+  if (paper.isConflict) return 3;
+  if (paper.status === 'INCLUDED') return 1;
+  if (paper.status === 'EXCLUDED') return 2;
+  return 0;
+}
+
+export function calculateSelectionCompletion(total: number, included: number, excluded: number): number {
+  if (total <= 0) return 0;
+  return Math.round(((included + excluded) / total) * 100);
+}
+
+export function toAssignmentPaperSummary(paper: {
+  paperId: string;
+  title: string;
+  authors: string | null;
+  publicationYear: number | null;
+  source: string | null;
+  statusText: string;
+  assignedReviewers?: unknown[];
+}) {
+  return {
+    id: paper.paperId,
+    title: paper.title,
+    author: paper.authors || 'Unknown authors',
+    year: paper.publicationYear === null ? '' : String(paper.publicationYear),
+    source: paper.source || '',
+    status: paper.statusText,
+    isAssigned: Boolean(paper.assignedReviewers?.length),
+    assignedReviewers: paper.assignedReviewers || [],
+  };
+}
+
+const toAuthorText = (authors: Paper['authors']): string | null => {
+  if (!authors?.length) return null;
+  return authors
+    .map((author) => typeof author === 'string' ? author : author.name)
+    .filter(Boolean)
+    .join(', ') || null;
+};
+
+const decisionNumber = (decision: ScreeningDecision['decision']): number => {
+  if (decision === 'INCLUDE') return 0;
+  if (decision === 'EXCLUDE') return 1;
+  return 2;
+};
+
+const decisionText = (decision: ScreeningDecision['decision']): string => {
+  if (decision === 'INCLUDE') return 'Include';
+  if (decision === 'EXCLUDE') return 'Exclude';
+  return 'Uncertain';
+};
+
+const phaseNumber = (stage: ScreeningDecision['stage']): number => stage === 'FULL_TEXT' ? 1 : 0;
+
+export class StudySelectionService {
+  private async loadContext(processId: string, userId: string, isGlobalAdmin: boolean) {
+    const projectId = getProjectIdFromStudySelectionId(processId);
+    const projectRef = db.collection('projects').doc(projectId);
+    const projectDoc = await projectRef.get();
+
+    if (!projectDoc.exists) {
+      throw new NotFoundError('Project not found');
+    }
+
+    const project = projectDoc.data() as Project;
+    if (!isGlobalAdmin) {
+      const memberDoc = await projectRef.collection('members').doc(userId).get();
+      if (!memberDoc.exists && project.ownerId !== userId) {
+        throw new ForbiddenError('You are not a member of this project');
+      }
+    }
+
+    const [papersSnapshot, assignmentsSnapshot] = await Promise.all([
+      projectRef.collection('papers').get(),
+      projectRef.collection(ASSIGNMENT_COLLECTION).get(),
+    ]);
+
+    const papers = papersSnapshot.docs.map((doc) => ({
+      ...(doc.data() as StudySelectionPaper),
+      id: String((doc.data() as { id?: unknown }).id || doc.id),
+    }));
+    const assignments = assignmentsSnapshot.docs.map((doc) => ({
+      ...(doc.data() as Assignment),
+      id: doc.id,
+    }));
+
+    const reviewerIdsByPaperId = new Map<string, string[]>();
+    assignments.forEach((assignment) => {
+      const paperId = String(assignment.paperId || assignment.id || '').trim();
+      const rawReviewerIds = Array.isArray(assignment.reviewerIds)
+        ? assignment.reviewerIds
+        : Array.isArray(assignment.memberIds)
+          ? assignment.memberIds
+          : [];
+      const reviewerIds = rawReviewerIds.map(String).filter(Boolean);
+      if (paperId) reviewerIdsByPaperId.set(paperId, reviewerIds);
+    });
+
+    const assignedPaperIds = new Set(
+      assignments
+        .map((assignment) => String(assignment.paperId || assignment.id || '').trim())
+        .filter(Boolean),
+    );
+
+    return {
+      processId,
+      projectId,
+      project,
+      papers,
+      assignments,
+      assignedPapers: papers
+        .filter((paper) => assignedPaperIds.has(paper.id) && isPaperPoolVisible(paper))
+        .map((paper) => ({
+          ...paper,
+          assignedReviewers: (reviewerIdsByPaperId.get(paper.id) || []).map((reviewerId) => ({
+            reviewerId,
+            reviewerName: reviewerId,
+            reviewerEmail: '',
+            decision: 'Pending',
+          })),
+        })),
+    };
+  }
+
+  private async getDecisions(projectId: string, paperId: string): Promise<ScreeningDecision[]> {
+    const snapshot = await db
+      .collection('projects')
+      .doc(projectId)
+      .collection('papers')
+      .doc(paperId)
+      .collection('screeningDecisions')
+      .get();
+
+    return snapshot.docs.map((doc) => doc.data() as ScreeningDecision);
+  }
+
+  private async toPaperResponse(
+    processId: string,
+    paper: StudySelectionPaper,
+    includeDecisions = true,
+  ) {
+    const decisions = includeDecisions ? await this.getDecisions(paper.projectId, paper.id) : [];
+    const status = mapPaperSelectionStatus(paper);
+    const finalDecision = paper.status === 'INCLUDED' ? 0 : paper.status === 'EXCLUDED' ? 1 : null;
+    const statusText = status === 1 ? 'Included' : status === 2 ? 'Excluded' : status === 3 ? 'Conflict' : 'Pending';
+
+    return {
+      paperId: paper.id,
+      title: paper.title,
+      doi: paper.doi || null,
+      authors: toAuthorText(paper.authors),
+      publicationYear: paper.year ?? null,
+      publicationDate: null,
+      abstract: paper.abstract || null,
+      journal: paper.journal || null,
+      source: paper.source || null,
+      keywords: null,
+      publicationType: null,
+      volume: null,
+      issue: null,
+      pages: null,
+      publisher: null,
+      language: null,
+      url: null,
+      pdfUrl: paper.pdfUrl || null,
+      pdfFileName: paper.pdfFileName || paper.pdf?.fileName || null,
+      conferenceName: null,
+      conferenceLocation: null,
+      journalIssn: null,
+      journalEIssn: null,
+      md5: null,
+      status,
+      statusText,
+      fullTextRetrievalStatus: paper.pdfUrl || paper.pdf ? 1 : 2,
+      fullTextRetrievalStatusText: paper.pdfUrl || paper.pdf ? 'Retrieved' : 'Not retrieved',
+      finalDecision,
+      finalDecisionText: finalDecision === 0 ? 'Include' : finalDecision === 1 ? 'Exclude' : null,
+      citationCount: 0,
+      referenceCount: 0,
+      decisions: decisions.map((decision) => ({
+        id: decision.id,
+        studySelectionProcessId: processId,
+        paperId: paper.id,
+        paperTitle: paper.title,
+        reviewerId: decision.reviewerId,
+        reviewerName: decision.reviewerId,
+        decision: decisionNumber(decision.decision),
+        decisionText: decisionText(decision.decision),
+        phase: phaseNumber(decision.stage),
+        phaseText: decision.stage === 'FULL_TEXT' ? 'Full Text' : 'Title/Abstract',
+        exclusionReasonId: decision.exclusionReasonId || null,
+        exclusionReasonCode: null,
+        exclusionReasonName: null,
+        reason: decision.comment || null,
+        decidedAt: decision.updatedAt || decision.createdAt,
+      })),
+      resolution: null,
+      extraction: null,
+      metadataSources: null,
+      extractionResult: null,
+      assignedReviewers: paper.assignedReviewers || [],
+      fullTextSections: [],
+    };
+  }
+
+  private filterAndPaginate(papers: StudySelectionPaper[], options: StudySelectionPagination) {
+    const search = options.search?.trim().toLowerCase();
+    const pageNumber = Math.max(Number(options.pageNumber) || 1, 1);
+    const pageSize = Math.min(Math.max(Number(options.pageSize) || 20, 1), 100);
+
+    const filtered = papers.filter((paper) => {
+      const authorText = toAuthorText(paper.authors)?.toLowerCase() || '';
+      const searchable = [paper.title, paper.abstract, paper.doi, authorText]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      const status = mapPaperSelectionStatus(paper);
+      const hasFullText = Boolean(paper.pdfUrl || paper.pdf);
+
+      if (search && !searchable.includes(search)) return false;
+      if (options.year !== undefined && paper.year !== options.year) return false;
+      if (options.status !== undefined && status !== options.status) return false;
+      if (options.hasFullText !== undefined && hasFullText !== options.hasFullText) return false;
+      if (options.hasConflict !== undefined && Boolean(paper.isConflict) !== options.hasConflict) return false;
+      return true;
+    });
+
+    const start = (pageNumber - 1) * pageSize;
+    const totalCount = filtered.length;
+    const totalPages = Math.max(Math.ceil(totalCount / pageSize), 1);
+
+    return {
+      items: filtered.slice(start, start + pageSize),
+      totalCount,
+      pageNumber,
+      pageSize,
+      totalPages,
+      hasPreviousPage: pageNumber > 1,
+      hasNextPage: pageNumber < totalPages,
+    };
+  }
+
+  async getAssignedPapers(processId: string, userId: string, isGlobalAdmin: boolean, options: StudySelectionPagination) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const page = this.filterAndPaginate(context.assignedPapers, options);
+    const items = await Promise.all(page.items.map((paper) => this.toPaperResponse(processId, paper)));
+
+    return {
+      ...page,
+      items,
+      currentPhase: 0,
+      currentPhaseText: 'Title/Abstract',
+    };
+  }
+
+  async getAssignmentPapers(processId: string, userId: string, isGlobalAdmin: boolean, options: StudySelectionPagination) {
+    const detailed = await this.getAssignedPapers(processId, userId, isGlobalAdmin, options);
+
+    return {
+      ...detailed,
+      items: detailed.items.map(toAssignmentPaperSummary),
+    };
+  }
+
+  async getStatistics(processId: string, userId: string, isGlobalAdmin: boolean) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const totalPapers = context.assignedPapers.length;
+    const includedCount = context.assignedPapers.filter((paper) => paper.status === 'INCLUDED').length;
+    const excludedCount = context.assignedPapers.filter((paper) => paper.status === 'EXCLUDED').length;
+    const conflictCount = context.assignedPapers.filter((paper) => paper.isConflict).length;
+
+    return {
+      studySelectionProcessId: processId,
+      totalPapers,
+      includedCount,
+      excludedCount,
+      conflictCount,
+      pendingCount: Math.max(totalPapers - includedCount - excludedCount, 0),
+      completionPercentage: calculateSelectionCompletion(totalPapers, includedCount, excludedCount),
+    };
+  }
+
+  async getProcess(processId: string, userId: string, isGlobalAdmin: boolean) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const statistics = await this.getStatistics(processId, userId, isGlobalAdmin);
+    const createdAt = String(context.project.createdAt || new Date().toISOString());
+    const modifiedAt = String(context.project.updatedAt || createdAt);
+
+    const studySelectionMeta = (context.project as any)?.studySelection || {};
+    const status = typeof studySelectionMeta.status === 'number' ? studySelectionMeta.status : 1;
+    const statusText = studySelectionMeta.statusText || (status === 2 ? 'Completed' : status === 0 ? 'NotStarted' : 'InProgress');
+    const startedAt = studySelectionMeta.startedAt || createdAt;
+    const completedAt = studySelectionMeta.completedAt || null;
+
+    return {
+      id: processId,
+      reviewProcessId: `rp_${context.projectId}`,
+      notes: null,
+      startedAt,
+      completedAt,
+      status,
+      statusText,
+      createdAt,
+      modifiedAt,
+      screenedStudy: statistics.includedCount + statistics.excludedCount,
+      studyToScreen: statistics.totalPapers,
+      phaseStatistics: { titleAbstract: statistics, fullText: statistics },
+      isHaveCriteria: false,
+    };
+  }
+
+  async startProcess(processId: string, userId: string, isGlobalAdmin: boolean) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const now = new Date().toISOString();
+    await db.collection('projects').doc(context.projectId).set(
+      {
+        studySelection: {
+          status: 1,
+          statusText: 'InProgress',
+          startedAt: now,
+          updatedAt: now,
+        },
+      },
+      { merge: true },
+    );
+    return this.getProcess(processId, userId, isGlobalAdmin);
+  }
+
+  async completeProcess(processId: string, userId: string, isGlobalAdmin: boolean) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const now = new Date().toISOString();
+    await db.collection('projects').doc(context.projectId).set(
+      {
+        studySelection: {
+          status: 2,
+          statusText: 'Completed',
+          completedAt: now,
+          updatedAt: now,
+        },
+      },
+      { merge: true },
+    );
+    return this.getProcess(processId, userId, isGlobalAdmin);
+  }
+
+  async getPaper(processId: string, paperId: string, userId: string, isGlobalAdmin: boolean) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const paper = context.assignedPapers.find((item) => item.id === paperId);
+    if (!paper) throw new NotFoundError('Assigned paper not found');
+    return this.toPaperResponse(processId, paper);
+  }
+
+  async getPaperDecisions(processId: string, paperId: string, userId: string, isGlobalAdmin: boolean) {
+    const paper = await this.getPaper(processId, paperId, userId, isGlobalAdmin);
+    return paper.decisions;
+  }
+
+  async getPaperStatus(processId: string, paperId: string, userId: string, isGlobalAdmin: boolean) {
+    const paper = await this.getPaper(processId, paperId, userId, isGlobalAdmin);
+    return paper.status;
+  }
+
+  async getConflictDetail(processId: string, paperId: string, userId: string, isGlobalAdmin: boolean) {
+    const paper = await this.getPaper(processId, paperId, userId, isGlobalAdmin);
+    return {
+      ...paper,
+      isFinishReview: paper.status === 1 || paper.status === 2 || paper.status === 4,
+      assignedMembers: [],
+    };
+  }
+
+  async getConflicts(processId: string, userId: string, isGlobalAdmin: boolean) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const conflictPapers = context.assignedPapers.filter((paper) => paper.isConflict);
+    return Promise.all(conflictPapers.map(async (paper) => ({
+      paperId: paper.id,
+      title: paper.title,
+      doi: paper.doi || null,
+      conflictingDecisions: (await this.toPaperResponse(processId, paper)).decisions,
+    })));
+  }
+
+  async getConflictsPage(
+    processId: string,
+    userId: string,
+    isGlobalAdmin: boolean,
+    options: { pageNumber?: number; pageSize?: number; search?: string },
+  ) {
+    const conflicts = await this.getConflicts(processId, userId, isGlobalAdmin);
+    const search = options.search?.trim().toLowerCase();
+    const filtered = search
+      ? conflicts.filter((paper) => paper.title.toLowerCase().includes(search))
+      : conflicts;
+    const pageNumber = Math.max(Number(options.pageNumber) || 1, 1);
+    const pageSize = Math.min(Math.max(Number(options.pageSize) || 20, 1), 100);
+    const totalCount = filtered.length;
+    const totalPages = Math.max(Math.ceil(totalCount / pageSize), 1);
+    const start = (pageNumber - 1) * pageSize;
+
+    return {
+      items: filtered.slice(start, start + pageSize),
+      totalCount,
+      pageNumber,
+      pageSize,
+      totalPages,
+      hasPreviousPage: pageNumber > 1,
+      hasNextPage: pageNumber < totalPages,
+    };
+  }
+
+  async getConflictStatus(processId: string, userId: string, isGlobalAdmin: boolean) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    return context.assignedPapers.map((paper) => ({
+      paperId: paper.id,
+      hasConflict: Boolean(paper.isConflict),
+    }));
+  }
+
+  async getEligiblePaperIds(processId: string, userId: string, isGlobalAdmin: boolean) {
+    const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    return context.assignedPapers.map((paper) => paper.id);
+  }
+}

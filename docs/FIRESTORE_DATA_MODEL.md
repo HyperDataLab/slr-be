@@ -24,7 +24,7 @@ This model optimizes for NoSQL, avoiding complex joins and deep nesting, while p
 
 ### `members`
 **Path:** `/projects/{projectId}/members/{userId}`
-- **Fields:** `role` (OWNER, ADMIN, REVIEWER, VIEWER), `joinedAt`.
+- **Fields:** `role` (OWNER, LECTURER, REVIEWER), `joinedAt`.
 
 ### `protocol` (Single Document per Project, or Subcollections)
 Instead of multiple collections for Research Questions, PICO, and Criteria, if the data is small and always loaded together, we can store it in a single document:
@@ -51,6 +51,12 @@ Instead of multiple collections for Research Questions, PICO, and Criteria, if t
   - **State:** `status` (IMPORTED, DUPLICATE, TITLE_ABSTRACT, FULL_TEXT, INCLUDED, EXCLUDED).
   - **PDF:** `storagePath`, `processingStatus` (PENDING, PROCESSED, FAILED).
   - **Timestamps:** `createdAt`, `updatedAt`.
+
+### `reviewProcessPapers`
+**Path:** `/projects/{projectId}/reviewProcessPapers/{paperId}`
+- **Purpose:** Idempotent membership of a project paper in its canonical review process (`rp_{projectId}`).
+- **Fields:** `paperId`, `projectId`, `reviewProcessId`, `status` (`ASSIGNED`), `assignedBy`, `assignedAt`, `updatedAt`.
+- **Behavior:** Re-adding an assigned paper does not create another record; the API reports it as skipped.
   
 ### `screeningDecisions`
 **Path:** `/projects/{projectId}/papers/{paperId}/screeningDecisions/{decisionId}`

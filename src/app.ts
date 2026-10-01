@@ -2,7 +2,6 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import routes from './routes.js';
-import compatibilityRoutes from './modules/compatibility/compatibility.routes.js';
 import { errorHandler } from './middleware/error.middleware.js';
 import { NotFoundError } from './shared/errors/app-error.js';
 import { env } from './config/env.js';
@@ -19,8 +18,7 @@ export const createApp = () => {
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true }));
 
-  // FE Legacy Compatibility Routes (mapped from old C# backend)
-  app.use(compatibilityRoutes);
+
 
   // API Routes
   app.use('/api', routes);

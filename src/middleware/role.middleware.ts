@@ -3,16 +3,25 @@ import { db } from '../config/firebase.js';
 import { ForbiddenError, NotFoundError } from '../shared/errors/app-error.js';
 import { AuthenticatedRequest } from '../shared/types/common.types.js';
 
-export type ProjectRole = 'OWNER' | 'ADMIN' | 'REVIEWER' | 'VIEWER';
+export type ProjectRole = 'OWNER' | 'LECTURER' | 'REVIEWER';
+export type RequiredProjectRole = ProjectRole | 'MEMBER';
 
-const roleHierarchy: Record<ProjectRole, number> = {
-  OWNER: 4,
-  ADMIN: 3,
-  REVIEWER: 2,
-  VIEWER: 1,
+/** Convert legacy project roles without granting permissions to unknown values. */
+export const normalizeProjectRole = (role: unknown): ProjectRole | null => {
+  switch (String(role || '').trim().toUpperCase()) {
+    case 'OWNER':
+    case 'ADMIN': // Legacy project admins become project owners.
+      return 'OWNER';
+    case 'LECTURER':
+      return 'LECTURER';
+    case 'REVIEWER':
+      return 'REVIEWER';
+    default:
+      return null;
+  }
 };
 
-export const requireProjectRole = (requiredRole: ProjectRole) => {
+export const requireProjectRole = (requiredRole: RequiredProjectRole) => {
   return async (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
     try {
       const user = req.user;
@@ -24,7 +33,7 @@ export const requireProjectRole = (requiredRole: ProjectRole) => {
       if (user.roles?.includes('ADMIN')) {
         req.projectContext = {
           projectId: req.params.projectId,
-          role: 'OWNER', // Global admins get top privilege
+          role: 'OWNER', // System admins have owner access in every project.
         };
         return next();
       }
@@ -56,9 +65,16 @@ export const requireProjectRole = (requiredRole: ProjectRole) => {
         return next(new ForbiddenError('You are not a member of this project'));
       }
 
-      const memberRole = (memberDoc.data()?.role || 'VIEWER') as ProjectRole;
+      const storedRole = memberDoc.data()?.role;
+      const memberRole = normalizeProjectRole(storedRole);
+      if (!memberRole) {
+        return next(new ForbiddenError('Project member has no recognized role'));
+      }
 
-      if (roleHierarchy[memberRole] < roleHierarchy[requiredRole]) {
+      const allowed = memberRole === 'OWNER'
+        || requiredRole === 'MEMBER'
+        || memberRole === requiredRole;
+      if (!allowed) {
         return next(new ForbiddenError(`Requires ${requiredRole} role, but user is ${memberRole}`));
       }
 

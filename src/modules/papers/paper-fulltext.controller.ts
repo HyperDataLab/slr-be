@@ -57,8 +57,31 @@ export class PaperFulltextController {
         updatedAt: now,
       });
 
-      // 3. Optional: call GROBID if ExtractWithGrobid === 'true' (skipping full implementation here)
-      // if (ExtractWithGrobid === 'true') { ... }
+      // 3. Optional: call GROBID if ExtractWithGrobid === 'true'
+      let grobidExtracted = false;
+      let grobidData = null;
+      if (ExtractWithGrobid === 'true' || ExtractWithGrobid === true) {
+        try {
+          const { GrobidService } = await import('../grobid/grobid.service.js');
+          const grobidService = new GrobidService();
+          const header = await grobidService.processHeader(file.buffer);
+          if (header) {
+            grobidExtracted = true;
+            grobidData = header;
+            const updates: Record<string, any> = {
+              'pdf.grobidExtracted': true,
+              'pdf.grobidData': header,
+              updatedAt: now,
+            };
+            if (!paperData.title && header.title) updates.title = header.title;
+            if (!paperData.abstract && header.abstract) updates.abstract = header.abstract;
+            if (!paperData.doi && header.doi) updates.doi = header.doi;
+            await paperRef.update(updates);
+          }
+        } catch (grobidErr) {
+          // Graceful fallback: do not fail PDF upload if GROBID fails
+        }
+      }
 
       // 4. Return mock/compatible response for FE (PaperWithDecisionsResponse)
       const responseData = {

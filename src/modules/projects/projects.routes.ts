@@ -18,15 +18,26 @@ router.use(requireAuth);
 // Project operations
 router.get('/', controller.list);
 router.get('/my', controller.list);
+router.get('/export/excel', controller.exportExcel);
+// Any authenticated researcher can create a project; the creator becomes its owner.
 router.post('/', validate(createProjectSchema), controller.create);
-router.get('/:projectId', requireProjectRole('VIEWER'), controller.getById);
-router.put('/:projectId', requireProjectRole('ADMIN'), validate(updateProjectSchema), controller.update);
+router.get('/:projectId', requireProjectRole('MEMBER'), controller.getById);
+router.put('/:projectId', requireProjectRole('OWNER'), validate(updateProjectSchema), controller.update);
+router.post('/:projectId/activate', requireProjectRole('OWNER'), controller.activate);
 router.delete('/:projectId', requireProjectRole('OWNER'), controller.delete);
+router.get('/:projectId/review-processes', requireProjectRole('MEMBER'), controller.getReviewProcesses);
+router.get('/:projectId/picos', requireProjectRole('MEMBER'), controller.getPicocs);
+router.get('/:projectId/picocs', requireProjectRole('MEMBER'), controller.getPicocs);
+router.get('/:projectId/research-questions', requireProjectRole('MEMBER'), controller.getResearchQuestions);
+router.get('/:projectId/search-questions', requireProjectRole('MEMBER'), controller.getResearchQuestions);
 
 // Member operations
-router.get('/:projectId/members', requireProjectRole('VIEWER'), controller.listMembers);
-router.post('/:projectId/members', requireProjectRole('ADMIN'), validate(addMemberSchema), controller.addMember);
-router.put('/:projectId/members/:userId', requireProjectRole('ADMIN'), validate(updateMemberRoleSchema), controller.updateMemberRole);
-router.delete('/:projectId/members/:userId', requireProjectRole('ADMIN'), controller.removeMember);
+router.get('/:projectId/my-membership', controller.getMyMembership);
+router.get('/:projectId/members', requireProjectRole('MEMBER'), controller.listMembers);
+router.post('/:projectId/members', requireProjectRole('OWNER'), validate(addMemberSchema), controller.addMember);
+router.put('/:projectId/members/:userId', requireProjectRole('OWNER'), validate(updateMemberRoleSchema), controller.updateMemberRole);
+router.delete('/:projectId/members/:userId', requireProjectRole('OWNER'), controller.removeMember);
+router.post('/:projectId/invitations', requireProjectRole('OWNER'), controller.sendInvitations);
+router.get('/:projectId/invitations', requireProjectRole('MEMBER'), controller.listInvitations);
 
 export default router;

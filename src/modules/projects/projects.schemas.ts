@@ -1,11 +1,16 @@
 import { z } from 'zod';
 
 export const createProjectSchema = z.object({
-  body: z.object({
-    name: z.string().min(1, 'Project name is required').max(200),
-    description: z.string().max(2000).optional(),
-    domain: z.string().optional(),
-  }),
+  body: z
+    .object({
+      name: z.string().max(200).optional(),
+      title: z.string().max(200).optional(),
+      description: z.string().max(2000).optional(),
+      domain: z.string().optional(),
+    })
+    .refine((data) => Boolean(data.name?.trim() || data.title?.trim()), {
+      message: 'Project name or title is required',
+    }),
 });
 
 export const updateProjectSchema = z.object({
@@ -26,7 +31,7 @@ export const addMemberSchema = z.object({
   }),
   body: z.object({
     userId: z.string().min(1),
-    role: z.enum(['ADMIN', 'REVIEWER', 'VIEWER']),
+    role: z.enum(['LECTURER', 'REVIEWER']),
     email: z.string().email().optional(),
   }),
 });
@@ -37,6 +42,6 @@ export const updateMemberRoleSchema = z.object({
     userId: z.string().min(1),
   }),
   body: z.object({
-    role: z.enum(['ADMIN', 'REVIEWER', 'VIEWER']),
+    role: z.enum(['OWNER', 'LECTURER', 'REVIEWER']),
   }),
 });

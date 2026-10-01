@@ -12,5 +12,10 @@ router.use(requireAuth);
 
 router.post('/sync', validate(syncUserSchema), controller.sync);
 router.get('/me', controller.getMe);
+router.get('/search', controller.search);
+router.get('/export/excel', controller.exportExcel);
+router.put('/:userId/profile', controller.updateProfile);
+router.patch('/:userId/status', controller.toggleStatus);
+router.get('/', controller.list);
 
 export default router;

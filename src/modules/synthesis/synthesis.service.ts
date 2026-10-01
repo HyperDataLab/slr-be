@@ -52,11 +52,13 @@ export class SynthesisService {
     }
 
     const theme = doc.data() as SynthesisTheme;
+    const evidenceId = themeRef.collection('evidence').doc().id;
     const newEvidence: SynthesisEvidence = {
-      id: db.collection('dummy').doc().id,
+      id: evidenceId,
       ...evidenceData,
       createdAt: new Date().toISOString(),
     };
+
 
     const updatedEvidence = [...(theme.evidence || []), newEvidence];
     await themeRef.update({

@@ -1,0 +1,62 @@
+[
+  {
+    "id": "phase-00-contract-and-migration-decisions",
+    "title": "Contract and Migration Decisions (Gate 0)",
+    "status": "passing-unverified",
+    "evidence": "fast mode — API mapping table completed in docs/API_MAPPING_GATE0.md",
+    "priority": "P1",
+    "user_visible_behavior": "Established canonical URLs, response envelope format, and complete 33-service endpoint mapping table.",
+    "verification_command": "Verify API mapping table completeness against 33 frontend services",
+    "notes": "Covers stories: FR-G0-01, FR-G0-02, FR-G0-03, FR-G0-04"
+  },
+  {
+    "id": "phase-01-foundation-and-governance",
+    "title": "Foundation and Project Governance",
+    "status": "passing-unverified",
+    "evidence": "fast mode — Canonical roles, SignalR stub, project-centric routes and real membership API implemented",
+    "priority": "P1",
+    "user_visible_behavior": "Normalized role string enum across UI/BE, SignalR removed, React Query polling active, project-centric routes active.",
+    "verification_command": "npm run typecheck && npm test",
+    "notes": "Covers stories: FR-P1-01, FR-P1-02, FR-P1-03, FR-P1-04"
+  },
+  {
+    "id": "phase-02a-human-screening",
+    "title": "Human Screening & Double-Blind Workflow",
+    "status": "passing-unverified",
+    "evidence": "fast mode — Double-blind transaction, peer-hiding getDecisions, resolveConflict endpoint and study-selection bridge implemented",
+    "priority": "P1",
+    "user_visible_behavior": "Double-blind voting protects peer decisions; PDF viewer opens fulltext smoothly; Conflict resolution resolves disagreements.",
+    "verification_command": "npm test screening",
+    "notes": "Covers stories: FR-P2A-01"
+  },
+  {
+    "id": "phase-02b-ai-and-grobid-assistance",
+    "title": "AI & GROBID Assistance",
+    "status": "passing-unverified",
+    "evidence": "fast mode — GROBID header parser activated in fulltext controller; Gemini AI screener available",
+    "priority": "P2",
+    "user_visible_behavior": "GROBID extracts PDF header metadata; Gemini AI suggests screening recommendations with confidence badge.",
+    "verification_command": "Test PDF header extraction and AI suggestion response format",
+    "notes": "Covers stories: FR-P2B-02"
+  },
+  {
+    "id": "phase-03-qa-and-data-extraction",
+    "title": "Quality Assessment & Data Extraction Grid",
+    "status": "passing-unverified",
+    "evidence": "fast mode — Dynamic QA scoring, Extraction Grid and dummyStats removal completed",
+    "priority": "P1",
+    "user_visible_behavior": "Dynamic QA template scoring works; Extraction Grid displays spreadsheet matrix with autosave and CSV export; no dummy data.",
+    "verification_command": "Verify extraction grid save and CSV export with real Firestore records",
+    "notes": "Covers stories: FR-P3-01, FR-P3-02, FR-P3-03"
+  },
+  {
+    "id": "phase-04-synthesis-prisma-and-polish",
+    "title": "Synthesis, PRISMA Report & Production Polish",
+    "status": "passing-unverified",
+    "evidence": "fast mode — PRISMA live & snapshot APIs, PrismaReportWorkspace wired to /projects/:projectId/prisma, compatibility.routes.ts completely deleted, TypeScript passes 100% on both FE and BE",
+    "priority": "P1",
+    "user_visible_behavior": "Thematic synthesis aggregates evidence; live PRISMA flowchart reflects real counts; immutable snapshot created; 0 TypeScript errors across BE & FE.",
+    "verification_command": "npx tsc on BE & FE",
+    "notes": "Covers stories: FR-P4-01, FR-P4-02, FR-P4-03, FR-P4-04"
+  }
+]

@@ -1,0 +1,452 @@
+import { db } from '../../config/firebase.js';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
+import { isPaperPoolVisible, PapersService } from '../papers/papers.service.js';
+import type { Paper } from '../papers/papers.types.js';
+
+const REVIEW_PROCESS_PREFIX = 'rp_';
+const ASSIGNMENT_COLLECTION = 'reviewProcessPapers';
+
+export function getProjectIdFromReviewProcessId(reviewProcessId: string): string {
+  const normalized = reviewProcessId.trim();
+  const projectId = normalized.startsWith(REVIEW_PROCESS_PREFIX)
+    ? normalized.slice(REVIEW_PROCESS_PREFIX.length)
+    : normalized;
+
+  if (!projectId) {
+    throw new BadRequestError('Review process ID is required', 'INVALID_REVIEW_PROCESS_ID');
+  }
+
+  return projectId;
+}
+
+export function calculateReviewProcessProgress(assignedCount: number, eligibleCount: number): number {
+  if (eligibleCount <= 0) return 0;
+  return Math.min(100, Math.round((assignedCount / eligibleCount) * 100));
+}
+
+type ReviewProcessSnapshot = {
+  reviewProcessId: string;
+  reviewProcessName: string;
+  statusText: string;
+  progressPercent: number;
+  existingPaperIds: string[];
+};
+
+type ReviewProcessProject = {
+  name?: unknown;
+  title?: unknown;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+};
+
+type ReviewProcessAssignment = {
+  id?: unknown;
+  paperId?: unknown;
+};
+
+export function buildReviewProcessOverview(
+  reviewProcessId: string,
+  projectId: string,
+  project: ReviewProcessProject,
+  assignments: ReviewProcessAssignment[],
+  papers: Array<Pick<Paper, 'id' | 'status' | 'isDuplicate'>>,
+  now = new Date().toISOString(),
+) {
+  const paperIds = Array.from(
+    new Set(
+      assignments
+        .map((assignment) => String(assignment.paperId || assignment.id || '').trim())
+        .filter(Boolean),
+    ),
+  );
+  const assignedPaperIds = new Set(paperIds);
+  const assignedPapers = papers.filter((paper) => assignedPaperIds.has(paper.id));
+  const eligiblePapers = papers.filter(isPaperPoolVisible);
+  const name = String(project.name || project.title || 'Systematic Literature Review');
+  const createdAt = String(project.createdAt || now);
+  const studySelectionProcessId = `sp_${projectId}`;
+  const includedCount = assignedPapers.filter((paper) => paper.status === 'INCLUDED').length;
+  const excludedCount = assignedPapers.filter((paper) => paper.status === 'EXCLUDED').length;
+  const resolvedCount = includedCount + excludedCount;
+  const pendingCount = Math.max(paperIds.length - resolvedCount, 0);
+  const selectionStatistics = {
+    studySelectionProcessId,
+    totalPapers: paperIds.length,
+    includedCount,
+    excludedCount,
+    conflictCount: 0,
+    pendingCount,
+    completionPercentage: paperIds.length > 0
+      ? Math.round((resolvedCount / paperIds.length) * 100)
+      : 0,
+    exclusionReasonBreakdown: [],
+  };
+
+  const studySelectionMeta = ((project as any)?.studySelection || {}) as {
+    status?: number;
+    statusText?: string;
+    startedAt?: string;
+    completedAt?: string | null;
+  };
+  const studySelectionStatus = typeof studySelectionMeta.status === 'number' ? studySelectionMeta.status : 1;
+  const studySelectionStatusText = studySelectionMeta.statusText || (studySelectionStatus === 2 ? 'Completed' : studySelectionStatus === 0 ? 'NotStarted' : 'InProgress');
+  const studySelectionStartedAt = studySelectionMeta.startedAt || createdAt;
+  const studySelectionCompletedAt = studySelectionMeta.completedAt || null;
+
+  const qualityAssessmentMeta = ((project as any)?.qualityAssessment || {}) as {
+    status?: number;
+    statusText?: string;
+    startedAt?: string;
+    completedAt?: string | null;
+  };
+  const qualityAssessmentStatus = typeof qualityAssessmentMeta.status === 'number' ? qualityAssessmentMeta.status : 0;
+  const qualityAssessmentStatusText = qualityAssessmentMeta.statusText || (qualityAssessmentStatus === 2 ? 'Completed' : qualityAssessmentStatus === 1 ? 'InProgress' : 'NotStarted');
+  const qualityAssessmentStartedAt = qualityAssessmentMeta.startedAt || null;
+  const qualityAssessmentCompletedAt = qualityAssessmentMeta.completedAt || null;
+
+  const dataExtractionMeta = ((project as any)?.dataExtraction || {}) as {
+    status?: number;
+    statusText?: string;
+    startedAt?: string;
+    completedAt?: string | null;
+  };
+  const dataExtractionStatus = typeof dataExtractionMeta.status === 'number' ? dataExtractionMeta.status : 0;
+  const dataExtractionStatusText = dataExtractionMeta.statusText || (dataExtractionStatus === 2 ? 'Completed' : dataExtractionStatus === 1 ? 'InProgress' : 'NotStarted');
+  const dataExtractionStartedAt = dataExtractionMeta.startedAt || null;
+  const dataExtractionCompletedAt = dataExtractionMeta.completedAt || null;
+
+  const synthesisMeta = ((project as any)?.synthesis || {}) as {
+    status?: number;
+    statusText?: string;
+    startedAt?: string;
+    completedAt?: string | null;
+  };
+  const synthesisStatus = typeof synthesisMeta.status === 'number' ? synthesisMeta.status : 0;
+  const synthesisStatusText = synthesisMeta.statusText || (synthesisStatus === 2 ? 'Completed' : synthesisStatus === 1 ? 'InProgress' : 'NotStarted');
+  const synthesisStartedAt = synthesisMeta.startedAt || null;
+  const synthesisCompletedAt = synthesisMeta.completedAt || null;
+
+  const identificationMeta = ((project as any)?.identification || {}) as {
+    status?: number;
+    statusText?: string;
+  };
+  const identificationStatus = typeof identificationMeta.status === 'number' ? identificationMeta.status : 2;
+  const identificationStatusText = identificationMeta.statusText || (identificationStatus === 2 ? 'Completed' : identificationStatus === 1 ? 'InProgress' : 'NotStarted');
+
+  const isAllPhasesCompleted = studySelectionStatus === 2 && qualityAssessmentStatus === 2 && dataExtractionStatus === 2 && synthesisStatus === 2;
+  const reviewProcessStatus = isAllPhasesCompleted ? 2 : 1;
+  const reviewProcessStatusText = isAllPhasesCompleted ? 'Completed' : 'InProgress';
+
+  return {
+    id: reviewProcessId,
+    processId: reviewProcessId,
+    projectId,
+    name,
+    processName: name,
+    statusText: reviewProcessStatusText,
+    status: reviewProcessStatus,
+    currentPhase: studySelectionStatus === 2 ? 2 : 1,
+    currentPhaseText: studySelectionStatus === 2 ? 'Extraction/Quality' : 'Screening',
+    progressPercent: calculateReviewProcessProgress(paperIds.length, eligiblePapers.length),
+    totalPapersImported: paperIds.length,
+    totalIncludedPapers: includedCount,
+    totalExcludedPapers: excludedCount,
+    identificationProcess: {
+      id: `ip_${projectId}`,
+      reviewProcessId,
+      status: identificationStatus,
+      statusText: identificationStatusText,
+      createdAt,
+      modifiedAt: String(project.updatedAt || createdAt),
+    },
+    studySelectionProcess: {
+      id: studySelectionProcessId,
+      reviewProcessId,
+      notes: null,
+      startedAt: studySelectionStartedAt,
+      completedAt: studySelectionCompletedAt,
+      status: studySelectionStatus,
+      statusText: studySelectionStatusText,
+      createdAt,
+      modifiedAt: String(project.updatedAt || createdAt),
+      selectionStatistics,
+      phaseStatistics: {
+        titleAbstract: selectionStatistics,
+        fullText: selectionStatistics,
+      },
+    },
+    qualityAssessmentProcess: {
+      id: `qa_${projectId}`,
+      reviewProcessId,
+      notes: null,
+      status: qualityAssessmentStatus,
+      statusText: qualityAssessmentStatusText,
+      startedAt: qualityAssessmentStartedAt,
+      completedAt: qualityAssessmentCompletedAt,
+      createdAt,
+      modifiedAt: String(project.updatedAt || createdAt),
+      qualityStatistics: null,
+    },
+    dataExtractionProcess: {
+      id: `de_${projectId}`,
+      reviewProcessId,
+      status: dataExtractionStatus,
+      statusText: dataExtractionStatusText,
+      startedAt: dataExtractionStartedAt,
+      completedAt: dataExtractionCompletedAt,
+      notes: null,
+      createdAt,
+      modifiedAt: String(project.updatedAt || createdAt),
+    },
+    synthesisProcess: {
+      id: `sy_${projectId}`,
+      reviewProcessId,
+      status: synthesisStatus,
+      statusText: synthesisStatusText,
+      startedAt: synthesisStartedAt,
+      completedAt: synthesisCompletedAt,
+      createdAt,
+      modifiedAt: String(project.updatedAt || createdAt),
+    },
+    startedAt: createdAt,
+    completedAt: isAllPhasesCompleted ? (synthesisCompletedAt || now) : null,
+    notes: 'Primary review process running on Firebase backend.',
+    createdAt,
+    modifiedAt: String(project.updatedAt || createdAt),
+  };
+}
+
+type PaperPoolQueryOptions = Parameters<PapersService['listPaperPool']>[1];
+
+export class ReviewProcessesService {
+  private papersService = new PapersService();
+
+  private async assertCanViewProcess(reviewProcessId: string, userId: string, isGlobalAdmin: boolean) {
+    const projectId = getProjectIdFromReviewProcessId(reviewProcessId);
+    const projectRef = db.collection('projects').doc(projectId);
+    const projectDoc = await projectRef.get();
+
+    if (!projectDoc.exists) {
+      throw new NotFoundError('Project for review process not found');
+    }
+
+    if (isGlobalAdmin) {
+      return { projectId, projectRef, project: projectDoc.data() as ReviewProcessProject };
+    }
+
+    const project = projectDoc.data() as ReviewProcessProject & { ownerId?: unknown };
+    const memberDoc = await projectRef.collection('members').doc(userId).get();
+    if (!memberDoc.exists && project.ownerId !== userId) {
+      throw new ForbiddenError('You are not a member of this project');
+    }
+
+    return { projectId, projectRef, project };
+  }
+
+  async getOverview(reviewProcessId: string, userId: string, isGlobalAdmin = false) {
+    const { projectId, projectRef, project } = await this.assertCanViewProcess(
+      reviewProcessId,
+      userId,
+      isGlobalAdmin,
+    );
+    const [assignmentsSnapshot, papersSnapshot] = await Promise.all([
+      projectRef.collection(ASSIGNMENT_COLLECTION).get(),
+      projectRef.collection('papers').get(),
+    ]);
+
+    return buildReviewProcessOverview(
+      reviewProcessId,
+      projectId,
+      project,
+      assignmentsSnapshot.docs.map((doc) => doc.data() as ReviewProcessAssignment),
+      papersSnapshot.docs.map((doc) => ({
+        ...(doc.data() as Pick<Paper, 'status' | 'isDuplicate'>),
+        id: String((doc.data() as { id?: unknown }).id || doc.id),
+      })),
+    );
+  }
+
+  private async assertCanManageProcess(reviewProcessId: string, userId: string, isGlobalAdmin: boolean) {
+    const projectId = getProjectIdFromReviewProcessId(reviewProcessId);
+    const projectRef = db.collection('projects').doc(projectId);
+    const projectDoc = await projectRef.get();
+
+    if (!projectDoc.exists) {
+      throw new NotFoundError('Project for review process not found');
+    }
+
+    if (isGlobalAdmin) {
+      return { projectId, projectRef, project: projectDoc.data() as Record<string, unknown> };
+    }
+
+    const project = projectDoc.data() as Record<string, unknown>;
+    const memberDoc = await projectRef.collection('members').doc(userId).get();
+    const role = memberDoc.exists ? String(memberDoc.data()?.role || 'VIEWER') : project.ownerId === userId ? 'OWNER' : null;
+
+    if (!role || !['OWNER', 'ADMIN', 'LECTURER'].includes(role)) {
+      throw new ForbiddenError('Requires REVIEWER role to add papers to a review process');
+    }
+
+    return { projectId, projectRef, project };
+  }
+
+  private async getSnapshot(
+    reviewProcessId: string,
+    projectId: string,
+    project: Record<string, unknown>,
+  ): Promise<ReviewProcessSnapshot> {
+    const assignmentsSnapshot = await db
+      .collection('projects')
+      .doc(projectId)
+      .collection(ASSIGNMENT_COLLECTION)
+      .get();
+    const eligiblePapers = await this.papersService.listPaperPool(projectId, {
+      pageNumber: 1,
+      pageSize: 100,
+    });
+
+    const existingPaperIds = assignmentsSnapshot.docs
+      .map((doc) => String(doc.data().paperId || doc.id))
+      .filter(Boolean);
+
+    return {
+      reviewProcessId,
+      reviewProcessName: String(project.name || project.title || 'Systematic Literature Review'),
+      statusText: 'InProgress',
+      progressPercent: calculateReviewProcessProgress(existingPaperIds.length, eligiblePapers.totalCount),
+      existingPaperIds,
+    };
+  }
+
+  async addSelectedPapers(
+    reviewProcessId: string,
+    paperIds: string[],
+    userId: string,
+    isGlobalAdmin = false,
+  ) {
+    const { projectId, projectRef, project } = await this.assertCanManageProcess(reviewProcessId, userId, isGlobalAdmin);
+    const uniquePaperIds = Array.from(new Set(paperIds.map((paperId) => paperId.trim()).filter(Boolean)));
+
+    if (!uniquePaperIds.length) {
+      throw new BadRequestError('At least one paper is required', 'EMPTY_PAPER_SELECTION');
+    }
+
+    const papersRef = projectRef.collection('papers');
+    const assignmentsRef = projectRef.collection(ASSIGNMENT_COLLECTION);
+    const [paperSnapshots, assignmentSnapshots] = await Promise.all([
+      Promise.all(uniquePaperIds.map((paperId) => papersRef.doc(paperId).get())),
+      Promise.all(uniquePaperIds.map((paperId) => assignmentsRef.doc(paperId).get())),
+    ]);
+
+    const missingPaperIds = paperSnapshots
+      .map((snapshot, index) => snapshot.exists ? null : uniquePaperIds[index])
+      .filter((paperId): paperId is string => Boolean(paperId));
+
+    if (missingPaperIds.length) {
+      throw new NotFoundError(`Paper not found: ${missingPaperIds.join(', ')}`);
+    }
+
+    const batch = db.batch();
+    const now = new Date().toISOString();
+    let inserted = 0;
+    let skippedAsDuplicate = 0;
+
+    paperSnapshots.forEach((paperSnapshot, index) => {
+      const paper = paperSnapshot.data() as Paper;
+      const assignmentSnapshot = assignmentSnapshots[index];
+
+      if (assignmentSnapshot.exists || !isPaperPoolVisible(paper)) {
+        skippedAsDuplicate += 1;
+        return;
+      }
+
+      const paperId = uniquePaperIds[index];
+      batch.set(assignmentsRef.doc(paperId), {
+        id: paperId,
+        projectId,
+        reviewProcessId,
+        paperId,
+        status: 'ASSIGNED',
+        assignedBy: userId,
+        assignedAt: now,
+        updatedAt: now,
+      });
+      inserted += 1;
+    });
+
+    if (inserted > 0) {
+      await batch.commit();
+    }
+
+    const snapshot = await this.getSnapshot(reviewProcessId, projectId, project);
+    return {
+      inserted,
+      skippedAsDuplicate,
+      reviewProcessSnapshot: snapshot,
+    };
+  }
+
+  async addPapersFromFilterSetting(
+    reviewProcessId: string,
+    filterSettingId: string,
+    userId: string,
+    isGlobalAdmin = false,
+  ) {
+    const { projectId } = await this.assertCanManageProcess(reviewProcessId, userId, isGlobalAdmin);
+    const filterDoc = await db
+      .collection('projects')
+      .doc(projectId)
+      .collection('filterSettings')
+      .doc(filterSettingId)
+      .get();
+
+    if (!filterDoc.exists) {
+      throw new NotFoundError('Saved filter not found');
+    }
+
+    const setting = filterDoc.data() as { searchText?: string; filters?: Record<string, unknown> };
+    const filters = setting.filters || {};
+    const options: PaperPoolQueryOptions = {
+      searchText: setting.searchText || undefined,
+      keyword: typeof filters.keyword === 'string' ? filters.keyword : undefined,
+      yearFrom: typeof filters.yearFrom === 'number' ? filters.yearFrom : undefined,
+      yearTo: typeof filters.yearTo === 'number' ? filters.yearTo : undefined,
+      searchSourceId: typeof filters.searchSourceId === 'string' ? filters.searchSourceId : undefined,
+      importBatchId: typeof filters.importBatchId === 'string' ? filters.importBatchId : undefined,
+      doiState: filters.doiState as PaperPoolQueryOptions['doiState'],
+      fullTextState: filters.fullTextState as PaperPoolQueryOptions['fullTextState'],
+      onlyUnused: filters.onlyUnused === true,
+      recentlyImported: filters.recentlyImported === true,
+      pageNumber: 1,
+      pageSize: 100,
+    };
+
+    const firstPage = await this.papersService.listPaperPool(projectId, options);
+    const allItems = [...firstPage.items];
+
+    for (let pageNumber = 2; pageNumber <= firstPage.totalPages; pageNumber += 1) {
+      const page = await this.papersService.listPaperPool(projectId, { ...options, pageNumber });
+      allItems.push(...page.items);
+    }
+
+    const result = await this.addSelectedPapers(
+      reviewProcessId,
+      allItems.map((paper) => paper.id),
+      userId,
+      isGlobalAdmin,
+    );
+
+    return {
+      inserted: result.inserted,
+      skippedAsDuplicate: result.skippedAsDuplicate,
+      matchedTotal: firstPage.totalCount,
+      processSnapshot: {
+        processId: result.reviewProcessSnapshot.reviewProcessId,
+        processName: result.reviewProcessSnapshot.reviewProcessName,
+        statusText: result.reviewProcessSnapshot.statusText,
+        progressPercent: result.reviewProcessSnapshot.progressPercent,
+        existingPaperIds: result.reviewProcessSnapshot.existingPaperIds,
+      },
+    };
+  }
+}
