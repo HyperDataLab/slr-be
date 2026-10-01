@@ -104,6 +104,8 @@ export class StudySelectionController {
       const year = query.year === undefined ? undefined : Number(query.year);
       const hasFullText = query.hasFullText === undefined ? undefined : String(query.hasFullText) === 'true';
       const hasConflict = query.hasConflict === undefined ? undefined : String(query.hasConflict) === 'true';
+      const phase = query.phase !== undefined ? Number(query.phase) : undefined;
+      const stage: ScreeningStage = phase === 1 ? 'FULL_TEXT' : 'TITLE_ABSTRACT';
       const data = await this.service.getAssignedPapers(
         req.params.processId,
         req.user!.uid,
@@ -117,6 +119,7 @@ export class StudySelectionController {
           hasFullText,
           hasConflict,
         },
+        stage,
       );
       res.status(200).json(success(data));
     } catch (error) {

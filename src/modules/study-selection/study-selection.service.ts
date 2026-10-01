@@ -54,10 +54,14 @@ export function getProjectIdFromStudySelectionId(processId: string): string {
   return projectId;
 }
 
-export function mapPaperSelectionStatus(paper: Pick<StudySelectionPaper, 'status' | 'isConflict'>): number {
+export function mapPaperSelectionStatus(
+  paper: Pick<StudySelectionPaper, 'status' | 'isConflict'> & { conflictResolvedBy?: string | null }
+): number {
   if (paper.isConflict) return 3;
+  if (paper.conflictResolvedBy) return 4;
   if (paper.status === 'INCLUDED') return 1;
   if (paper.status === 'EXCLUDED') return 2;
+  if (paper.status === 'SCREENING_FULL_TEXT') return 1;
   return 0;
 }
 
@@ -198,8 +202,22 @@ export class StudySelectionService {
   ) {
     const decisions = includeDecisions ? await this.getDecisions(paper.projectId, paper.id) : [];
     const status = mapPaperSelectionStatus(paper);
-    const finalDecision = paper.status === 'INCLUDED' ? 0 : paper.status === 'EXCLUDED' ? 1 : null;
-    const statusText = status === 1 ? 'Included' : status === 2 ? 'Excluded' : status === 3 ? 'Conflict' : 'Pending';
+    const finalDecision =
+      paper.status === 'INCLUDED' || (paper.status === 'SCREENING_FULL_TEXT' && paper.conflictResolvedBy)
+        ? 0
+        : paper.status === 'EXCLUDED'
+          ? 1
+          : null;
+    const statusText =
+      status === 1
+        ? 'Included'
+        : status === 2
+          ? 'Excluded'
+          : status === 3
+            ? 'Conflict'
+            : status === 4
+              ? 'Resolved'
+              : 'Pending';
 
     return {
       paperId: paper.id,
@@ -228,6 +246,7 @@ export class StudySelectionService {
       md5: null,
       status,
       statusText,
+      hasConflict: Boolean(paper.isConflict),
       fullTextRetrievalStatus: paper.pdfUrl || paper.pdf ? 1 : 2,
       fullTextRetrievalStatusText: paper.pdfUrl || paper.pdf ? 'Retrieved' : 'Not retrieved',
       finalDecision,
@@ -251,7 +270,21 @@ export class StudySelectionService {
         reason: decision.comment || null,
         decidedAt: decision.updatedAt || decision.createdAt,
       })),
-      resolution: null,
+      resolution: paper.conflictResolvedBy
+        ? {
+            id: `${paper.id}_resolution`,
+            studySelectionProcessId: processId,
+            paperTitle: paper.title,
+            finalDecision: paper.status === 'INCLUDED' || paper.status === 'SCREENING_FULL_TEXT' ? 0 : 1,
+            finalDecisionText: paper.status === 'INCLUDED' || paper.status === 'SCREENING_FULL_TEXT' ? 'Include' : 'Exclude',
+            phase: paper.status === 'SCREENING_FULL_TEXT' ? 0 : 1,
+            phaseText: paper.status === 'SCREENING_FULL_TEXT' ? 'Title/Abstract' : 'Full Text',
+            resolutionNotes: paper.conflictResolvedReason || null,
+            resolvedBy: paper.conflictResolvedBy,
+            resolverName: paper.conflictResolvedBy,
+            resolvedAt: paper.updatedAt,
+          }
+        : null,
       extraction: null,
       metadataSources: null,
       extractionResult: null,
@@ -297,16 +330,28 @@ export class StudySelectionService {
     };
   }
 
-  async getAssignedPapers(processId: string, userId: string, isGlobalAdmin: boolean, options: StudySelectionPagination) {
+  async getAssignedPapers(
+    processId: string,
+    userId: string,
+    isGlobalAdmin: boolean,
+    options: StudySelectionPagination,
+    stage: ScreeningStage = 'TITLE_ABSTRACT',
+  ) {
     const context = await this.loadContext(processId, userId, isGlobalAdmin);
-    const page = this.filterAndPaginate(context.assignedPapers, options);
+    let stagePapers = context.assignedPapers;
+    if (stage === 'FULL_TEXT') {
+      stagePapers = context.assignedPapers.filter(
+        (paper) => paper.status === 'SCREENING_FULL_TEXT' || paper.status === 'INCLUDED' || paper.screeningStage === 'FULL_TEXT',
+      );
+    }
+    const page = this.filterAndPaginate(stagePapers, options);
     const items = await Promise.all(page.items.map((paper) => this.toPaperResponse(processId, paper)));
 
     return {
       ...page,
       items,
-      currentPhase: 0,
-      currentPhaseText: 'Title/Abstract',
+      currentPhase: phaseNumber(stage),
+      currentPhaseText: stage === 'FULL_TEXT' ? 'Full Text' : 'Title/Abstract',
     };
   }
 
@@ -317,7 +362,7 @@ export class StudySelectionService {
     options: StudySelectionPagination,
     stage: ScreeningStage = 'TITLE_ABSTRACT',
   ) {
-    const detailed = await this.getAssignedPapers(processId, userId, isGlobalAdmin, options);
+    const detailed = await this.getAssignedPapers(processId, userId, isGlobalAdmin, options, stage);
 
     return {
       ...detailed,
@@ -483,8 +528,8 @@ export class StudySelectionService {
     const paper = await this.getPaper(processId, paperId, userId, isGlobalAdmin);
     return {
       ...paper,
-      isFinishReview: paper.status === 1 || paper.status === 2 || paper.status === 4,
-      assignedMembers: [],
+      isFinishReview: true,
+      assignedMembers: paper.assignedReviewers || [],
     };
   }
 

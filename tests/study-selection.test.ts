@@ -18,6 +18,9 @@ describe('study selection compatibility helpers', () => {
     expect(mapPaperSelectionStatus({ status: 'INCLUDED', isConflict: false })).toBe(1);
     expect(mapPaperSelectionStatus({ status: 'EXCLUDED', isConflict: false })).toBe(2);
     expect(mapPaperSelectionStatus({ status: 'SCREENING_TITLE_ABSTRACT', isConflict: true })).toBe(3);
+    expect(mapPaperSelectionStatus({ status: 'SCREENING_FULL_TEXT', isConflict: false })).toBe(1);
+    expect(mapPaperSelectionStatus({ status: 'SCREENING_FULL_TEXT', isConflict: false, conflictResolvedBy: 'user-1' })).toBe(4);
+    expect(mapPaperSelectionStatus({ status: 'EXCLUDED', isConflict: false, conflictResolvedBy: 'user-1' })).toBe(4);
   });
 
   it('calculates selection completion from resolved assigned papers', () => {
