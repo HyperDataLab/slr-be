@@ -118,4 +118,14 @@ export class PrismaController {
       next(error);
     }
   };
+
+  cleanupReports = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const projectId = normalizeProjectId(req.params.projectId);
+      const result = await this.prismaService.cleanupDuplicateReports(projectId);
+      res.status(200).json({ success: true, data: result, message: 'Cleaned up duplicate reports' });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

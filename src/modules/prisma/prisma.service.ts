@@ -100,15 +100,42 @@ export class PrismaService {
   async generateReport(
     projectId: string,
     userId: string,
-    options?: { version?: string; notes?: string; generatedBy?: string }
+    options?: { version?: string; notes?: string; generatedBy?: string; force?: boolean }
   ): Promise<PrismaFormattedReport> {
-    const statistics = await this.calculateLiveStatistics(projectId);
     const reportsRef = db.collection('projects').doc(projectId).collection('prismaReports');
+    const statistics = await this.calculateLiveStatistics(projectId);
+
+    // Anti-spam guard: if the latest report has identical statistics, don't spawn duplicate versions
+    const latestSnap = await reportsRef.orderBy('generatedAt', 'desc').limit(1).get();
+    if (!latestSnap.empty && !options?.force) {
+      const latestData = latestSnap.docs[0].data() as PrismaReport;
+      const prevStats = latestData.statistics;
+      const isIdentical =
+        prevStats &&
+        prevStats.recordsIdentified === statistics.recordsIdentified &&
+        prevStats.duplicatesRemoved === statistics.duplicatesRemoved &&
+        prevStats.recordsScreenedTitleAbstract === statistics.recordsScreenedTitleAbstract &&
+        prevStats.recordsExcludedTitleAbstract === statistics.recordsExcludedTitleAbstract &&
+        prevStats.reportsSoughtForRetrieval === statistics.reportsSoughtForRetrieval &&
+        prevStats.reportsNotRetrieved === statistics.reportsNotRetrieved &&
+        prevStats.reportsAssessedForEligibility === statistics.reportsAssessedForEligibility &&
+        prevStats.reportsExcludedFullText === statistics.reportsExcludedFullText &&
+        prevStats.studiesIncluded === statistics.studiesIncluded;
+
+      if (isIdentical) {
+        return this.formatReport(latestData);
+      }
+    }
 
     let version: string | number = options?.version ?? '';
     if (!version) {
-      const countSnap = await reportsRef.count().get();
-      version = (countSnap.data().count + 1).toFixed(1);
+      if (!latestSnap.empty) {
+        const latestData = latestSnap.docs[0].data() as PrismaReport;
+        const prevNum = parseFloat(String(latestData.version)) || 1.0;
+        version = (Math.round((prevNum + 0.1) * 10) / 10).toFixed(1);
+      } else {
+        version = '1.0';
+      }
     }
 
     const reportDoc = reportsRef.doc();
@@ -146,10 +173,12 @@ export class PrismaService {
   }
 
   async getLatestReport(projectId: string): Promise<PrismaFormattedReport | null> {
-    const snapshot = await db
+    const reportsRef = db
       .collection('projects')
       .doc(projectId)
-      .collection('prismaReports')
+      .collection('prismaReports');
+
+    const snapshot = await reportsRef
       .orderBy('generatedAt', 'desc')
       .limit(1)
       .get();
@@ -159,18 +188,39 @@ export class PrismaService {
       return this.formatReport(data);
     }
 
-    // If no snapshot report exists yet, return a live draft report
+    // Auto-create initial Version 1.0 baseline report if no report exists yet!
     const liveStats = await this.calculateLiveStatistics(projectId);
-    const draftReport: PrismaReport = {
-      id: `draft_${projectId}`,
+    const reportDoc = reportsRef.doc();
+    const now = new Date().toISOString();
+    const v1Report: PrismaReport = {
+      id: reportDoc.id,
       projectId,
       version: '1.0',
-      generatedBy: 'System (Live)',
-      generatedAt: new Date().toISOString(),
-      notes: 'Live calculation draft (no snapshot saved yet)',
+      generatedBy: 'System (Baseline)',
+      generatedAt: now,
+      notes: 'Initial PRISMA 2020 baseline report',
       statistics: liveStats,
     };
-    return this.formatReport(draftReport);
+    await reportDoc.set(v1Report);
+    return this.formatReport(v1Report);
+  }
+
+  async cleanupDuplicateReports(projectId: string): Promise<{ deleted: number }> {
+    const reportsRef = db
+      .collection('projects')
+      .doc(projectId)
+      .collection('prismaReports');
+
+    const snapshot = await reportsRef.orderBy('generatedAt', 'asc').get();
+    if (snapshot.size <= 1) return { deleted: 0 };
+
+    let deleted = 0;
+    const docs = snapshot.docs;
+    for (let i = 1; i < docs.length; i++) {
+      await docs[i].ref.delete();
+      deleted++;
+    }
+    return { deleted };
   }
 
   async getReportById(projectId: string, reportId: string): Promise<PrismaFormattedReport | null> {

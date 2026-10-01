@@ -15,5 +15,6 @@ router.get('/reports/latest/docx', requireProjectRole('MEMBER'), controller.expo
 router.get('/reports/latest', requireProjectRole('MEMBER'), controller.getLatestReport);
 router.get('/reports/:reportId/docx', requireProjectRole('MEMBER'), controller.exportDocx);
 router.get('/reports/:reportId', requireProjectRole('MEMBER'), controller.getReportById);
+router.post('/reports/cleanup', requireProjectRole('MEMBER'), controller.cleanupReports);
 
 export default router;
