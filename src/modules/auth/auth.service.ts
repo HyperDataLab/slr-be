@@ -94,26 +94,47 @@ export class AuthService {
       throw new UnauthorizedError('Google ID token is required');
     }
 
+    let decoded: Awaited<ReturnType<typeof auth.verifyIdToken>>;
     try {
-      const decoded = await auth.verifyIdToken(idToken);
-      const roles = Array.isArray(decoded.roles) ? decoded.roles : [];
-      const role = roles.includes('ADMIN') || decoded.globalRole === 'ADMIN' ? 'ADMIN' : 'USER';
-      const expiresAt = decoded.exp
-        ? new Date(decoded.exp * 1000).toISOString()
-        : new Date(Date.now() + 60 * 60 * 1000).toISOString();
-
-      return {
-        userId: decoded.uid,
-        username: decoded.name || decoded.email || decoded.uid,
-        email: decoded.email || '',
-        accessToken: idToken,
-        accessTokenExpiresAt: expiresAt,
-        role,
-      };
+      decoded = await auth.verifyIdToken(idToken);
     } catch (err) {
-      logger.warn({ err }, 'Google ID Token verification failed');
+      logger.warn({ err }, 'Firebase ID token verification failed');
       throw new UnauthorizedError('Invalid or expired Google ID token');
     }
+
+    const roles = Array.isArray(decoded.roles) ? decoded.roles : [];
+    const role = roles.includes('ADMIN') || decoded.globalRole === 'ADMIN' ? 'ADMIN' : 'USER';
+    const email = decoded.email || '';
+    const displayName = decoded.name || email.split('@')[0] || decoded.uid;
+    const userRef = db.collection('users').doc(decoded.uid);
+    const userSnapshot = await userRef.get();
+    const existingUser = userSnapshot.data() || {};
+    const now = new Date().toISOString();
+
+    // A successful Google sign-in must also create the Firestore profile
+    // consumed by GET /api/users/me. Keep existing profile fields and roles.
+    await userRef.set({
+      email: email || existingUser.email || '',
+      displayName: displayName || existingUser.displayName || '',
+      photoURL: decoded.picture || existingUser.photoURL || '',
+      username: existingUser.username || email.split('@')[0] || decoded.uid,
+      globalRole: existingUser.globalRole || existingUser.role || role,
+      createdAt: existingUser.createdAt || now,
+      updatedAt: now,
+    }, { merge: true });
+
+    const expiresAt = decoded.exp
+      ? new Date(decoded.exp * 1000).toISOString()
+      : new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+    return {
+      userId: decoded.uid,
+      username: displayName,
+      email,
+      accessToken: idToken,
+      accessTokenExpiresAt: expiresAt,
+      role,
+    };
   }
 
   async refresh(currentUid?: string) {
