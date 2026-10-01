@@ -10,6 +10,8 @@ import {
   createExtractionTemplateSchema,
   submitExtractionRecordSchema,
   resolveExtractionSchema,
+  extractionCommentSchema,
+  reopenExtractionSchema,
 } from './extraction.schemas.js';
 
 const router = Router({ mergeParams: true });
@@ -24,6 +26,7 @@ router.post('/assignments', requireProjectRole('OWNER'), validate(assignReviewer
 
 router.get('/papers', requireProjectRole('MEMBER'), controller.listPapers);
 router.get('/papers/my', requireProjectRole('REVIEWER'), controller.listPapers);
+router.get('/papers/grid', requireProjectRole('MEMBER'), controller.getGrid);
 router.get('/papers/:paperId/workspace', requireProjectRole('REVIEWER'), requireReviewerAssignment('DATA_EXTRACTION'), controller.getWorkspace);
 router.put('/papers/:paperId/draft', requireProjectRole('REVIEWER'), requireReviewerAssignment('DATA_EXTRACTION'), validate(submitExtractionRecordSchema), controller.saveDraft);
 router.get('/papers/:paperId', requireProjectRole('MEMBER'), requireReviewerAssignment('DATA_EXTRACTION'), controller.getRecords);
@@ -32,7 +35,11 @@ router.post('/papers/:paperId/submit', requireProjectRole('REVIEWER'), requireRe
 router.get('/papers/:paperId/consensus', requireProjectRole('OWNER'), controller.getConsensus);
 router.post('/papers/:paperId/resolve', requireProjectRole('OWNER'), validate(resolveExtractionSchema), controller.resolveConsensus);
 router.post('/papers/:paperId/consensus', requireProjectRole('OWNER'), validate(resolveExtractionSchema), controller.resolveConsensus);
-router.post('/papers/:paperId/comments', requireProjectRole('REVIEWER'), requireReviewerAssignment('DATA_EXTRACTION'), controller.addComment);
+router.post('/papers/:paperId/comments', requireProjectRole('REVIEWER'), requireReviewerAssignment('DATA_EXTRACTION'), validate(extractionCommentSchema), controller.addComment);
+router.get('/papers/:paperId/audit', requireProjectRole('REVIEWER'), requireReviewerAssignment('DATA_EXTRACTION'), controller.getAuditLogs);
+router.post('/papers/:paperId/reopen', requireProjectRole('OWNER'), validate(reopenExtractionSchema), controller.reopen);
+router.post('/papers/:paperId/auto-extract', requireProjectRole('REVIEWER'), requireReviewerAssignment('DATA_EXTRACTION'), controller.autoExtract);
+router.post('/papers/:paperId/ask-ai-field', requireProjectRole('REVIEWER'), requireReviewerAssignment('DATA_EXTRACTION'), controller.askAiField);
 router.get('/progress', requireProjectRole('MEMBER'), controller.getProgress);
 router.get('/export', requireProjectRole('OWNER'), controller.export);
 

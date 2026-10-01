@@ -11,6 +11,7 @@ export interface QualityTemplate {
   projectId: string;
   name: string;
   criteria: QualityCriterion[];
+  checklists?: Array<{ checklistId: string; name: string; criteria: QualityCriterion[] }>;
   createdAt: string;
 }
 

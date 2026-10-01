@@ -1,9 +1,11 @@
 import { db } from '../../config/firebase.js';
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
+import { env } from '../../config/env.js';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import {
   getReviewAssignmentId,
   normalizeReviewAssignmentPhase,
+  type ReviewAssignmentPhase,
   type ReviewAssignment,
 } from './review-assignments.types.js';
 
@@ -23,6 +25,11 @@ export interface BackfillResult {
   duplicateReviewerIds: string[];
   missingPaperIds: string[];
   invalidReviewerIds: string[];
+  validSourceCount: number;
+  alreadyMigratedCount: number;
+  targetCountBefore: number;
+  targetCountAfter: number;
+  ledgerId?: string;
   dryRun: boolean;
 }
 
@@ -121,29 +128,106 @@ export class ReviewAssignmentsService {
       assignments.push(assignment);
       batch.set(assignmentRef, assignment, { merge: true });
 
-      // Keep the old fields during the migration window for rollback and legacy FE reads.
-      const legacyRef = projectRef.collection('reviewProcessPapers').doc(paperId);
-      batch.set(legacyRef, {
-        reviewerIds,
-        memberIds: reviewerIds,
-        phase: phase === 'SCREENING_TITLE_ABSTRACT' ? 1 : phase === 'SCREENING_FULL_TEXT' ? 2 : phase,
-        reviewersAssignedBy: actorId,
-        reviewersAssignedAt: now,
-        updatedAt: now,
-      }, { merge: true });
+      // Keep old fields during the migration window. Once canonical cutover is
+      // explicitly selected, new writes stop extending the legacy shape.
+      if (env.REVIEW_ASSIGNMENTS_READ_MODE !== 'CANONICAL') {
+        const legacyRef = projectRef.collection('reviewProcessPapers').doc(paperId);
+        batch.set(legacyRef, {
+          reviewerIds,
+          memberIds: reviewerIds,
+          phase: phase === 'SCREENING_TITLE_ABSTRACT' ? 1 : phase === 'SCREENING_FULL_TEXT' ? 2 : phase,
+          reviewersAssignedBy: actorId,
+          reviewersAssignedAt: now,
+          updatedAt: now,
+        }, { merge: true });
+      }
     });
     await batch.commit();
 
     return { phase, paperIds, reviewerIds, assignments, assignedCount: assignments.length };
   }
 
-  async backfill(projectId: string, phaseInput: number | string, actorId: string, dryRun = true): Promise<BackfillResult> {
+  async listForPhase(projectId: string, phaseInput: ReviewAssignmentPhase): Promise<ReviewAssignment[]> {
     const phase = normalizeReviewAssignmentPhase(phaseInput);
     const projectRef = db.collection('projects').doc(projectId);
-    const [projectSnapshot, papersSnapshot, legacySnapshot] = await Promise.all([
+    const canonicalSnapshot = env.REVIEW_ASSIGNMENTS_READ_MODE === 'LEGACY'
+      ? null
+      : await projectRef.collection('reviewAssignments').where('phase', '==', phase).get();
+    const byPaper = new Map<string, ReviewAssignment>();
+
+    canonicalSnapshot?.docs.forEach((doc) => {
+      const assignment = doc.data() as ReviewAssignment;
+      if (assignment.status !== 'REVOKED') byPaper.set(String(assignment.paperId || doc.id), assignment);
+    });
+
+    if (env.REVIEW_ASSIGNMENTS_READ_MODE !== 'CANONICAL') {
+      const [legacySnapshot, papersSnapshot] = await Promise.all([
+        projectRef.collection('reviewProcessPapers').get(),
+        phase === 'DATA_EXTRACTION' ? projectRef.collection('papers').get() : Promise.resolve(null),
+      ]);
+
+      legacySnapshot.docs.forEach((doc) => {
+        const data = doc.data();
+        const rawPhase = data.phase;
+        const normalizedPhase = rawPhase === undefined
+          ? 'SCREENING_TITLE_ABSTRACT'
+          : normalizeReviewAssignmentPhase(rawPhase);
+        const reviewerIds = uniqueIds(data.reviewerIds || data.memberIds);
+        const paperId = String(data.paperId || doc.id);
+        if (normalizedPhase !== phase || byPaper.has(paperId) || reviewerIds.length === 0) return;
+        byPaper.set(paperId, {
+          id: getReviewAssignmentId(phase, paperId),
+          projectId,
+          phase,
+          paperId,
+          reviewerIds,
+          assignedBy: String(data.reviewersAssignedBy || data.assignedBy || 'legacy'),
+          status: 'ACTIVE',
+          createdAt: String(data.reviewersAssignedAt || data.assignedAt || new Date(0).toISOString()),
+          updatedAt: String(data.updatedAt || data.reviewersAssignedAt || new Date(0).toISOString()),
+          legacySource: 'reviewProcessPapers',
+        });
+      });
+
+      if (phase === 'DATA_EXTRACTION') {
+        papersSnapshot?.docs.forEach((doc) => {
+          const data = doc.data();
+          const reviewerIds = uniqueIds(data.assignedReviewers);
+          const paperId = String(data.id || doc.id);
+          if (reviewerIds.length === 0 || byPaper.has(paperId)) return;
+          byPaper.set(paperId, {
+            id: getReviewAssignmentId(phase, paperId),
+            projectId,
+            phase,
+            paperId,
+            reviewerIds,
+            assignedBy: 'legacy',
+            status: 'ACTIVE',
+            createdAt: new Date(0).toISOString(),
+            updatedAt: new Date(0).toISOString(),
+            legacySource: 'papers.assignedReviewers',
+          });
+        });
+      }
+    }
+
+    return Array.from(byPaper.values());
+  }
+
+  async backfill(projectId: string, phaseInput: number | string, actorId: string, dryRun = true): Promise<BackfillResult> {
+    const phase = normalizeReviewAssignmentPhase(phaseInput);
+    if (!dryRun && env.REVIEW_ASSIGNMENTS_READ_MODE !== 'CANONICAL') {
+      throw new ConflictError(
+        'Assignment backfill writes are fenced until REVIEW_ASSIGNMENTS_READ_MODE is CANONICAL',
+        'ASSIGNMENT_CUTOVER_REQUIRED',
+      );
+    }
+    const projectRef = db.collection('projects').doc(projectId);
+    const [projectSnapshot, papersSnapshot, legacySnapshot, targetSnapshot] = await Promise.all([
       projectRef.get(),
       projectRef.collection('papers').get(),
       projectRef.collection('reviewProcessPapers').get(),
+      projectRef.collection('reviewAssignments').where('phase', '==', phase).get(),
     ]);
     if (!projectSnapshot.exists) throw new NotFoundError('Project not found');
 
@@ -204,10 +288,15 @@ export class ReviewAssignmentsService {
       && reviewerIds.every((reviewerId) => validReviewerIds.has(reviewerId))
     ));
 
-    if (!dryRun && valid.length) {
+    const targetPaperIds = new Set(targetSnapshot.docs.map((doc) => String(doc.data().paperId || doc.id)));
+    const toWrite = valid.filter(({ paperId }) => !targetPaperIds.has(paperId));
+    let ledgerId: string | undefined;
+    let targetCountAfter = targetPaperIds.size;
+
+    if (!dryRun && toWrite.length) {
       const now = new Date().toISOString();
       const batch = db.batch();
-      valid.forEach((candidate) => {
+      toWrite.forEach((candidate) => {
         const assignmentRef = projectRef.collection('reviewAssignments').doc(getReviewAssignmentId(phase, candidate.paperId));
         batch.set(assignmentRef, {
           id: assignmentRef.id,
@@ -223,17 +312,44 @@ export class ReviewAssignmentsService {
         } satisfies ReviewAssignment, { merge: true });
       });
       await batch.commit();
+      targetCountAfter += toWrite.length;
+
+      const ledgerRef = projectRef.collection('reviewAssignmentMigrationLedger').doc();
+      ledgerId = ledgerRef.id;
+      await ledgerRef.set({
+        id: ledgerId,
+        projectId,
+        phase,
+        actorId,
+        sourceCount: candidates.length,
+        validSourceCount: valid.length,
+        alreadyMigratedCount: valid.length - toWrite.length,
+        targetCountBefore: targetPaperIds.size,
+        targetCountAfter,
+        writtenCount: toWrite.length,
+        skippedCount: candidates.length - toWrite.length,
+        duplicateReviewerIds: Array.from(new Set(duplicateReviewerIds)),
+        missingPaperIds,
+        invalidReviewerIds: Array.from(new Set(invalidReviewerIds)),
+        mode: env.REVIEW_ASSIGNMENTS_READ_MODE,
+        createdAt: now,
+      });
     }
 
     return {
       projectId,
       phase,
       sourceCount: candidates.length,
-      writtenCount: dryRun ? 0 : valid.length,
-      skippedCount: candidates.length - valid.length,
+      writtenCount: dryRun ? 0 : toWrite.length,
+      skippedCount: candidates.length - toWrite.length,
       duplicateReviewerIds: Array.from(new Set(duplicateReviewerIds)),
       missingPaperIds,
       invalidReviewerIds: Array.from(new Set(invalidReviewerIds)),
+      validSourceCount: valid.length,
+      alreadyMigratedCount: valid.length - toWrite.length,
+      targetCountBefore: targetPaperIds.size,
+      targetCountAfter,
+      ledgerId,
       dryRun,
     };
   }

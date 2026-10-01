@@ -1,6 +1,7 @@
 import { db } from '../../config/firebase.js';
 import { ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
 import { ExtractionConsensus, ExtractionRecord, ExtractionTemplate } from './extraction.types.js';
+import { ReviewAssignmentsService } from '../review-assignments/review-assignments.service.js';
 
 function stableValue(value: unknown): string {
   if (value === undefined) return 'undefined';
@@ -29,6 +30,7 @@ export function getExtractionStatus(recordCount: number, fieldConflicts: Record<
 }
 
 export class ExtractionService {
+  private reviewAssignmentsService = new ReviewAssignmentsService();
   async createTemplate(projectId: string, data: { name: string; fields: any[] }): Promise<ExtractionTemplate> {
     const templateRef = db.collection('projects').doc(projectId).collection('extractionTemplates').doc();
     const template: ExtractionTemplate = {
@@ -128,20 +130,82 @@ export class ExtractionService {
   }
 
   async saveDraft(projectId: string, paperId: string, reviewerId: string, data: { templateId?: string; values: Record<string, any> }) {
+    const recordRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId)
+      .collection('extractionRecords').doc(reviewerId);
+    const previousSnapshot = await recordRef.get();
     const submitted = await this.submitRecord(projectId, paperId, reviewerId, data);
     const draft = { ...submitted, status: 'DRAFT' as const, updatedAt: new Date().toISOString() };
-    await db.collection('projects').doc(projectId).collection('papers').doc(paperId)
-      .collection('extractionRecords').doc(reviewerId).set(draft, { merge: true });
+    await recordRef.set(draft, { merge: true });
+    const previousValues = (previousSnapshot.data() as ExtractionRecord | undefined)?.values || {};
+    const auditBatch = db.batch();
+    Object.keys({ ...previousValues, ...data.values }).forEach((fieldId) => {
+      const oldValue = stableValue(previousValues[fieldId]);
+      const newValue = stableValue(data.values[fieldId]);
+      if (oldValue === newValue) return;
+      const auditRef = db.collection('projects').doc(projectId).collection('extractionAuditLogs').doc();
+      auditBatch.set(auditRef, {
+        id: auditRef.id,
+        projectId,
+        paperId,
+        fieldId,
+        userId: reviewerId,
+        oldValue: previousValues[fieldId] ?? null,
+        newValue: data.values[fieldId] ?? null,
+        createdAt: draft.updatedAt,
+      });
+    });
+    await auditBatch.commit();
     return draft;
+  }
+
+  async getEditableGrid(projectId: string) {
+    const projectRef = db.collection('projects').doc(projectId);
+    const [papersSnapshot, assignments] = await Promise.all([
+      projectRef.collection('papers').get(),
+      this.reviewAssignmentsService.listForPhase(projectId, 'DATA_EXTRACTION'),
+    ]);
+    const assignedPaperIds = new Set(assignments.map((assignment) => String(assignment.paperId)));
+    const rows: Array<{ rowId: string; paperTitle: string; citation: string; cells: Record<string, any> }> = [];
+    const fieldIds = new Set<string>();
+    for (const paperDoc of papersSnapshot.docs) {
+      if (assignedPaperIds.size && !assignedPaperIds.has(paperDoc.id)) continue;
+      const paper = paperDoc.data() as Record<string, any>;
+      const consensus = await paperDoc.ref.collection('extractionConsensus').doc('current').get();
+      const records = await paperDoc.ref.collection('extractionRecords').get();
+      const values = (consensus.data()?.values || records.docs[0]?.data()?.values || {}) as Record<string, any>;
+      Object.keys(values).forEach((fieldId) => fieldIds.add(fieldId));
+      rows.push({
+        rowId: paperDoc.id,
+        paperTitle: String(paper.title || 'Untitled Paper'),
+        citation: String(paper.doi || paper.url || ''),
+        cells: Object.fromEntries(Object.entries(values).map(([fieldId, value]) => [fieldId, {
+          value: value == null ? null : String(value),
+          paperId: paperDoc.id,
+          fieldId,
+          matrixColumnId: null,
+          matrixRowIndex: null,
+        }])),
+      });
+    }
+    return {
+      columns: Array.from(fieldIds).map((fieldId) => ({
+        fieldId,
+        headerName: fieldId,
+        sectionName: 'Extraction',
+        displayFieldName: fieldId,
+        fieldType: 'TEXT',
+        options: [],
+      })),
+      rows,
+    };
   }
 
   async listAssignedPapers(projectId: string, requestingUserId: string, userRole: string | undefined) {
     const projectRef = db.collection('projects').doc(projectId);
-    const [papersSnapshot, assignmentsSnapshot] = await Promise.all([
+    const [papersSnapshot, assignments] = await Promise.all([
       projectRef.collection('papers').get(),
-      projectRef.collection('reviewAssignments').where('phase', '==', 'DATA_EXTRACTION').get(),
+      this.reviewAssignmentsService.listForPhase(projectId, 'DATA_EXTRACTION'),
     ]);
-    const assignments = assignmentsSnapshot.docs.map((doc) => doc.data() as { paperId?: string; reviewerIds?: string[]; status?: string });
     const assignedByPaper = new Map(assignments.map((assignment) => [String(assignment.paperId), assignment]));
     return papersSnapshot.docs
       .map((doc): { id: string; title?: unknown; status?: unknown } => {
@@ -161,16 +225,57 @@ export class ExtractionService {
       }));
   }
 
-  async addComment(projectId: string, paperId: string, reviewerId: string, text: string) {
+  async addComment(projectId: string, paperId: string, reviewerId: string, text: string, fieldId?: string) {
     const recordRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId)
       .collection('extractionRecords').doc(reviewerId);
     const recordDoc = await recordRef.get();
     if (!recordDoc.exists) throw new NotFoundError('Extraction record not found');
     const record = recordDoc.data() as ExtractionRecord;
-    const comment = { authorId: reviewerId, text, createdAt: new Date().toISOString() };
+    const comment = { authorId: reviewerId, text, fieldId, createdAt: new Date().toISOString() };
     const comments = [...(record.comments || []), comment];
     await recordRef.set({ comments, updatedAt: comment.createdAt }, { merge: true });
     return { ...record, comments, updatedAt: comment.createdAt };
+  }
+
+  async getAuditLogs(projectId: string, paperId: string, fieldId?: string) {
+    const snapshot = await db.collection('projects').doc(projectId).collection('extractionAuditLogs').get();
+    return snapshot.docs
+      .map((doc) => doc.data())
+      .filter((log) => String(log.paperId) === paperId && (!fieldId || String(log.fieldId) === fieldId));
+  }
+
+  async reopen(projectId: string, paperId: string, actorId: string, target: number) {
+    const assignment = (await this.reviewAssignmentsService.listForPhase(projectId, 'DATA_EXTRACTION'))
+      .find((item) => item.paperId === paperId);
+    const recordsRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId).collection('extractionRecords');
+    const recordsSnapshot = await recordsRef.get();
+    const reviewerIds = assignment?.reviewerIds || recordsSnapshot.docs.map((doc) => doc.id);
+    const selectedReviewerIds = target === 0
+      ? reviewerIds.slice(0, 1)
+      : target === 1
+        ? reviewerIds.slice(1, 2)
+        : reviewerIds;
+    if (!selectedReviewerIds.length) throw new NotFoundError('No extraction record found to reopen');
+    const now = new Date().toISOString();
+    const batch = db.batch();
+    selectedReviewerIds.forEach((reviewerId) => {
+      const recordRef = recordsRef.doc(reviewerId);
+      batch.set(recordRef, { status: 'REOPENED', updatedAt: now, resolvedBy: null }, { merge: true });
+    });
+    const auditRef = db.collection('projects').doc(projectId).collection('auditLogs').doc();
+    batch.set(auditRef, {
+      id: auditRef.id,
+      projectId,
+      resourceType: 'ExtractionRecord',
+      resourceId: paperId,
+      eventType: 'EXTRACTION_REOPENED',
+      actorId,
+      target,
+      reviewerIds: selectedReviewerIds,
+      timestamp: now,
+    });
+    await batch.commit();
+    return { paperId, reviewerIds: selectedReviewerIds, status: 'REOPENED' as const };
   }
 
   async resolveConsensus(

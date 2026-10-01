@@ -1,6 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { ExtractionService } from './extraction.service.js';
+import { AppError } from '../../shared/errors/app-error.js';
 
 export class ExtractionController {
   private extractionService = new ExtractionService();
@@ -89,7 +90,16 @@ export class ExtractionController {
 
   export = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      res.status(200).json({ success: true, data: await this.extractionService.exportSnapshot(req.params.projectId) });
+      const snapshot = await this.extractionService.exportSnapshot(req.params.projectId);
+      if (req.query.format === 'csv') {
+        const rows = snapshot.rows as Array<Record<string, unknown>>;
+        const keys = Array.from(new Set(rows.flatMap((row) => Object.keys(row))));
+        const escape = (value: unknown) => `"${String(typeof value === 'string' ? value : JSON.stringify(value ?? '')).replace(/"/g, '""')}"`;
+        const csv = [keys.map(escape).join(','), ...rows.map((row) => keys.map((key) => escape(row[key])).join(','))].join('\r\n');
+        res.status(200).type('text/csv').attachment(`extraction-${req.params.projectId}.csv`).send(csv);
+        return;
+      }
+      res.status(200).json({ success: true, data: snapshot });
     } catch (error) {
       next(error);
     }
@@ -131,7 +141,28 @@ export class ExtractionController {
         req.projectContext?.role,
       );
       const consensus = await this.extractionService.getConsensus(req.params.projectId, req.params.paperId);
-      res.status(200).json({ success: true, data: { records, consensus } });
+      const fieldIds = Array.from(new Set(records.flatMap((record) => Object.keys(record.values || {}))));
+      const sections = [{
+        sectionId: 'extraction',
+        name: 'Extraction',
+        sectionType: 0,
+        fields: fieldIds.map((fieldId) => ({
+          fieldId,
+          name: fieldId,
+          fieldType: 0,
+          isRequired: false,
+          answers: records.map((record) => ({
+            answer: record.values?.[fieldId] == null ? null : {
+              stringValue: String(record.values[fieldId]),
+              optionId: null,
+              numericValue: null,
+              booleanValue: null,
+              displayValue: String(record.values[fieldId]),
+            },
+          })),
+        })),
+      }];
+      res.status(200).json({ success: true, data: { records, consensus, sections } });
     } catch (error) {
       next(error);
     }
@@ -144,10 +175,51 @@ export class ExtractionController {
         req.params.paperId,
         req.user!.uid,
         req.body.text,
+        req.body.fieldId,
       );
       res.status(201).json({ success: true, data });
     } catch (error) {
       next(error);
     }
+  };
+
+  getGrid = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json({ success: true, data: await this.extractionService.getEditableGrid(req.params.projectId) });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getAuditLogs = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json({
+        success: true,
+        data: await this.extractionService.getAuditLogs(req.params.projectId, req.params.paperId, String(req.query.fieldId || '') || undefined),
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  reopen = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json({ success: true, data: await this.extractionService.reopen(
+        req.params.projectId,
+        req.params.paperId,
+        req.user!.uid,
+        Number(req.body.target),
+      ) });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  autoExtract = async (_req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
+    next(new AppError('AI extraction provider is not configured for this environment', 501, 'AI_EXTRACTION_UNAVAILABLE'));
+  };
+
+  askAiField = async (_req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
+    next(new AppError('AI extraction provider is not configured for this environment', 501, 'AI_EXTRACTION_UNAVAILABLE'));
   };
 }

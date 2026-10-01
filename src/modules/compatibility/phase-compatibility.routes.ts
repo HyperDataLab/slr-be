@@ -4,6 +4,7 @@ import { requireProjectRole, type RequiredProjectRole } from '../../middleware/r
 import type { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { db } from '../../config/firebase.js';
 import { ReviewProcessLifecycleService } from '../review-processes/review-process-lifecycle.service.js';
+import { QualityService } from '../quality-assessment/quality.service.js';
 
 export const stripPhaseProcessPrefix = (processId: string): string =>
   processId.replace(/^(?:qa_|de_|sy_|rp_|sp_)/, '');
@@ -40,6 +41,7 @@ const requireLegacyProjectRole = (role: RequiredProjectRole) => (req: Authentica
 const requireLegacyMember = requireLegacyProjectRole('MEMBER');
 const requireLegacyOwner = requireLegacyProjectRole('OWNER');
 const lifecycleService = new ReviewProcessLifecycleService();
+const qualityService = new QualityService();
 
 // The current frontend still uses process-centric endpoints while the backend
 // canonical modules are project-scoped. Keep these read & lifecycle contracts available
@@ -209,33 +211,50 @@ router.post('/review-processes/:processId/complete', requireLegacyOwner, async (
   }
 });
 
-router.get('/quality-assessment/:processId/leader', requireLegacyMember, (req, res) => {
-  const pageNumber = getPagination(req.query.pageNumber, 1);
-  const pageSize = getPagination(req.query.pageSize, 20);
-
-  res.status(200).json(success({
-    papers: emptyPagination(pageNumber, pageSize),
-    reviewerProgresses: [],
-    completionPercentage: 0,
-    totalPapers: 0,
-    completedPapers: 0,
-    inProgressPapers: 0,
-    notStartedPapers: 0,
-  }));
+router.get('/quality-assessment/:processId/leader', requireLegacyMember, async (req, res, next) => {
+  try {
+    const projectId = stripPhaseProcessPrefix(req.params.processId);
+    const items = await qualityService.listAssignedPapers(projectId, (req as any).user.uid, (req as any).projectContext?.role);
+    const progress = await qualityService.getProgress(projectId);
+    const pageNumber = getPagination(req.query.pageNumber, 1);
+    const pageSize = getPagination(req.query.pageSize, 20);
+    const start = (pageNumber - 1) * pageSize;
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+    const papers = items.slice(start, start + pageSize);
+    res.status(200).json(success({
+      papers: { items: papers, pageNumber, pageSize, totalCount: items.length, totalPages },
+      reviewerProgresses: [],
+      completionPercentage: progress.completionPercentage,
+      totalPapers: items.length,
+      completedPapers: progress.resolvedPapers,
+      inProgressPapers: Math.max(items.length - progress.resolvedPapers, 0),
+      notStartedPapers: Math.max(items.length - progress.submittedPapers, 0),
+    }));
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.get('/quality-assessment/:processId/assignments/my', requireLegacyMember, (req, res) => {
-  const pageNumber = getPagination(req.query.pageNumber, 1);
-  const pageSize = getPagination(req.query.pageSize, 20);
-
-  res.status(200).json(success({
-    papers: emptyPagination(pageNumber, pageSize),
-    completionPercentage: 0,
-    totalPapers: 0,
-    completedPapers: 0,
-    inProgressPapers: 0,
-    notStartedPapers: 0,
-  }));
+router.get('/quality-assessment/:processId/assignments/my', requireLegacyMember, async (req, res, next) => {
+  try {
+    const projectId = stripPhaseProcessPrefix(req.params.processId);
+    const items = await qualityService.listAssignedPapers(projectId, (req as any).user.uid, (req as any).projectContext?.role);
+    const progress = await qualityService.getProgress(projectId);
+    const pageNumber = getPagination(req.query.pageNumber, 1);
+    const pageSize = getPagination(req.query.pageSize, 20);
+    const start = (pageNumber - 1) * pageSize;
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+    res.status(200).json(success({
+      papers: { items: items.slice(start, start + pageSize), pageNumber, pageSize, totalCount: items.length, totalPages },
+      completionPercentage: progress.completionPercentage,
+      totalPapers: items.length,
+      completedPapers: progress.resolvedPapers,
+      inProgressPapers: Math.max(items.length - progress.resolvedPapers, 0),
+      notStartedPapers: Math.max(items.length - progress.submittedPapers, 0),
+    }));
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.get('/quality-assessment/:processId/strategies', requireLegacyMember, (_req, res) => {

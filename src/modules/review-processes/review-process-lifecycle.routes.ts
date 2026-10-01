@@ -18,9 +18,20 @@ const canonicalAddPapersFromFilterSettingSchema = z.object({
   body: z.object({ filterSettingId: z.string().min(1) }),
 });
 
+const updateLifecycleSchema = z.object({
+  params: z.object({ projectId: z.string().min(1) }),
+  body: z.object({
+    name: z.string().max(200).nullable().optional(),
+    notes: z.string().max(5000).nullable().optional(),
+  }).refine((body) => body.name !== undefined || body.notes !== undefined, {
+    message: 'At least one lifecycle field must be provided',
+  }),
+});
+
 router.use(requireAuth);
 router.post('/', requireProjectRole('OWNER'), controller.create);
 router.get('/', requireProjectRole('MEMBER'), controller.get);
+router.patch('/', requireProjectRole('OWNER'), validate(updateLifecycleSchema), controller.update);
 router.post(
   '/papers',
   requireProjectRole('OWNER'),

@@ -12,6 +12,8 @@ export interface ReviewProcessLifecycle {
   lastTransitionBy?: string;
   completedAt?: string;
   cancelledAt?: string;
+  name?: string | null;
+  notes?: string | null;
 }
 
 export const lifecycleTransitions: Record<

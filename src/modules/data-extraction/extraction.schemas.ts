@@ -40,3 +40,24 @@ export const resolveExtractionSchema = z.object({
     comment: z.string().optional(),
   }),
 });
+
+export const extractionCommentSchema = z.object({
+  params: z.object({
+    projectId: z.string().min(1),
+    paperId: z.string().min(1),
+  }),
+  body: z.object({
+    text: z.string().min(1).max(5000),
+    fieldId: z.string().min(1).optional(),
+  }),
+});
+
+export const reopenExtractionSchema = z.object({
+  params: z.object({
+    projectId: z.string().min(1),
+    paperId: z.string().min(1),
+  }),
+  body: z.object({
+    target: z.coerce.number().int().min(0).max(3),
+  }),
+});

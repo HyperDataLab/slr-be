@@ -14,7 +14,7 @@ export const createQualityTemplateSchema = z.object({
         maxScore: z.number().default(1),
         weight: z.number().default(1),
       })
-    ).min(1),
+    ),
   }),
 });
 

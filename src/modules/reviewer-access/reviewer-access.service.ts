@@ -1,4 +1,5 @@
 import { db } from '../../config/firebase.js';
+import { env } from '../../config/env.js';
 import { ForbiddenError } from '../../shared/errors/app-error.js';
 
 export type ReviewerAccessPhase = 'SCREENING' | 'QUALITY_ASSESSMENT' | 'DATA_EXTRACTION';
@@ -62,14 +63,20 @@ export async function assertReviewerAssigned(
 ): Promise<void> {
   const projectRef = db.collection('projects').doc(projectId);
   const [newAssignments, legacyAssignment, paper] = await Promise.all([
-    projectRef.collection('reviewAssignments').where('paperId', '==', paperId).get(),
-    projectRef.collection('reviewProcessPapers').doc(paperId).get(),
-    projectRef.collection('papers').doc(paperId).get(),
+    env.REVIEW_ASSIGNMENTS_READ_MODE === 'LEGACY'
+      ? Promise.resolve(null)
+      : projectRef.collection('reviewAssignments').where('paperId', '==', paperId).get(),
+    env.REVIEW_ASSIGNMENTS_READ_MODE === 'CANONICAL'
+      ? Promise.resolve(null)
+      : projectRef.collection('reviewProcessPapers').doc(paperId).get(),
+    env.REVIEW_ASSIGNMENTS_READ_MODE === 'CANONICAL'
+      ? Promise.resolve(null)
+      : projectRef.collection('papers').doc(paperId).get(),
   ]);
 
-  const assignments: AssignmentData[] = newAssignments.docs.map((doc) => doc.data() as AssignmentData);
-  if (legacyAssignment.exists) assignments.push(legacyAssignment.data() as AssignmentData);
-  if (paper.exists) assignments.push(paper.data() as AssignmentData);
+  const assignments: AssignmentData[] = newAssignments?.docs.map((doc) => doc.data() as AssignmentData) || [];
+  if (legacyAssignment?.exists) assignments.push(legacyAssignment.data() as AssignmentData);
+  if (paper?.exists) assignments.push(paper.data() as AssignmentData);
 
   if (!isReviewerAssigned(reviewerId, phase, assignments)) {
     throw new ForbiddenError('Reviewer is not assigned to this paper for the requested phase', 'REVIEWER_NOT_ASSIGNED');

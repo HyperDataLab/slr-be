@@ -20,6 +20,8 @@ router.use(requireAuth);
 
 router.get('/templates', requireProjectRole('MEMBER'), controller.listTemplates);
 router.post('/templates', requireProjectRole('OWNER'), validate(createQualityTemplateSchema), controller.createTemplate);
+router.post('/templates/:templateId/checklists', requireProjectRole('OWNER'), controller.saveChecklists);
+router.post('/templates/:templateId/criteria', requireProjectRole('OWNER'), controller.saveCriteria);
 router.post('/assignments', requireProjectRole('OWNER'), validate(assignReviewersSchema), assignmentController.assign);
 
 router.get('/papers', requireProjectRole('MEMBER'), controller.listPapers);
@@ -29,6 +31,8 @@ router.post('/papers/:paperId', requireProjectRole('REVIEWER'), requireReviewerA
 router.put('/papers/:paperId/assessment', requireProjectRole('REVIEWER'), requireReviewerAssignment('QUALITY_ASSESSMENT'), validate(submitQualityAssessmentSchema), controller.submitAssessment);
 router.get('/papers/:paperId/consensus', requireProjectRole('OWNER'), controller.getConsensus);
 router.post('/papers/:paperId/resolve', requireProjectRole('OWNER'), validate(resolveQualityConsensusSchema), controller.resolveConsensus);
+router.post('/papers/:paperId/ai-decision', requireProjectRole('OWNER'), controller.aiDecision);
+router.post('/auto-resolve', requireProjectRole('OWNER'), controller.autoResolve);
 router.get('/progress', requireProjectRole('MEMBER'), controller.getProgress);
 router.get('/export', requireProjectRole('OWNER'), controller.export);
 

@@ -18,6 +18,7 @@ const envSchema = z.object({
   DEV_AUTH_REVIEWER_DISPLAY_NAME: z.string().default('Jane Doe (Reviewer)'),
   DEV_AUTH_EXTRA_USERS_JSON: z.string().optional(),
   ENABLE_COMPATIBILITY_ROUTES: booleanEnv,
+  REVIEW_ASSIGNMENTS_READ_MODE: z.enum(['LEGACY', 'DUAL', 'CANONICAL']).default('DUAL'),
 
   // CORS
   FRONTEND_URL: z.string().default('http://localhost:5173,http://localhost:3000'),

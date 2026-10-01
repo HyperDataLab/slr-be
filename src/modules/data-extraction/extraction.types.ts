@@ -26,7 +26,7 @@ export interface ExtractionRecord {
   values: Record<string, any>;
   status: 'DRAFT' | 'SUBMITTED' | 'AWAITING_CONSENSUS' | 'RESOLVED' | 'REOPENED';
   fieldConflicts?: Record<string, { reviewerValues: Record<string, any> }>;
-  comments?: Array<{ authorId: string; text: string; createdAt: string }>;
+  comments?: Array<{ authorId: string; text: string; fieldId?: string; createdAt: string }>;
   submittedAt?: string;
   resolvedBy?: string;
   createdAt: string;

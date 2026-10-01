@@ -112,6 +112,44 @@ export class ReviewProcessLifecycleService {
       return { ...next, transitioned: true, idempotent: false };
     });
   }
+
+  async update(
+    projectId: string,
+    actorId: string,
+    data: { name?: string | null; notes?: string | null },
+  ): Promise<ReviewProcessLifecycle> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const lifecycleRef = this.lifecycleRef(projectId);
+    const auditRef = projectRef.collection('auditLogs').doc();
+
+    return db.runTransaction(async (transaction) => {
+      const projectDoc = await transaction.get(projectRef);
+      if (!projectDoc.exists) throw new NotFoundError('Project not found');
+      const lifecycleDoc = await transaction.get(lifecycleRef);
+      const current = lifecycleDoc.exists
+        ? lifecycleDoc.data() as ReviewProcessLifecycle
+        : defaultLifecycle(projectId, String(projectDoc.data()?.createdAt || new Date().toISOString()));
+      const now = new Date().toISOString();
+      const next: ReviewProcessLifecycle = {
+        ...current,
+        ...(data.name !== undefined ? { name: data.name?.trim() || null } : {}),
+        ...(data.notes !== undefined ? { notes: data.notes?.trim() || null } : {}),
+        updatedAt: now,
+      };
+      transaction.set(lifecycleRef, next, { merge: true });
+      transaction.set(auditRef, {
+        id: auditRef.id,
+        projectId,
+        resourceType: 'ReviewProcessLifecycle',
+        resourceId: LIFECYCLE_ID,
+        eventType: 'REVIEW_PROCESS_UPDATED',
+        actorId,
+        changedFields: Object.keys(data),
+        timestamp: now,
+      });
+      return next;
+    });
+  }
 }
 
 export type { ReviewProcessLifecycleAction, ReviewProcessLifecycleStatus };

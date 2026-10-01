@@ -35,6 +35,20 @@ export class ReviewProcessLifecycleController {
     }
   };
 
+  update = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json({
+        success: true,
+        isSuccess: true,
+        data: await this.service.update(req.params.projectId, req.user!.uid, req.body),
+        message: 'Review process updated successfully',
+        errors: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   transition = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       res.status(200).json({
