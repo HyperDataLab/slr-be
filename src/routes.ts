@@ -118,6 +118,7 @@ reviewProcessesRouter.post(
   validate(addPapersFromFilterSettingSchema),
   reviewProcessesController.addPapersFromFilterSetting,
 );
+reviewProcessesRouter.post('/:id/reopen-phase/:phase', reviewProcessesController.reopenPhase);
 reviewProcessesRouter.get('/:id', reviewProcessesController.getOverview);
 router.use('/review-processes', reviewProcessesRouter);
 

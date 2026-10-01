@@ -53,4 +53,18 @@ export class ReviewProcessesController {
       next(error);
     }
   };
+
+  reopenPhase = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const result = await this.service.reopenPhase(
+        req.params.id,
+        req.params.phase,
+        req.user!.uid,
+        req.user!.roles?.includes('ADMIN') ?? false,
+      );
+      res.status(200).json(success(result, 'Phase reopened successfully'));
+    } catch (error) {
+      next(error);
+    }
+  };
 }
