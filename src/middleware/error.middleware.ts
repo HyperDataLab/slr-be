@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { AppError } from '../shared/errors/app-error.js';
 import { logger } from '../config/logger.js';
-import { env } from '../config/env.js';
 
 export const errorHandler = (
   err: Error | AppError,
@@ -29,14 +28,22 @@ export const errorHandler = (
     });
   }
 
+  if (err instanceof SyntaxError && 'body' in err) {
+    return res.status(400).json({
+      success: false,
+      error: {
+        code: 'INVALID_JSON',
+        message: 'Request body contains invalid JSON.',
+      },
+    });
+  }
+
   // Handle generic / unexpected errors
-  const isDev = env.NODE_ENV === 'development';
   return res.status(500).json({
     success: false,
     error: {
       code: 'INTERNAL_SERVER_ERROR',
-      message: isDev ? err.message : 'An unexpected error occurred. Please try again later.',
-      ...(isDev ? { stack: err.stack } : {}),
+      message: 'An unexpected error occurred. Please try again later.',
     },
   });
 };
