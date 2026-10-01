@@ -360,7 +360,10 @@ export class StudySelectionController {
         req.user!.uid,
         isGlobalAdmin(req),
       );
-      const submittedDecision = data.decisions[data.decisions.length - 1] || null;
+      const submittedDecision =
+        data.decisions.find((d) => d.reviewerId === req.user!.uid) ||
+        data.decisions[data.decisions.length - 1] ||
+        null;
       res.status(201).json(success(submittedDecision, 'Screening decision submitted'));
     } catch (error) {
       next(error);

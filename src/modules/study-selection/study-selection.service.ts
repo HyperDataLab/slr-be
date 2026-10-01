@@ -253,6 +253,7 @@ export class StudySelectionService {
     const statusText = status === 1 ? 'Included' : status === 2 ? 'Excluded' : status === 3 ? 'Conflict' : 'Pending';
 
     return {
+      id: paper.id,
       paperId: paper.id,
       title: paper.title,
       doi: paper.doi || null,
