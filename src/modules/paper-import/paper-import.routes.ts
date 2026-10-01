@@ -4,6 +4,7 @@ import { requireProjectRole } from '../../middleware/role.middleware.js';
 import { validate } from '../../middleware/validation.middleware.js';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { BadRequestError } from '../../shared/errors/app-error.js';
+import { paperImportUpload } from '../../middleware/upload.middleware.js';
 import { PaperImportController } from './paper-import.controller.js';
 import { crossrefImportSchema, crossrefSearchSchema, doiImportSchema } from './paper-import.schemas.js';
 
@@ -24,6 +25,8 @@ const requireBodyProjectRole = (requiredRole: 'LECTURER') => {
 };
 
 router.use(requireAuth);
+router.post('/import/ris', paperImportUpload.single('file'), requireBodyProjectRole('LECTURER'), controller.importRisFile);
+router.post('/import/bibtex', paperImportUpload.single('file'), requireBodyProjectRole('LECTURER'), controller.importBibTexFile);
 router.post('/import/doi', validate(doiImportSchema), requireBodyProjectRole('LECTURER'), controller.importByDoi);
 router.post('/import/cross-ref', validate(crossrefImportSchema), requireBodyProjectRole('LECTURER'), controller.importFromCrossref);
 

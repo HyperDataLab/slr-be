@@ -8,6 +8,7 @@ import checklistTemplatesRoutes from './modules/checklist-templates/checklist-te
 import reviewChecklistsRoutes from './modules/checklist-templates/review-checklists.routes.js';
 import usersRoutes from './modules/users/users.routes.js';
 import projectsRoutes from './modules/projects/projects.routes.js';
+import reviewNeedsRoutes from './modules/projects/review-needs.routes.js';
 import protocolRoutes from './modules/protocol/protocol.routes.js';
 import papersRoutes from './modules/papers/papers.routes.js';
 import deduplicationRoutes, { duplicatePairsRouter } from './modules/deduplication/deduplication.routes.js';

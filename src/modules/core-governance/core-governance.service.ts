@@ -59,10 +59,15 @@ const DEFAULT_QUESTION_TYPES = [
 export class CoreGovernanceService {
   // ── Review Needs ──────────────────────────────────────────────────────────
   async getReviewNeeds(projectId: string): Promise<ReviewNeedItem[]> {
-    const snapshot = await db
+    const projectSubSnapshot = await db
+      .collection('projects')
+      .doc(projectId)
       .collection('reviewNeeds')
-      .where('projectId', '==', projectId)
       .get();
+
+    const snapshot = !projectSubSnapshot.empty
+      ? projectSubSnapshot
+      : await db.collection('reviewNeeds').where('projectId', '==', projectId).get();
 
     if (snapshot.empty) {
       // Default initial need if none created yet
@@ -111,6 +116,14 @@ export class CoreGovernanceService {
     };
 
     await docRef.set(need);
+    // Also save in project subcollection for consistency with other services
+    await db
+      .collection('projects')
+      .doc(data.projectId)
+      .collection('reviewNeeds')
+      .doc(docRef.id)
+      .set(need);
+
     return need;
   }
 

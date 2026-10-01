@@ -16,9 +16,14 @@ export class ScreeningService {
     }
   ): Promise<ScreeningDecision> {
     const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+    const decisionsQuery = paperRef.collection('screeningDecisions')
+      .where('stage', '==', data.stage);
     
     return db.runTransaction(async (transaction) => {
-      const paperDoc = await transaction.get(paperRef);
+      const [paperDoc, decisionsSnapshot] = await Promise.all([
+        transaction.get(paperRef),
+        transaction.get(decisionsQuery),
+      ]);
       if (!paperDoc.exists) {
         throw new NotFoundError('Paper not found');
       }
@@ -40,15 +45,8 @@ export class ScreeningService {
         updatedAt: now,
       };
 
-      transaction.set(decisionRef, decision, { merge: true });
-
-      // Read all decisions for this stage to evaluate double-blind consensus
-      const decisionsQuery = await paperRef.collection('screeningDecisions')
-        .where('stage', '==', data.stage)
-        .get();
-
       // Collect existing decisions plus the newly set one
-      const existingDecisions = decisionsQuery.docs
+      const existingDecisions = decisionsSnapshot.docs
         .filter((d) => d.id !== decisionRef.id)
         .map((d) => d.data() as ScreeningDecision);
       
@@ -82,6 +80,7 @@ export class ScreeningService {
         }
       }
 
+      transaction.set(decisionRef, decision, { merge: true });
       transaction.update(paperRef, {
         status: nextStatus,
         isConflict,

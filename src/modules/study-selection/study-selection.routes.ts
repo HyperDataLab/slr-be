@@ -21,8 +21,10 @@ router.post('/:processId/papers/:paperId/resolve', controller.resolveConflict);
 router.get('/:processId/papers/conflict-status', controller.getConflictStatus);
 router.get('/:processId/papers/:paperId/reviewer-decisions', controller.getReviewerDecisions);
 router.get('/:processId/papers/:paperId/ai-result', controller.getAiResult);
-router.get('/:processId/title-abstract/papers', controller.getAssignmentPapers);
-router.get('/:processId/full-text/papers', controller.getAssignmentPapers);
+router.get('/:processId/title-abstract/papers', (req, res, next) =>
+  controller.getAssignmentPapers(req, res, next, 'TITLE_ABSTRACT'));
+router.get('/:processId/full-text/papers', (req, res, next) =>
+  controller.getAssignmentPapers(req, res, next, 'FULL_TEXT'));
 router.get('/:processId/assigned-papers', controller.getPapers);
 router.get('/:processId/papers', controller.getPapers);
 router.get('/:processId/papers/:paperId/status', controller.getPaperStatus);

@@ -9,6 +9,7 @@ import {
   updateDatesSchema,
   addMemberSchema,
   updateMemberRoleSchema,
+  createReviewProcessSchema,
 } from './projects.schemas.js';
 
 const router = Router();
@@ -30,6 +31,7 @@ router.post('/:projectId/complete', requireProjectRole('OWNER'), controller.comp
 router.post('/:projectId/archive', requireProjectRole('OWNER'), controller.archive);
 router.delete('/:projectId', requireProjectRole('OWNER'), controller.delete);
 router.get('/:projectId/review-processes', requireProjectRole('MEMBER'), controller.getReviewProcesses);
+router.post('/:projectId/review-processes', requireProjectRole('OWNER'), validate(createReviewProcessSchema), controller.createReviewProcess);
 router.get('/:projectId/picos', requireProjectRole('MEMBER'), controller.getPicocs);
 router.get('/:projectId/picocs', requireProjectRole('MEMBER'), controller.getPicocs);
 router.get('/:projectId/research-questions', requireProjectRole('MEMBER'), controller.getResearchQuestions);

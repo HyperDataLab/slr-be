@@ -1,9 +1,60 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { PaperImportService } from './paper-import.service.js';
+import { BadRequestError } from '../../shared/errors/app-error.js';
 
 export class PaperImportController {
   private paperImportService = new PaperImportService();
+
+  importRisFile = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const file = req.file;
+      if (!file) throw new BadRequestError('A RIS file is required', 'FILE_REQUIRED');
+      if (!file.originalname.toLowerCase().endsWith('.ris')) {
+        throw new BadRequestError('Only .ris files are supported by this endpoint', 'INVALID_FILE_TYPE');
+      }
+
+      const result = await this.paperImportService.importBibliographyFile(
+        String(req.body.projectId),
+        file.buffer.toString('utf8'),
+        'RIS',
+        typeof req.body.searchSourceId === 'string' ? req.body.searchSourceId : undefined,
+      );
+      res.status(201).json({
+        isSuccess: true,
+        data: result,
+        message: `Imported ${result.importedRecords} papers from RIS (${result.duplicateRecords} duplicates skipped)`,
+        errors: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  importBibTexFile = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const file = req.file;
+      if (!file) throw new BadRequestError('A BibTeX file is required', 'FILE_REQUIRED');
+      if (!file.originalname.toLowerCase().endsWith('.bib')) {
+        throw new BadRequestError('Only .bib files are supported by this endpoint', 'INVALID_FILE_TYPE');
+      }
+
+      const result = await this.paperImportService.importBibliographyFile(
+        String(req.body.projectId),
+        file.buffer.toString('utf8'),
+        'BIBTEX',
+        typeof req.body.searchSourceId === 'string' ? req.body.searchSourceId : undefined,
+      );
+      res.status(201).json({
+        isSuccess: true,
+        data: result,
+        message: `Imported ${result.importedRecords} papers from BibTeX (${result.duplicateRecords} duplicates skipped)`,
+        errors: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 
   importByDoi = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {

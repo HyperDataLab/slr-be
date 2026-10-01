@@ -343,6 +343,26 @@ export class ProjectsController {
     }
   };
 
+  createReviewProcess = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const process = await this.reviewProcessesService.createProjectReviewProcess(
+        req.params.projectId,
+        req.body,
+        req.user!.uid,
+        req.user!.roles?.includes('ADMIN') ?? false,
+      );
+      res.status(201).json({
+        isSuccess: true,
+        success: true,
+        data: process,
+        message: 'Review process created successfully',
+        errors: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getAiSetupDetails = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { projectId } = req.params;
