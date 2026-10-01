@@ -13,6 +13,7 @@ type StudySelectionPaper = Paper & {
   isConflict?: boolean;
   screeningStage?: 'TITLE_ABSTRACT' | 'FULL_TEXT';
   finalDecision?: 'INCLUDE' | 'EXCLUDE';
+  conflictResolvedBy?: string;
   assignedReviewers?: unknown[];
 };
 
@@ -34,6 +35,7 @@ export type StudySelectionPagination = {
   search?: string;
   year?: number;
   status?: number;
+  phase?: ScreeningDecision['stage'];
   pageNumber?: number;
   pageSize?: number;
   hasFullText?: boolean;
@@ -59,6 +61,19 @@ export function mapPaperSelectionStatus(paper: Pick<StudySelectionPaper, 'status
   if (paper.isConflict) return 3;
   if (paper.status === 'INCLUDED') return 1;
   if (paper.status === 'EXCLUDED') return 2;
+  return 0;
+}
+
+function mapPaperSelectionStatusForPhase(
+  paper: Pick<StudySelectionPaper, 'status' | 'isConflict'>,
+  phase: ScreeningDecision['stage'],
+): number {
+  if (paper.isConflict) return 3;
+  if (paper.status === 'INCLUDED') return 1;
+  if (paper.status === 'EXCLUDED') return 2;
+  // Passing Title & Abstract moves the paper to Full Text. In the first phase
+  // it is an Include decision; in Full Text it is still awaiting review.
+  if (phase === 'TITLE_ABSTRACT' && paper.status === 'SCREENING_FULL_TEXT') return 1;
   return 0;
 }
 
@@ -238,6 +253,7 @@ export class StudySelectionService {
     processId: string,
     paper: StudySelectionPaper,
     includeDecisions = true,
+    phase: ScreeningDecision['stage'] = 'TITLE_ABSTRACT',
   ) {
     const rawDecisions = includeDecisions
       ? await this.getDecisions(paper.projectId, paper.id)
@@ -254,6 +270,7 @@ export class StudySelectionService {
     const assignedReviewerIds = new Set(
       assignedReviewersList.map((reviewer) => String(reviewer.reviewerId || '')),
     );
+
 
     // Ensure any reviewer who submitted a decision is recognized in assignedReviewers
     for (const d of rawDecisions) {
@@ -275,6 +292,7 @@ export class StudySelectionService {
 
     const decisions = rawDecisions;
     const status = mapPaperSelectionStatus(paper);
+
     const finalDecision = paper.status === 'INCLUDED' ? 0 : paper.status === 'EXCLUDED' ? 1 : null;
     const statusText = status === 1 ? 'Included' : status === 2 ? 'Excluded' : status === 3 ? 'Conflict' : 'Pending';
 
@@ -349,7 +367,7 @@ export class StudySelectionService {
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
-      const status = mapPaperSelectionStatus(paper);
+      const status = mapPaperSelectionStatusForPhase(paper, options.phase || 'TITLE_ABSTRACT');
       const hasFullText = Boolean(paper.pdfUrl || paper.pdf);
 
       if (search && !searchable.includes(search)) return false;
@@ -378,7 +396,8 @@ export class StudySelectionService {
   async getAssignedPapers(processId: string, userId: string, isGlobalAdmin: boolean, options: StudySelectionPagination) {
     const context = await this.loadContext(processId, userId, isGlobalAdmin);
     const page = this.filterAndPaginate(context.assignedPapers, options);
-    const items = await Promise.all(page.items.map((paper) => this.toPaperResponse(processId, paper)));
+    const phase = options.phase || 'TITLE_ABSTRACT';
+    const items = await Promise.all(page.items.map((paper) => this.toPaperResponse(processId, paper, true, phase)));
 
     return {
       ...page,
@@ -395,7 +414,10 @@ export class StudySelectionService {
     options: StudySelectionPagination,
     stage: ScreeningStage = 'TITLE_ABSTRACT',
   ) {
-    const detailed = await this.getAssignedPapers(processId, userId, isGlobalAdmin, options);
+    const detailed = await this.getAssignedPapers(processId, userId, isGlobalAdmin, {
+      ...options,
+      phase: stage,
+    });
 
     return {
       ...detailed,
@@ -606,15 +628,22 @@ export class StudySelectionService {
     }));
   }
 
-  async getStatistics(processId: string, userId: string, isGlobalAdmin: boolean) {
+  async getStatistics(
+    processId: string,
+    userId: string,
+    isGlobalAdmin: boolean,
+    phase: ScreeningDecision['stage'] = 'TITLE_ABSTRACT',
+  ) {
     const context = await this.loadContext(processId, userId, isGlobalAdmin);
     const totalPapers = context.assignedPapers.length;
-    const includedCount = context.assignedPapers.filter((paper) => paper.status === 'INCLUDED').length;
-    const excludedCount = context.assignedPapers.filter((paper) => paper.status === 'EXCLUDED').length;
-    const conflictCount = context.assignedPapers.filter((paper) => paper.isConflict).length;
-    const inScreeningCount = context.assignedPapers.filter((paper) =>
-      paper.status === 'SCREENING_TITLE_ABSTRACT' || paper.status === 'SCREENING_FULL_TEXT'
-    ).length;
+    const statuses = await Promise.all(context.assignedPapers.map(async (paper) => {
+      const response = await this.toPaperResponse(processId, paper, true, phase);
+      return response.status;
+    }));
+    const includedCount = statuses.filter((status) => status === 1).length;
+    const excludedCount = statuses.filter((status) => status === 2).length;
+    const conflictCount = statuses.filter((status) => status === 3).length;
+    const inScreeningCount = statuses.filter((status) => status === 0).length;
 
     return {
       studySelectionProcessId: processId,
@@ -623,7 +652,7 @@ export class StudySelectionService {
       excludedCount,
       conflictCount,
       inScreeningCount,
-      pendingCount: Math.max(totalPapers - includedCount - excludedCount - inScreeningCount, 0),
+      pendingCount: inScreeningCount,
       completionPercentage: calculateSelectionCompletion(totalPapers, includedCount, excludedCount),
     };
   }
@@ -691,11 +720,17 @@ export class StudySelectionService {
     return this.getProcess(processId, userId, isGlobalAdmin);
   }
 
-  async getPaper(processId: string, paperId: string, userId: string, isGlobalAdmin: boolean) {
+  async getPaper(
+    processId: string,
+    paperId: string,
+    userId: string,
+    isGlobalAdmin: boolean,
+    phase: ScreeningDecision['stage'] = 'TITLE_ABSTRACT',
+  ) {
     const context = await this.loadContext(processId, userId, isGlobalAdmin);
     const paper = context.assignedPapers.find((item) => item.id === paperId);
     if (!paper) throw new NotFoundError('Assigned paper not found');
-    return this.toPaperResponse(processId, paper);
+    return this.toPaperResponse(processId, paper, true, phase);
   }
 
   async getPaperDecisions(processId: string, paperId: string, userId: string, isGlobalAdmin: boolean) {
@@ -708,12 +743,33 @@ export class StudySelectionService {
     return paper.status;
   }
 
-  async getConflictDetail(processId: string, paperId: string, userId: string, isGlobalAdmin: boolean) {
+  async getConflictDetail(
+    processId: string,
+    paperId: string,
+    userId: string,
+    isGlobalAdmin: boolean,
+    phase = 0,
+  ) {
     const paper = await this.getPaper(processId, paperId, userId, isGlobalAdmin);
+    const decisions = paper.decisions.filter((decision) => decision.phase === phase);
+    const assignedReviewers = (paper.assignedReviewers || []) as Array<{
+      reviewerId: string;
+      reviewerName: string;
+    }>;
+    const submittedReviewerIds = new Set(decisions.map((decision) => decision.reviewerId));
+    const assignedMembers = assignedReviewers.map((reviewer) => ({
+      projectMemberId: reviewer.reviewerId,
+      reviewerId: reviewer.reviewerId,
+      reviewerName: reviewer.reviewerName,
+    }));
+
     return {
       ...paper,
-      isFinishReview: paper.status === 1 || paper.status === 2 || paper.status === 4,
-      assignedMembers: [],
+      decisions,
+      isFinishReview:
+        assignedReviewers.length > 0 &&
+        assignedReviewers.every((reviewer) => submittedReviewerIds.has(reviewer.reviewerId)),
+      assignedMembers,
     };
   }
 
