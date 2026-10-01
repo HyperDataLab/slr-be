@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Systematic Literature Review System Backend - Node.js + TypeScript + Firebase",
   "main": "dist/server.js",
+  "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
@@ -18,6 +19,7 @@
     "axios": "^1.7.9",
     "cloudinary": "^1.41.3",
     "cors": "^2.8.5",
+    "docx": "^9.8.1",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "firebase-admin": "^13.1.0",
