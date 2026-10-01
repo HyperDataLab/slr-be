@@ -16,3 +16,4 @@ service-account.json
 .hs.json
 .mcp.json
 AGENTS.md
+.jdk21/

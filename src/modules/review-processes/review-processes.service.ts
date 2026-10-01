@@ -1,5 +1,6 @@
 import { db } from '../../config/firebase.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
+import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { isPaperPoolVisible, PapersService } from '../papers/papers.service.js';
 import type { Paper } from '../papers/papers.types.js';
 
@@ -518,5 +519,77 @@ export class ReviewProcessesService {
         existingPaperIds: result.reviewProcessSnapshot.existingPaperIds,
       },
     };
+  }
+
+  async reopenPhase(
+    reviewProcessId: string,
+    phase: string | number,
+    userId: string,
+    isGlobalAdmin = false,
+  ) {
+    const projectId = getProjectIdFromReviewProcessId(reviewProcessId);
+
+    const projectRef = db.collection('projects').doc(projectId);
+    const projectDoc = await projectRef.get();
+    if (!projectDoc.exists) {
+      throw new NotFoundError('Project not found');
+    }
+
+    if (!isGlobalAdmin) {
+      const project = projectDoc.data() as { ownerId?: unknown };
+      const memberDoc = await projectRef.collection('members').doc(userId).get();
+      const rawRole = memberDoc.exists ? memberDoc.data()?.role : (project.ownerId === userId ? 'OWNER' : null);
+      const role = normalizeProjectRole(rawRole);
+      if (role !== 'OWNER' && role !== 'LECTURER') {
+        throw new ForbiddenError('Only project owners and lecturers can reopen review phases');
+      }
+    }
+
+    const now = new Date().toISOString();
+    const phaseKey = String(phase).trim().toLowerCase();
+    const updatePayload: Record<string, any> = {};
+
+    if (phaseKey === '1' || phaseKey === 'screening' || phaseKey === 'studyselection') {
+      updatePayload.studySelection = {
+        status: 1,
+        statusText: 'InProgress',
+        completedAt: null,
+        updatedAt: now,
+      };
+    } else if (phaseKey === '2' || phaseKey === 'extraction' || phaseKey === 'dataextraction') {
+      updatePayload.dataExtraction = {
+        status: 1,
+        statusText: 'InProgress',
+        completedAt: null,
+        updatedAt: now,
+      };
+    } else if (phaseKey === '3' || phaseKey === 'quality' || phaseKey === 'qualityassessment') {
+      updatePayload.qualityAssessment = {
+        status: 1,
+        statusText: 'InProgress',
+        completedAt: null,
+        updatedAt: now,
+      };
+    } else if (phaseKey === '4' || phaseKey === 'synthesis') {
+      updatePayload.synthesis = {
+        status: 1,
+        statusText: 'InProgress',
+        completedAt: null,
+        updatedAt: now,
+      };
+    } else if (phaseKey === '0' || phaseKey === 'identification') {
+      updatePayload.identification = {
+        status: 1,
+        statusText: 'InProgress',
+        completedAt: null,
+        updatedAt: now,
+      };
+    } else {
+      throw new BadRequestError(`Unknown phase: ${phase}`, 'INVALID_PHASE');
+    }
+
+    await projectRef.set(updatePayload, { merge: true });
+
+    return this.getOverview(reviewProcessId, userId, isGlobalAdmin);
   }
 }

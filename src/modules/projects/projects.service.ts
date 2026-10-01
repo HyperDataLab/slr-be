@@ -1,15 +1,18 @@
 import { db } from '../../config/firebase.js';
 import { NotFoundError, ForbiddenError } from '../../shared/errors/app-error.js';
 import { normalizeProjectRole, ProjectRole } from '../../middleware/role.middleware.js';
+import { mergeProjectMemberIds } from './project-membership.js';
 
 export interface ProjectData {
   id: string;
   name: string;
   description?: string;
   domain?: string;
-  status: 'PLANNING' | 'IDENTIFICATION' | 'SCREENING' | 'EXTRACTION' | 'SYNTHESIS' | 'COMPLETED';
+  status: 'PLANNING' | 'IDENTIFICATION' | 'SCREENING' | 'EXTRACTION' | 'SYNTHESIS' | 'COMPLETED' | 'ARCHIVED';
   ownerId: string;
   memberUserIds: string[];
+  startDate?: string | null;
+  endDate?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -92,6 +95,8 @@ export function formatProject(p: any): ProjectData & {
     code,
     status: (typeof p.status === 'number' ? p.status : statusNumber) as any,
     statusText,
+    startDate: p.startDate || null,
+    endDate: p.endDate || null,
     ...processProgress,
     createdAt,
     modifiedAt,
@@ -150,11 +155,37 @@ export class ProjectsService {
 
   async listUserProjects(userId: string, isSystemAdmin = false): Promise<ProjectData[]> {
     const projects = db.collection('projects');
-    const snapshot = isSystemAdmin
-      ? await projects.get()
-      : await projects.where('memberUserIds', 'array-contains', userId).get();
+    if (isSystemAdmin) {
+      const snapshot = await projects.get();
+      return snapshot.docs.map((doc) => formatProject(doc.data()));
+    }
 
-    return snapshot.docs.map((doc) => formatProject(doc.data()));
+    // `memberUserIds` is a denormalized index. Older/accepted invitations can
+    // have a member document without updating that array, so use the scoped
+    // membership documents as a second source of truth as well.
+    const [indexedSnapshot, ownerSnapshot, membershipSnapshot] = await Promise.all([
+      projects.where('memberUserIds', 'array-contains', userId).get(),
+      projects.where('ownerId', '==', userId).get(),
+      db.collectionGroup('members').where('userId', '==', userId).get(),
+    ]);
+
+    const projectRefs = new Map<string, FirebaseFirestore.DocumentReference>();
+    const addProjectRefs = (snapshot: FirebaseFirestore.QuerySnapshot) => {
+      snapshot.docs.forEach((doc) => projectRefs.set(doc.id, doc.ref));
+    };
+    addProjectRefs(indexedSnapshot);
+    addProjectRefs(ownerSnapshot);
+    membershipSnapshot.docs.forEach((memberDoc) => {
+      const projectRef = memberDoc.ref.parent.parent;
+      if (projectRef) projectRefs.set(projectRef.id, projectRef);
+    });
+
+    if (!projectRefs.size) return [];
+
+    const projectDocs = await db.getAll(...Array.from(projectRefs.values()));
+    return projectDocs
+      .filter((doc) => doc.exists)
+      .map((doc) => formatProject(doc.data()));
   }
 
   async listUserProjectsWithLeaders(userId: string, isSystemAdmin = false) {
@@ -248,6 +279,58 @@ export class ProjectsService {
     return formatProject({ ...(doc.data() as ProjectData), ...updates });
   }
 
+  async updateProjectDates(
+    projectId: string,
+    data: { startDate?: string | null; endDate?: string | null }
+  ): Promise<ProjectData> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const doc = await projectRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+
+    const updates = {
+      startDate: data.startDate || null,
+      endDate: data.endDate || null,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await projectRef.update(updates);
+    return formatProject({ ...(doc.data() as ProjectData), ...updates });
+  }
+
+  async completeProject(projectId: string): Promise<ProjectData> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const doc = await projectRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+
+    const updates = {
+      status: 'COMPLETED' as const,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await projectRef.update(updates);
+    return formatProject({ ...(doc.data() as ProjectData), ...updates });
+  }
+
+  async archiveProject(projectId: string): Promise<ProjectData> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const doc = await projectRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+
+    const updates = {
+      status: 'ARCHIVED' as const,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await projectRef.update(updates);
+    return formatProject({ ...(doc.data() as ProjectData), ...updates });
+  }
+
   async activateProject(projectId: string): Promise<ProjectData> {
     const projectRef = db.collection('projects').doc(projectId);
     const doc = await projectRef.get();
@@ -326,9 +409,10 @@ export class ProjectsService {
       joinedAt: new Date().toISOString(),
     });
 
-    if (!projectData.memberUserIds.includes(newMember.userId)) {
+    const memberUserIds = mergeProjectMemberIds(projectData.memberUserIds, [newMember.userId]);
+    if (memberUserIds.length !== (Array.isArray(projectData.memberUserIds) ? projectData.memberUserIds.length : 0)) {
       batch.update(projectRef, {
-        memberUserIds: [...projectData.memberUserIds, newMember.userId],
+        memberUserIds,
         updatedAt: new Date().toISOString(),
       });
     }
@@ -388,7 +472,8 @@ export class ProjectsService {
     const batch = db.batch();
     batch.delete(memberRef);
     batch.update(projectRef, {
-      memberUserIds: projectData.memberUserIds.filter((id) => id !== targetUserId),
+      memberUserIds: (Array.isArray(projectData.memberUserIds) ? projectData.memberUserIds : [])
+        .filter((id) => id !== targetUserId),
       updatedAt: new Date().toISOString(),
     });
 
