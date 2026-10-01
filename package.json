@@ -17,15 +17,15 @@
   },
   "dependencies": {
     "axios": "^1.7.9",
-    "cloudinary": "^1.41.3",
+    "cloudinary": "^2.11.0",
     "cors": "^2.8.5",
     "docx": "^9.8.1",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "firebase-admin": "^13.1.0",
+    "firebase-admin": "^14.5.0",
     "helmet": "^8.0.0",
     "multer": "^2.4.0",
-    "multer-storage-cloudinary": "^4.0.0",
+    "multer-storage-cloudinary": "^2.2.1",
     "pino": "^9.6.0",
     "pino-pretty": "^13.0.0",
     "zod": "^3.24.2"
@@ -36,10 +36,10 @@
     "@types/multer": "^2.2.0",
     "@types/node": "^22.13.4",
     "@types/supertest": "^6.0.2",
-    "firebase-tools": "^15.32.1",
+    "firebase-tools": "^14.23.0",
     "supertest": "^7.0.0",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3",
-    "vitest": "^3.0.5"
+    "vitest": "^5.0.3"
   }
 }

@@ -51,7 +51,6 @@ import {
   addSelectedPapersSchema,
 } from './modules/review-processes/review-processes.schemas.js';
 
-import candidatePapersRoutes from './modules/papers/candidate-papers.routes.js';
 import { CandidatePapersController } from './modules/papers/candidate-papers.controller.js';
 
 const paperFulltextController = new PaperFulltextController();

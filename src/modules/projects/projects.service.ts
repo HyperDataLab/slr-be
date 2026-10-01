@@ -104,6 +104,10 @@ export function formatProject(p: any): ProjectData & {
   };
 }
 
+function formatProjectDocument(doc: FirebaseFirestore.DocumentSnapshot) {
+  return formatProject({ ...(doc.data() || {}), id: doc.id });
+}
+
 export class ProjectsService {
   async createProject(userId: string, data: { name?: string; title?: string; description?: string; domain?: string }): Promise<ProjectData> {
     const projectRef = db.collection('projects').doc();
@@ -157,7 +161,7 @@ export class ProjectsService {
     const projects = db.collection('projects');
     if (isSystemAdmin) {
       const snapshot = await projects.get();
-      return snapshot.docs.map((doc) => formatProject(doc.data()));
+      return snapshot.docs.map(formatProjectDocument);
     }
 
     // `memberUserIds` is a denormalized index. Older/accepted invitations can
@@ -185,7 +189,7 @@ export class ProjectsService {
     const projectDocs = await db.getAll(...Array.from(projectRefs.values()));
     return projectDocs
       .filter((doc) => doc.exists)
-      .map((doc) => formatProject(doc.data()));
+      .map(formatProjectDocument);
   }
 
   async listUserProjectsWithLeaders(userId: string, isSystemAdmin = false) {
@@ -257,7 +261,7 @@ export class ProjectsService {
     if (!doc.exists) {
       throw new NotFoundError(`Project with ID ${projectId} not found`);
     }
-    return formatProject(doc.data());
+    return formatProjectDocument(doc);
   }
 
   async updateProject(
@@ -276,7 +280,7 @@ export class ProjectsService {
     };
 
     await projectRef.update(updates);
-    return formatProject({ ...(doc.data() as ProjectData), ...updates });
+    return formatProject({ ...(doc.data() as ProjectData), ...updates, id: doc.id });
   }
 
   async updateProjectDates(
@@ -296,7 +300,7 @@ export class ProjectsService {
     };
 
     await projectRef.update(updates);
-    return formatProject({ ...(doc.data() as ProjectData), ...updates });
+    return formatProject({ ...(doc.data() as ProjectData), ...updates, id: doc.id });
   }
 
   async completeProject(projectId: string): Promise<ProjectData> {
@@ -312,7 +316,7 @@ export class ProjectsService {
     };
 
     await projectRef.update(updates);
-    return formatProject({ ...(doc.data() as ProjectData), ...updates });
+    return formatProject({ ...(doc.data() as ProjectData), ...updates, id: doc.id });
   }
 
   async archiveProject(projectId: string): Promise<ProjectData> {
@@ -328,7 +332,7 @@ export class ProjectsService {
     };
 
     await projectRef.update(updates);
-    return formatProject({ ...(doc.data() as ProjectData), ...updates });
+    return formatProject({ ...(doc.data() as ProjectData), ...updates, id: doc.id });
   }
 
   async activateProject(projectId: string): Promise<ProjectData> {
@@ -342,7 +346,7 @@ export class ProjectsService {
     const status = getActivatedProjectStatus(project.status);
 
     if (status === project.status) {
-      return formatProject(project);
+      return formatProject({ ...project, id: doc.id });
     }
 
     const updates = {
@@ -351,7 +355,7 @@ export class ProjectsService {
     };
 
     await projectRef.update(updates);
-    return formatProject({ ...project, ...updates });
+    return formatProject({ ...project, ...updates, id: doc.id });
   }
 
   async deleteProject(projectId: string, userId: string, isSystemAdmin = false): Promise<void> {

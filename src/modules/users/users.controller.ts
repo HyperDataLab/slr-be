@@ -24,11 +24,21 @@ export class UsersController {
   getMe = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const uid = req.user!.uid;
-      const user = await this.usersService.getUser(uid);
+      let user = await this.usersService.getUser(uid);
 
       if (!user) {
-        throw new NotFoundError('User profile not found in database');
+        // A valid authenticated account can exist before its Firestore profile
+        // (for example, a development quick-login account). Provision it from
+        // the verified identity so the first profile request succeeds.
+        await this.usersService.syncUser(uid, {
+          email: req.user!.email || '',
+          displayName: req.user!.displayName,
+          globalRole: req.user!.roles?.includes('ADMIN') ? 'ADMIN' : 'USER',
+        });
+        user = await this.usersService.getUser(uid);
       }
+
+      if (!user) throw new NotFoundError('User profile could not be created');
 
       res.status(200).json({
         success: true,

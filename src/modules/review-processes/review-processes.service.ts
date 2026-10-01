@@ -57,6 +57,14 @@ export function buildReviewProcessOverview(
   assignments: ReviewProcessAssignment[],
   papers: ReviewProcessPaper[],
   now = new Date().toISOString(),
+  qualityAssessmentStatistics?: {
+    totalPapers: number;
+    highQualityPapers: number;
+    lowQualityPapers: number;
+    inProgressPapers: number;
+    notStartedPapers: number;
+    hasSetupCriteria: boolean;
+  },
 ) {
   const paperIds = Array.from(
     new Set(
@@ -215,7 +223,15 @@ export function buildReviewProcessOverview(
       completedAt: qualityAssessmentCompletedAt,
       createdAt,
       modifiedAt: String(project.updatedAt || createdAt),
-      qualityStatistics: null,
+      qualityStatistics: {
+        qualityAssessmentProcessId: `qa_${projectId}`,
+        totalPapers: qualityAssessmentStatistics?.totalPapers ?? finalIncludedCount,
+        highQualityPapers: qualityAssessmentStatistics?.highQualityPapers ?? 0,
+        lowQualityPapers: qualityAssessmentStatistics?.lowQualityPapers ?? 0,
+        inProgressPapers: qualityAssessmentStatistics?.inProgressPapers ?? 0,
+        notStartedPapers: qualityAssessmentStatistics?.notStartedPapers ?? finalIncludedCount,
+        hasSetupCriteria: qualityAssessmentStatistics?.hasSetupCriteria ?? false,
+      },
     },
     dataExtractionProcess: {
       id: `de_${projectId}`,
@@ -335,20 +351,63 @@ export class ReviewProcessesService {
       userId,
       isGlobalAdmin,
     );
-    const [assignmentsSnapshot, papersSnapshot] = await Promise.all([
+    const [assignmentsSnapshot, papersSnapshot, templatesSnapshot] = await Promise.all([
       projectRef.collection(ASSIGNMENT_COLLECTION).get(),
       projectRef.collection('papers').get(),
+      projectRef.collection('qualityTemplates').get(),
     ]);
+
+    const assignments = assignmentsSnapshot.docs.map((doc) => doc.data() as ReviewProcessAssignment);
+    const papers = papersSnapshot.docs.map((doc) => ({
+      ...(doc.data() as Omit<ReviewProcessPaper, 'id'>),
+      id: String((doc.data() as { id?: unknown }).id || doc.id),
+    }));
+    const processPaperIds = new Set(
+      assignments
+        .map((assignment) => String(assignment.paperId || assignment.id || '').trim())
+        .filter(Boolean),
+    );
+    const includedPapers = papersSnapshot.docs.filter((doc) => {
+      const data = doc.data() as ReviewProcessPaper & { id?: unknown };
+      const paperId = String(data.id || doc.id);
+      return processPaperIds.has(paperId) && data.status === 'INCLUDED' && data.isDuplicate !== true;
+    });
+    const assessmentSnapshots = await Promise.all(includedPapers.map((paperDoc) =>
+      paperDoc.ref.collection('qualityAssessments').get(),
+    ));
+    let highQualityPapers = 0;
+    let lowQualityPapers = 0;
+    let inProgressPapers = 0;
+    let notStartedPapers = 0;
+    includedPapers.forEach((paperDoc, index) => {
+      const paper = paperDoc.data() as { qualityResolution?: { finalDecision?: unknown } };
+      const rawDecision = paper.qualityResolution?.finalDecision;
+      const finalDecision = Number(rawDecision);
+      if ((rawDecision === 0 || rawDecision === 1 || rawDecision === '0' || rawDecision === '1')) {
+        if (finalDecision === 1) highQualityPapers += 1;
+        else lowQualityPapers += 1;
+      } else if (assessmentSnapshots[index].empty) {
+        notStartedPapers += 1;
+      } else {
+        inProgressPapers += 1;
+      }
+    });
 
     return buildReviewProcessOverview(
       reviewProcessId,
       projectId,
       project,
-      assignmentsSnapshot.docs.map((doc) => doc.data() as ReviewProcessAssignment),
-      papersSnapshot.docs.map((doc) => ({
-        ...(doc.data() as Omit<ReviewProcessPaper, 'id'>),
-        id: String((doc.data() as { id?: unknown }).id || doc.id),
-      })),
+      assignments,
+      papers,
+      new Date().toISOString(),
+      {
+        totalPapers: includedPapers.length,
+        highQualityPapers,
+        lowQualityPapers,
+        inProgressPapers,
+        notStartedPapers,
+        hasSetupCriteria: !templatesSnapshot.empty,
+      },
     );
   }
 

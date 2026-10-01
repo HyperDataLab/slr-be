@@ -43,18 +43,18 @@ export const requireProjectRole = (requiredRole: RequiredProjectRole) => {
         return next(new NotFoundError('Project ID is required in URL'));
       }
 
+      const projectRef = db.collection('projects').doc(projectId);
+      const projectDoc = await projectRef.get();
+      if (!projectDoc.exists) {
+        return next(new NotFoundError(`Project with ID ${projectId} not found`));
+      }
+
       // Query member record in Firestore
-      const memberDoc = await db
-        .collection('projects')
-        .doc(projectId)
-        .collection('members')
-        .doc(user.uid)
-        .get();
+      const memberDoc = await projectRef.collection('members').doc(user.uid).get();
 
       if (!memberDoc.exists) {
         // Also check if user is the direct project owner on the project document
-        const projectDoc = await db.collection('projects').doc(projectId).get();
-        if (projectDoc.exists && projectDoc.data()?.ownerId === user.uid) {
+        if (projectDoc.data()?.ownerId === user.uid) {
           req.projectContext = {
             projectId,
             role: 'OWNER',
