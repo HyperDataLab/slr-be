@@ -4,14 +4,14 @@
 
 | Role | Scope | Responsibilities |
 | --- | --- | --- |
-| `ADMIN` | System | Manages the system, can create projects, and receives owner-level access in every project. |
-| `OWNER` | Project | The project creator. Manages project settings, members, and workflow configuration. |
+| `ADMIN` | System | Manages the system and receives owner-level access in every project. |
+| `OWNER` | Project | The current project leader. Manages project settings, members, and workflow configuration. |
 | `LECTURER` | Project | Searches literature, imports papers, uploads full text, and contributes extraction and synthesis work. |
 | `REVIEWER` | Project | Reviews papers and submits screening or quality decisions, including accept/reject votes. |
 
 All project roles can read project data. Owner and system Admin have all project permissions. Lecturer and Reviewer permissions are separate; neither role inherits the other's write access.
 
-Only system Admin can create a project. The creator is stored as `ownerId` and receives the `OWNER` project membership. The creator cannot be demoted or invited into a different role.
+Any authenticated researcher can create a project. The creator is stored as `ownerId` and receives the `OWNER` project membership. A project owner can transfer leadership to an existing member; the new leader becomes `ownerId` and the previous owner is moved to `REVIEWER`. The active owner cannot be demoted or removed until leadership is transferred.
 
 ## Existing project data
 

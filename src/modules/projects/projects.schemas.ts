@@ -42,6 +42,6 @@ export const updateMemberRoleSchema = z.object({
     userId: z.string().min(1),
   }),
   body: z.object({
-    role: z.enum(['LECTURER', 'REVIEWER']),
+    role: z.enum(['OWNER', 'LECTURER', 'REVIEWER']),
   }),
 });

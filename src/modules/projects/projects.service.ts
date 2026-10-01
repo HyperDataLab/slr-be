@@ -18,6 +18,25 @@ export function getActivatedProjectStatus(status: ProjectData['status']): Projec
   return status === 'PLANNING' ? 'IDENTIFICATION' : status;
 }
 
+const PROJECT_ROLE_NUMBERS: Record<ProjectRole, number> = {
+  OWNER: 1,
+  LECTURER: 2,
+  REVIEWER: 3,
+};
+
+export function formatProjectForMember<T extends ProjectData>(
+  project: T,
+  roleValue: unknown,
+) {
+  const role = normalizeProjectRole(roleValue);
+  return {
+    ...project,
+    role: role ? PROJECT_ROLE_NUMBERS[role] : null,
+    roleText: role || 'UNKNOWN',
+    isLeader: role === 'OWNER',
+  };
+}
+
 const REVIEW_PHASES = [
   'identification',
   'studySelection',
@@ -140,29 +159,66 @@ export class ProjectsService {
 
   async listUserProjectsWithLeaders(userId: string, isSystemAdmin = false) {
     const projects = await this.listUserProjects(userId, isSystemAdmin);
-    const ownerIds = Array.from(new Set(projects.map((project) => project.ownerId).filter(Boolean)));
-    if (!ownerIds.length) return projects;
+    if (!projects.length) return projects;
 
-    const ownerDocs = await db.getAll(...ownerIds.map((ownerId) => db.collection('users').doc(ownerId)));
+    const ownerIds = Array.from(new Set(projects.map((project) => project.ownerId).filter(Boolean)));
+    const [ownerDocs, memberDocs] = await Promise.all([
+      ownerIds.length
+        ? db.getAll(...ownerIds.map((ownerId) => db.collection('users').doc(ownerId)))
+        : Promise.resolve([]),
+      db.getAll(...projects.map((project) =>
+        db.collection('projects').doc(project.id).collection('members').doc(userId),
+      )),
+    ]);
     const ownersById = new Map(ownerDocs.map((doc) => [doc.id, doc.data() || {}]));
+    const membersByProjectId = new Map(projects.map((project, index) => [
+      project.id,
+      memberDocs[index]?.exists ? normalizeProjectRole(memberDocs[index].data()?.role) : null,
+    ]));
 
     return projects.map((project) => {
-      if (!project.ownerId) return project;
       const owner = ownersById.get(project.ownerId) || {};
       const email = String(owner.email || '');
       const username = String(owner.username || (email ? email.split('@')[0] : project.ownerId));
       const fullName = String(owner.fullName || owner.displayName || owner.name || username || 'Project owner');
+      const leader = project.ownerId ? {
+        userId: project.ownerId,
+        fullName,
+        username,
+        email,
+      } : undefined;
+      const role = isSystemAdmin
+        ? 'OWNER'
+        : membersByProjectId.get(project.id) || (project.ownerId === userId ? 'OWNER' : null);
 
       return {
-        ...project,
+        ...formatProjectForMember(project, role),
+        ...(leader ? { leader } : {}),
+      };
+    });
+  }
+
+  async getProjectForMember(projectId: string, userId: string, isSystemAdmin = false) {
+    const project = await this.getProject(projectId);
+    const [member, ownerDoc] = await Promise.all([
+      isSystemAdmin ? Promise.resolve({ role: 'OWNER' as const }) : this.getMember(projectId, userId),
+      project.ownerId ? db.collection('users').doc(project.ownerId).get() : Promise.resolve(null),
+    ]);
+    const owner = ownerDoc?.data() || {};
+    const email = String(owner.email || '');
+    const username = String(owner.username || (email ? email.split('@')[0] : project.ownerId));
+
+    return {
+      ...formatProjectForMember(project, member?.role || (project.ownerId === userId ? 'OWNER' : null)),
+      ...(project.ownerId ? {
         leader: {
           userId: project.ownerId,
-          fullName,
+          fullName: String(owner.fullName || owner.displayName || owner.name || username || 'Project owner'),
           username,
           email,
         },
-      };
-    });
+      } : {}),
+    };
   }
 
   async getProject(projectId: string): Promise<ProjectData> {
@@ -282,26 +338,34 @@ export class ProjectsService {
   }
 
   async updateMemberRole(projectId: string, targetUserId: string, role: ProjectRole) {
-    const projectDoc = await db.collection('projects').doc(projectId).get();
-    if (!projectDoc.exists) throw new NotFoundError('Project not found');
-    if (projectDoc.data()?.ownerId === targetUserId) {
-      throw new ForbiddenError('The project creator must remain the project owner');
-    }
+    const projectRef = db.collection('projects').doc(projectId);
+    const memberRef = projectRef.collection('members').doc(targetUserId);
+    const now = new Date().toISOString();
 
-    const memberRef = db
-      .collection('projects')
-      .doc(projectId)
-      .collection('members')
-      .doc(targetUserId);
+    await db.runTransaction(async (transaction) => {
+      const projectDoc = await transaction.get(projectRef);
+      if (!projectDoc.exists) throw new NotFoundError('Project not found');
 
-    const doc = await memberRef.get();
-    if (!doc.exists) {
-      throw new NotFoundError('Member not found in project');
-    }
+      const memberDoc = await transaction.get(memberRef);
+      if (!memberDoc.exists) throw new NotFoundError('Member not found in project');
 
-    await memberRef.update({
-      role,
-      updatedAt: new Date().toISOString(),
+      const currentOwnerId = String(projectDoc.data()?.ownerId || '');
+      if (role === 'OWNER' && currentOwnerId !== targetUserId) {
+        const previousOwnerRef = currentOwnerId
+          ? projectRef.collection('members').doc(currentOwnerId)
+          : null;
+        if (previousOwnerRef) {
+          const previousOwnerDoc = await transaction.get(previousOwnerRef);
+          if (previousOwnerDoc.exists) {
+            transaction.update(previousOwnerRef, { role: 'REVIEWER', updatedAt: now });
+          }
+        }
+        transaction.update(projectRef, { ownerId: targetUserId, updatedAt: now });
+      } else if (role !== 'OWNER' && currentOwnerId === targetUserId) {
+        throw new ForbiddenError('Assign another project leader before changing the current leader role');
+      }
+
+      transaction.update(memberRef, { role, updatedAt: now });
     });
 
     return { userId: targetUserId, role };

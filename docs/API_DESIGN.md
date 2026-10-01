@@ -36,6 +36,10 @@ Standard JSON Envelope:
 - `GET /api/projects/:projectId` - Get project details.
 - `PUT /api/projects/:projectId` - Update project details.
 - `DELETE /api/projects/:projectId` - Delete project (Owner only).
+- `POST /api/projects/:projectId/activate` - Activate a draft project (Owner only).
+- Project list and detail responses include the caller's `role` (1 Owner, 2 Lecturer, 3 Reviewer), `roleText`, `isLeader`, and the project's `leader` summary.
+- `GET /api/projects/:projectId/my-membership` - Get the caller's project role, including `roleNumber`, `roleText`, and `isLeader`.
+- `PUT /api/projects/:projectId/members/:userId` - Change a member role; setting `OWNER` transfers project leadership to that member.
 
 ### Review Process Compatibility
 - `GET /api/review-processes/:reviewProcessId` - Get the live review-process overview, including assigned, included, and excluded paper totals.

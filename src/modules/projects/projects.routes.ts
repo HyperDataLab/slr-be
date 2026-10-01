@@ -2,7 +2,6 @@ import { Router } from 'express';
 import { ProjectsController } from './projects.controller.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireProjectRole } from '../../middleware/role.middleware.js';
-import { requireGlobalAdmin } from '../../middleware/global-admin.middleware.js';
 import { validate } from '../../middleware/validation.middleware.js';
 import {
   createProjectSchema,
@@ -20,7 +19,8 @@ router.use(requireAuth);
 router.get('/', controller.list);
 router.get('/my', controller.list);
 router.get('/export/excel', controller.exportExcel);
-router.post('/', requireGlobalAdmin, validate(createProjectSchema), controller.create);
+// Any authenticated researcher can create a project; the creator becomes its owner.
+router.post('/', validate(createProjectSchema), controller.create);
 router.get('/:projectId', requireProjectRole('MEMBER'), controller.getById);
 router.put('/:projectId', requireProjectRole('OWNER'), validate(updateProjectSchema), controller.update);
 router.post('/:projectId/activate', requireProjectRole('OWNER'), controller.activate);

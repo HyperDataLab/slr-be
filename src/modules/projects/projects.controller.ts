@@ -1,6 +1,6 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
-import { ProjectsService, formatProject } from './projects.service.js';
+import { ProjectsService, formatProject, formatProjectForMember } from './projects.service.js';
 import { NotFoundError } from '../../shared/errors/app-error.js';
 import { env } from '../../config/env.js';
 import { AISetupService } from '../ai-setup/ai-setup.service.js';
@@ -23,7 +23,7 @@ export class ProjectsController {
         success: true,
         message: 'Project created successfully',
         errors: null,
-        data: formatProject(project),
+        data: formatProjectForMember(formatProject(project), 'OWNER'),
       });
     } catch (error) {
       next(error);
@@ -116,8 +116,12 @@ export class ProjectsController {
   getById = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { projectId } = req.params;
-      const project = await this.projectsService.getProject(projectId);
-      res.status(200).json({ success: true, data: project });
+      const project = await this.projectsService.getProjectForMember(
+        projectId,
+        req.user!.uid,
+        req.user!.roles?.includes('ADMIN') ?? false,
+      );
+      res.status(200).json({ success: true, isSuccess: true, data: project });
     } catch (error) {
       next(error);
     }
@@ -127,7 +131,11 @@ export class ProjectsController {
     try {
       const { projectId } = req.params;
       const updated = await this.projectsService.updateProject(projectId, req.body);
-      res.status(200).json({ success: true, data: updated });
+      res.status(200).json({
+        success: true,
+        isSuccess: true,
+        data: formatProjectForMember(formatProject(updated), 'OWNER'),
+      });
     } catch (error) {
       next(error);
     }
@@ -140,7 +148,7 @@ export class ProjectsController {
       res.status(200).json({
         isSuccess: true,
         success: true,
-        data: formatProject(project),
+        data: formatProjectForMember(formatProject(project), 'OWNER'),
       });
     } catch (error) {
       next(error);
@@ -235,10 +243,12 @@ export class ProjectsController {
       const { projectId } = req.params;
       const userId = req.user!.uid;
       const isSystemAdmin = req.user!.roles?.includes('ADMIN') ?? false;
-      const member = isSystemAdmin
-        ? { userId, role: 'OWNER' as const, email: req.user!.email || '', joinedAt: '' }
-        : await this.projectsService.getMember(projectId, userId);
-      if (!member) {
+      const [project, member] = await Promise.all([
+        this.projectsService.getProject(projectId),
+        isSystemAdmin ? Promise.resolve(null) : this.projectsService.getMember(projectId, userId),
+      ]);
+      const role = isSystemAdmin || project.ownerId === userId ? 'OWNER' : member?.role;
+      if (!role) {
         throw new NotFoundError('Member not found in project');
       }
       const roleNumberMap: Record<string, number> = {
@@ -251,9 +261,10 @@ export class ProjectsController {
         success: true,
         isSuccess: true,
         data: {
-          role: member.role,
-          roleNumber: roleNumberMap[member.role] || 3,
-          roleText: member.role,
+          role,
+          roleNumber: roleNumberMap[role] || 3,
+          roleText: role,
+          isLeader: role === 'OWNER',
         },
       });
     } catch (error) {

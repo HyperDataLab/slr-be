@@ -13,10 +13,10 @@
 
 ### Project-Level Roles
 
-- `OWNER`: project creator; manages project settings, membership, and workflow configuration.
+- `OWNER`: current project leader; manages project settings, membership, and workflow configuration.
 - `LECTURER`: searches and imports research papers, uploads full text, and contributes extraction/synthesis data.
 - `REVIEWER`: reviews imported papers and submits screening/quality decisions, including accept or reject votes.
-- `ADMIN` is a global system role. It has owner-level access across projects and is the only role that can create projects.
+- `ADMIN` is a global system role with owner-level access across projects. Any authenticated researcher can create a project; its creator becomes the initial `OWNER`.
 
 New project membership records use only `OWNER`, `LECTURER`, or `REVIEWER`. Legacy project `ADMIN` records are treated as `OWNER`; unrecognized role values are denied.
 - `OWNER`: Full control over the project, including deletion and member management.
