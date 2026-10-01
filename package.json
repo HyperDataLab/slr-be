@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Systematic Literature Review System Backend - Node.js + TypeScript + Firebase",
   "main": "dist/server.js",
+  "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
