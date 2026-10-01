@@ -26,6 +26,7 @@ import invitationsRoutes from './modules/invitations/invitations.routes.js';
 import coreGovernanceRoutes from './modules/core-governance/core-governance.routes.js';
 import paperImportRoutes, { worksRouter as paperWorksRoutes } from './modules/paper-import/paper-import.routes.js';
 import paperDiscoveryRoutes from './modules/papers/paper-discovery.routes.js';
+import candidatePapersRoutes, { paperCandidateRouter } from './modules/papers/candidate-papers.routes.js';
 import paperPoolRoutes, { paperPoolTopLevelRoutes } from './modules/paper-pool/paper-pool.routes.js';
 import phaseCompatibilityRoutes from './modules/compatibility/phase-compatibility.routes.js';
 import {
@@ -50,9 +51,13 @@ import {
   addSelectedPapersSchema,
 } from './modules/review-processes/review-processes.schemas.js';
 
+import candidatePapersRoutes from './modules/papers/candidate-papers.routes.js';
+import { CandidatePapersController } from './modules/papers/candidate-papers.controller.js';
+
 const paperFulltextController = new PaperFulltextController();
 const screeningController = new ScreeningController();
 const papersController = new PapersController();
+const candidatePapersController = new CandidatePapersController();
 const reviewProcessesController = new ReviewProcessesController();
 const masterSourcesController = new MasterSourcesController();
 
@@ -91,8 +96,14 @@ router.use('/data-extraction-processes', dataExtractionProcessesRouter);
 router.use(phaseCompatibilityRoutes);
 // Legacy paper import/search contract used by the current frontend.
 router.post('/papers/assign', requireAuth, validate(assignPapersSchema), papersController.assign);
+router.use('/papers', paperCandidateRouter);
+router.use('/candidate-papers', candidatePapersRoutes);
 router.use('/papers', paperImportRoutes);
 router.use('/papers', paperDiscoveryRoutes);
+router.get('/papers/:paperId/candidates', requireAuth, candidatePapersController.getCandidatesByPaperId);
+router.get('/papers/:paperId/candidate-papers', requireAuth, candidatePapersController.getCandidatesByPaperId);
+router.post('/papers/:paperId/extract-references', requireAuth, candidatePapersController.extractReferences);
+router.use('/candidate-papers', candidatePapersRoutes);
 router.get('/papers/:paperId', requireAuth, papersController.getByIdGlobal);
 router.use('/works', paperWorksRoutes);
 router.use('/', paperPoolTopLevelRoutes);
@@ -119,6 +130,8 @@ reviewProcessesRouter.post(
   reviewProcessesController.addPapersFromFilterSetting,
 );
 reviewProcessesRouter.post('/:id/reopen-phase/:phase', reviewProcessesController.reopenPhase);
+reviewProcessesRouter.post('/:id/start', reviewProcessesController.start);
+reviewProcessesRouter.post('/:id/complete', reviewProcessesController.complete);
 reviewProcessesRouter.get('/:id', reviewProcessesController.getOverview);
 router.use('/review-processes', reviewProcessesRouter);
 
@@ -163,6 +176,7 @@ router.use('/projects', projectsRoutes);
 router.use('/projects/:projectId/protocol', protocolRoutes);
 router.use('/projects/:projectId', checklistTemplateRoutes);
 router.use('/projects/:projectId/papers', papersRoutes);
+router.use('/project/:projectId/papers', papersRoutes);
 router.use('/projects/:projectId', paperPoolRoutes);
 router.use('/projects/:projectId', duplicatePairsRouter);
 router.use('/projects/:projectId/deduplication', deduplicationRoutes);
