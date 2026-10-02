@@ -1,6 +1,5 @@
 import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { db } from '../../config/firebase.js';
-import type { Query } from 'firebase-admin/firestore';
 import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
 import { Paper, PaperStatus } from './papers.types.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';

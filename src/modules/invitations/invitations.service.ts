@@ -3,7 +3,6 @@ import type { Query } from 'firebase-admin/firestore';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { ProjectRole } from '../../middleware/role.middleware.js';
 import { mergeProjectMemberIds } from '../projects/project-membership.js';
-import type { Query } from 'firebase-admin/firestore';
 
 export class InvitationsService {
   async getInvitationsFrom(projectId: string, status?: number) {
