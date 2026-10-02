@@ -6,7 +6,8 @@ dotenv.config();
 const booleanEnv = z.enum(['true', 'false']).default('false').transform((value) => value === 'true');
 
 const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  // Missing deployment configuration must never enable development auth.
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
   PORT: z.coerce.number().default(5000),
   DEV_AUTH_ENABLED: booleanEnv,
   DEV_AUTH_UID: z.string().optional(),
