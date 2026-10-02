@@ -154,7 +154,7 @@ export class ScreeningService {
 
     // If user is regular REVIEWER and less than 2 decisions exist, only show own decision
     if (userRole === 'REVIEWER' && requestingUserId) {
-      const ownDecisions = decisions.filter((d) => d.reviewerId === requestingUserId);
+      const ownDecisions = decisions.filter((d: ScreeningDecision) => d.reviewerId === requestingUserId);
       return ownDecisions;
     }
 
