@@ -2,7 +2,13 @@ import { db } from '../../config/firebase.js';
 import { NotFoundError, ForbiddenError } from '../../shared/errors/app-error.js';
 import { normalizeProjectRole, ProjectRole } from '../../middleware/role.middleware.js';
 import { mergeProjectMemberIds } from './project-membership.js';
-import type { DocumentSnapshot, QueryDocumentSnapshot, Transaction } from 'firebase-admin/firestore';
+import type {
+  DocumentReference,
+  DocumentSnapshot,
+  QueryDocumentSnapshot,
+  QuerySnapshot,
+  Transaction,
+} from 'firebase-admin/firestore';
 
 export interface ProjectData {
   id: string;
@@ -105,7 +111,7 @@ export function formatProject(p: any): ProjectData & {
   };
 }
 
-function formatProjectDocument(doc: FirebaseFirestore.DocumentSnapshot) {
+function formatProjectDocument(doc: DocumentSnapshot) {
   return formatProject({ ...(doc.data() || {}), id: doc.id });
 }
 
@@ -174,9 +180,9 @@ export class ProjectsService {
       db.collectionGroup('members').where('userId', '==', userId).get(),
     ]);
 
-    const projectRefs = new Map<string, FirebaseFirestore.DocumentReference>();
-    const addProjectRefs = (snapshot: FirebaseFirestore.QuerySnapshot) => {
-      snapshot.docs.forEach((doc) => projectRefs.set(doc.id, doc.ref));
+    const projectRefs = new Map<string, DocumentReference>();
+    const addProjectRefs = (snapshot: QuerySnapshot) => {
+      snapshot.docs.forEach((doc: QueryDocumentSnapshot) => projectRefs.set(doc.id, doc.ref));
     };
     addProjectRefs(indexedSnapshot);
     addProjectRefs(ownerSnapshot);
