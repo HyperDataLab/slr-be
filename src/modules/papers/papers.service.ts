@@ -4,6 +4,7 @@ import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
 import { Paper, PaperStatus } from './papers.types.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { DeduplicationService } from '../deduplication/deduplication.service.js';
+import type { DocumentSnapshot, Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
 export function hasSelectedPoolFilter(value?: string): boolean {
   const normalized = value?.trim().toLowerCase();
@@ -69,21 +70,21 @@ export class PapersService {
     ]);
 
     const missingPaperIds = paperSnapshots
-      .map((snapshot, index) => snapshot.exists ? null : paperIds[index])
-      .filter((paperId): paperId is string => Boolean(paperId));
+      .map((snapshot: DocumentSnapshot, index: number) => snapshot.exists ? null : paperIds[index])
+      .filter((paperId: string | null): paperId is string => Boolean(paperId));
     if (missingPaperIds.length) {
       throw new NotFoundError(`Paper not found: ${missingPaperIds.join(', ')}`);
     }
 
     const missingMemberIds = memberSnapshots
-      .map((snapshot, index) => (snapshot.exists || project.ownerId === memberIds[index] ? null : memberIds[index]))
-      .filter((memberId): memberId is string => Boolean(memberId));
+      .map((snapshot: DocumentSnapshot, index: number) => (snapshot.exists || project.ownerId === memberIds[index] ? null : memberIds[index]))
+      .filter((memberId: string | null): memberId is string => Boolean(memberId));
     if (missingMemberIds.length) {
       throw new NotFoundError(`Project member not found: ${missingMemberIds.join(', ')}`);
     }
 
     const projectOwnerId = String(projectDoc.data()?.ownerId || '');
-    const assignedRoles = memberSnapshots.map((snapshot, index) => {
+    const assignedRoles = memberSnapshots.map((snapshot: DocumentSnapshot, index: number) => {
       const rawRole = snapshot.exists
         ? snapshot.data()?.role
         : projectOwnerId === memberIds[index]
@@ -93,7 +94,7 @@ export class PapersService {
     });
     const targetRole = assignedRoles[0];
     const invalidReviewerIds = memberSnapshots
-      .map((snapshot, index) => {
+      .map((snapshot: DocumentSnapshot, index: number) => {
         const role = assignedRoles[index];
         const globalRole = String(userSnapshots[index].data()?.globalRole || '').toUpperCase();
         return role !== null &&
@@ -104,7 +105,7 @@ export class PapersService {
           ? null
           : memberIds[index];
       })
-      .filter((memberId): memberId is string => Boolean(memberId));
+      .filter((memberId: string | null): memberId is string => Boolean(memberId));
     if (invalidReviewerIds.length) {
       throw new BadRequestError(
         `Assignments must use two members with the same LECTURER or REVIEWER role: ${invalidReviewerIds.join(', ')}`,
@@ -113,8 +114,8 @@ export class PapersService {
     }
 
     const missingAssignments = assignmentSnapshots
-      .map((snapshot, index) => snapshot.exists ? null : paperIds[index])
-      .filter((paperId): paperId is string => Boolean(paperId));
+      .map((snapshot: DocumentSnapshot, index: number) => snapshot.exists ? null : paperIds[index])
+      .filter((paperId: string | null): paperId is string => Boolean(paperId));
     if (missingAssignments.length) {
       throw new BadRequestError(
         `Paper is not assigned to this review process: ${missingAssignments.join(', ')}`,
@@ -124,7 +125,7 @@ export class PapersService {
 
     const now = new Date().toISOString();
     const batch = db.batch();
-    assignmentSnapshots.forEach((snapshot) => {
+    assignmentSnapshots.forEach((snapshot: DocumentSnapshot) => {
       batch.update(snapshot.ref, {
         reviewerIds: memberIds,
         memberIds,
@@ -255,7 +256,7 @@ export class PapersService {
     projectId: string,
     options: { status?: PaperStatus; limit?: number; cursor?: string }
   ): Promise<PaginatedResult<Paper>> {
-    let query: FirebaseFirestore.Query = db
+    let query: Query = db
       .collection('projects')
       .doc(projectId)
       .collection('papers')
@@ -285,7 +286,7 @@ export class PapersService {
     const hasMore = snapshot.docs.length > pageSize;
     const docs = hasMore ? snapshot.docs.slice(0, pageSize) : snapshot.docs;
 
-    const items = docs.map((doc) => doc.data() as Paper);
+    const items = docs.map((doc: QueryDocumentSnapshot) => doc.data() as Paper);
     const nextCursor = hasMore && docs.length > 0 ? docs[docs.length - 1].id : undefined;
 
     return {
@@ -323,12 +324,12 @@ export class PapersService {
     const recentlyImportedCutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
 
     const filtered = snapshot.docs
-      .map((doc) => doc.data() as Paper)
-      .filter((paper) => {
+      .map((doc: QueryDocumentSnapshot) => doc.data() as Paper)
+      .filter((paper: Paper) => {
         if (!isPaperPoolVisible(paper)) return false;
 
         const authors = (paper.authors || [])
-          .map((author) => typeof author === 'string' ? author : author.name)
+          .map((author: Paper['authors'][number]) => typeof author === 'string' ? author : author.name)
           .join(' ')
           .toLowerCase();
         const searchableText = [paper.title, paper.abstract, paper.doi, authors]
@@ -358,10 +359,10 @@ export class PapersService {
     const totalCount = filtered.length;
     const totalPages = Math.max(Math.ceil(totalCount / pageSize), 1);
     const start = (pageNumber - 1) * pageSize;
-    const items = filtered.slice(start, start + pageSize).map((paper) => ({
+    const items = filtered.slice(start, start + pageSize).map((paper: Paper) => ({
       id: paper.id,
       title: paper.title,
-      authors: (paper.authors || []).map((author) => typeof author === 'string' ? author : author.name).join(', '),
+      authors: (paper.authors || []).map((author: Paper['authors'][number]) => typeof author === 'string' ? author : author.name).join(', '),
       abstract: paper.abstract || '',
       doi: paper.doi,
       publicationYear: paper.year?.toString(),
@@ -406,7 +407,7 @@ export class PapersService {
     // collection-group index here; the project-scoped endpoints remain indexed.
     const snapshot = await db.collectionGroup('papers').get();
 
-    const paperDoc = snapshot.docs.find((doc) => doc.id === paperId || doc.data().id === paperId);
+    const paperDoc = snapshot.docs.find((doc: QueryDocumentSnapshot) => doc.id === paperId || doc.data().id === paperId);
     const projectId = paperDoc?.ref.parent.parent?.id;
     if (!paperDoc || !projectId) {
       throw new NotFoundError('Paper not found');
