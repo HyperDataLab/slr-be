@@ -1,4 +1,20 @@
 import { db } from '../../config/firebase.js';
+import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
+
+type UserListItem = {
+  id: string;
+  uid: string;
+  fullName: string;
+  name: string;
+  displayName: string;
+  email: string;
+  username: string;
+  isActive: boolean;
+  role: string;
+  globalRole: string;
+  createdAt: unknown;
+  updatedAt: unknown;
+};
 
 export class UsersService {
   /**
@@ -66,7 +82,7 @@ export class UsersService {
     const pageSize = Number(params?.pageSize) || 10;
 
     const snapshot = await db.collection('users').get();
-    let allUsers = snapshot.docs.map((doc) => {
+    let allUsers: UserListItem[] = snapshot.docs.map((doc: QueryDocumentSnapshot) => {
       const data = doc.data();
       return {
         id: doc.id,
@@ -110,7 +126,7 @@ export class UsersService {
 
   async searchUsers(keyword?: string) {
     const res = await this.listUsers({ search: keyword, pageSize: 20 });
-    return res.items.map((u) => ({
+    return res.items.map((u: UserListItem) => ({
       ...u,
       isAlreadyMember: false,
     }));
@@ -177,7 +193,7 @@ export class UsersService {
   async exportUsersCsv(): Promise<string> {
     const { items } = await this.listUsers({ pageSize: 1000 });
     const header = 'ID,Full Name,Username,Email,Role,Status,Created At\n';
-    const rows = items.map((u) =>
+    const rows = items.map((u: UserListItem) =>
       `"${u.id}","${u.fullName}","${u.username}","${u.email}","${u.role}","${u.isActive ? 'Active' : 'Inactive'}","${u.createdAt || ''}"`
     ).join('\n');
     return header + rows;
