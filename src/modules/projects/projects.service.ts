@@ -322,6 +322,24 @@ export class ProjectsService {
     };
 
     await projectRef.update(updates);
+
+    // Sync updates to aiSetup/details if it exists
+    try {
+      const aiDocRef = projectRef.collection('aiSetup').doc('details');
+      const aiDoc = await aiDocRef.get();
+      if (aiDoc.exists) {
+        const aiUpdates: Record<string, any> = {};
+        if (data.name) aiUpdates.researchTopic = data.name;
+        if (data.description !== undefined) aiUpdates.researchObjective = data.description;
+        if (data.domain !== undefined) aiUpdates.domain = data.domain;
+        if (Object.keys(aiUpdates).length > 0) {
+          await aiDocRef.update({ ...aiUpdates, updatedAt: new Date().toISOString() });
+        }
+      }
+    } catch (error) {
+      console.warn(`[ProjectsService] Failed to sync aiSetup details for project ${projectId}:`, error);
+    }
+
     return formatProject({ ...(doc.data() as ProjectData), ...updates, id: doc.id });
   }
 
