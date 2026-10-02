@@ -40,6 +40,11 @@ export interface Paper {
   pdf?: PaperPdfMetadata;
   pdfUrl?: string;
   pdfFileName?: string;
+  isConflict?: boolean;
+  conflictResolvedBy?: string | null;
+  conflictResolvedReason?: string | null;
+  exclusionReasonId?: string | null;
+  screeningStage?: 'TITLE_ABSTRACT' | 'FULL_TEXT';
   createdAt: string;
   updatedAt: string;
 }

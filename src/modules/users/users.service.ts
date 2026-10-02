@@ -4,24 +4,32 @@ export class UsersService {
   /**
    * Syncs user profile data into Firestore after Firebase Auth login/signup.
    */
-  async syncUser(uid: string, data: { email: string; displayName?: string; photoURL?: string }) {
+  async syncUser(uid: string, data: {
+    email: string;
+    displayName?: string;
+    photoURL?: string;
+    globalRole?: 'ADMIN' | 'USER';
+  }) {
     const userRef = db.collection('users').doc(uid);
     const userDoc = await userRef.get();
+    const now = new Date().toISOString();
 
     if (!userDoc.exists) {
       await userRef.set({
         email: data.email,
         displayName: data.displayName || '',
         photoURL: data.photoURL || '',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        username: data.email ? data.email.split('@')[0] : uid,
+        globalRole: data.globalRole || 'USER',
+        createdAt: now,
+        updatedAt: now,
       });
     } else {
       await userRef.update({
         email: data.email,
         ...(data.displayName ? { displayName: data.displayName } : {}),
         ...(data.photoURL ? { photoURL: data.photoURL } : {}),
-        updatedAt: new Date().toISOString(),
+        updatedAt: now,
       });
     }
 

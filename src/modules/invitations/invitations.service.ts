@@ -1,6 +1,7 @@
 import { db } from '../../config/firebase.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { ProjectRole } from '../../middleware/role.middleware.js';
+import { mergeProjectMemberIds } from '../projects/project-membership.js';
 
 export class InvitationsService {
   async getInvitationsFrom(projectId: string, status?: number) {
@@ -36,11 +37,20 @@ export class InvitationsService {
     const projectData = projectDoc.data() as any;
     const invRole = this.toInvitedRole(data.role);
 
+    const userIds = Array.from(new Set(
+      (Array.isArray(data.userIds) ? data.userIds : [])
+        .map((userId) => typeof userId === 'string' ? userId.trim() : '')
+        .filter(Boolean),
+    ));
+    if (!userIds.length) {
+      throw new BadRequestError('At least one user is required', 'USERS_REQUIRED');
+    }
+
     const batch = db.batch();
     const now = new Date().toISOString();
     const expiredAt = data.expiredAt || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
-    for (const userId of data.userIds) {
+    for (const userId of userIds) {
       if (projectData.ownerId === userId) {
         throw new ForbiddenError('The project creator must remain the project owner');
       }
@@ -77,7 +87,7 @@ export class InvitationsService {
     }
 
     const currentMemberUserIds = Array.isArray(projectData.memberUserIds) ? projectData.memberUserIds : [];
-    const newMemberUserIds = Array.from(new Set([...currentMemberUserIds, ...data.userIds]));
+    const newMemberUserIds = mergeProjectMemberIds(currentMemberUserIds, userIds);
     batch.update(projectRef, {
       memberUserIds: newMemberUserIds,
       updatedAt: now,
@@ -89,30 +99,38 @@ export class InvitationsService {
 
   async acceptInvitation(invitationId: string) {
     const invRef = db.collection('invitations').doc(invitationId);
-    const invDoc = await invRef.get();
-    if (!invDoc.exists) {
-      throw new NotFoundError('Invitation not found');
-    }
-    const invData = invDoc.data() as any;
-    await invRef.update({
-      status: 2,
-      respondedAt: new Date().toISOString(),
-    });
+    await db.runTransaction(async (transaction) => {
+      const invDoc = await transaction.get(invRef);
+      if (!invDoc.exists) {
+        throw new NotFoundError('Invitation not found');
+      }
 
-    // Ensure member is added to project
-    const projectRef = db.collection('projects').doc(invData.projectId);
-    const memberRef = projectRef.collection('members').doc(invData.invitedUserId);
-    const role = this.toInvitedRole(invData.role);
-    await memberRef.set(
-      {
+      const invData = invDoc.data() as any;
+      const projectRef = db.collection('projects').doc(invData.projectId);
+      const projectDoc = await transaction.get(projectRef);
+      if (!projectDoc.exists) {
+        throw new NotFoundError('Project not found');
+      }
+
+      const memberRef = projectRef.collection('members').doc(invData.invitedUserId);
+      const role = this.toInvitedRole(invData.role);
+      const now = new Date().toISOString();
+      transaction.update(invRef, {
+        status: 2,
+        respondedAt: now,
+      });
+      transaction.set(memberRef, {
         userId: invData.invitedUserId,
         role,
         email: invData.invitedUserEmail,
         fullName: invData.invitedUserFullName,
-        joinedAt: new Date().toISOString(),
-      },
-      { merge: true }
-    );
+        joinedAt: now,
+      }, { merge: true });
+      transaction.update(projectRef, {
+        memberUserIds: mergeProjectMemberIds(projectDoc.data()?.memberUserIds, [invData.invitedUserId]),
+        updatedAt: now,
+      });
+    });
 
     return { success: true };
   }

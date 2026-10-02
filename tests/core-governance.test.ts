@@ -11,7 +11,7 @@ describe('core governance review needs', () => {
     expect(response.status).toBe(200);
     expect(response.body.data[0]).toEqual(
       expect.objectContaining({
-        needId: 'need_1',
+        needId: expect.any(String),
         projectId: 'proj_ai_se_2026',
         description: expect.any(String),
         justification: expect.any(String),

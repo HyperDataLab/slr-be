@@ -10,8 +10,10 @@ yarn-error.log*
 coverage/
 .firebase/
 service-account.json
+.firebase-emulator-data/
 .codegraph/
 .agents/
 .hs.json
 .mcp.json
 AGENTS.md
+.jdk21/

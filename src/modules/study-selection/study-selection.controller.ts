@@ -85,12 +85,34 @@ export class StudySelectionController {
     }
   };
 
+  getIncludedPapers = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const query = req.query;
+      const pageNumber = Number(query.pageNumber);
+      const pageSize = Number(query.pageSize);
+      const data = await this.service.getIncludedPapers(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        {
+          search: typeof query.search === 'string' ? query.search : undefined,
+          pageNumber: Number.isFinite(pageNumber) ? pageNumber : undefined,
+          pageSize: Number.isFinite(pageSize) ? pageSize : undefined,
+        },
+      );
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getStatistics = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       res.status(200).json(success(await this.service.getStatistics(
         req.params.processId,
         req.user!.uid,
         isGlobalAdmin(req),
+        req.query.phase === 'FullText' ? 'FULL_TEXT' : 'TITLE_ABSTRACT',
       )));
     } catch (error) {
       next(error);
@@ -104,6 +126,7 @@ export class StudySelectionController {
       const year = query.year === undefined ? undefined : Number(query.year);
       const hasFullText = query.hasFullText === undefined ? undefined : String(query.hasFullText) === 'true';
       const hasConflict = query.hasConflict === undefined ? undefined : String(query.hasConflict) === 'true';
+      const stage: ScreeningStage = Number(query.phase) === 1 ? 'FULL_TEXT' : 'TITLE_ABSTRACT';
       const data = await this.service.getAssignedPapers(
         req.params.processId,
         req.user!.uid,
@@ -112,11 +135,13 @@ export class StudySelectionController {
           search: typeof query.search === 'string' ? query.search : undefined,
           year: Number.isFinite(year) ? year : undefined,
           status: Number.isFinite(status) ? status : undefined,
+          phase: stage,
           pageNumber: Number(query.pageNumber) || undefined,
           pageSize: Number(query.pageSize) || undefined,
           hasFullText,
           hasConflict,
         },
+        stage,
       );
       res.status(200).json(success(data));
     } catch (error) {
@@ -124,7 +149,12 @@ export class StudySelectionController {
     }
   };
 
-  getAssignmentPapers = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  getAssignmentPapers = async (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+    stage: ScreeningStage = 'TITLE_ABSTRACT',
+  ) => {
     try {
       const query = req.query;
       const status = query.decisionStatus === undefined ? undefined : Number(query.decisionStatus);
@@ -140,6 +170,7 @@ export class StudySelectionController {
           pageNumber: Number(query.pageNumber) || undefined,
           pageSize: Number(query.pageSize) || undefined,
         },
+        stage,
       );
       res.status(200).json(success(data));
     } catch (error) {
@@ -154,6 +185,7 @@ export class StudySelectionController {
         req.params.paperId,
         req.user!.uid,
         isGlobalAdmin(req),
+        Number(req.query.phase) === 1 ? 'FULL_TEXT' : 'TITLE_ABSTRACT',
       );
       res.status(200).json(success(data));
     } catch (error) {
@@ -226,6 +258,7 @@ export class StudySelectionController {
         req.params.paperId,
         req.user!.uid,
         isGlobalAdmin(req),
+        Number(req.query.phase) === 1 ? 1 : 0,
       );
       res.status(200).json(success(data));
     } catch (error) {
@@ -246,27 +279,103 @@ export class StudySelectionController {
     }
   };
 
-  getAiResult = (_req: AuthenticatedRequest, res: Response) => {
-    res.status(200).json(success(null));
-  };
-
-  getExclusionReasons = (_req: AuthenticatedRequest, res: Response) => {
-    res.status(200).json(success([]));
-  };
-
-  getReviewerDecisions = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  getAiResult = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const decisions = await this.service.getPaperDecisions(
+      const phase = Number(req.query.phase) || 0;
+      const data = await this.service.getAiResult(
         req.params.processId,
         req.params.paperId,
         req.user!.uid,
         isGlobalAdmin(req),
+        phase,
       );
-      res.status(200).json(success(decisions.map((decision) => ({
-        reviewerId: decision.reviewerId,
-        reviewerName: decision.reviewerName,
-        decision,
-      }))));
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  evaluateAi = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.evaluateAi(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        0,
+      );
+      res.status(200).json(success(data, 'AI evaluation completed successfully'));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  evaluateFullTextAi = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.evaluateAi(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        1,
+      );
+      res.status(200).json(success(data, 'AI full-text evaluation completed successfully'));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getExclusionReasons = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const query = req.query;
+      const data = await this.service.getExclusionReasons(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        {
+          onlyActive: query.onlyActive === undefined ? undefined : String(query.onlyActive) === 'true',
+          source: query.source === undefined ? undefined : Number(query.source),
+          search: typeof query.search === 'string' ? query.search : undefined,
+          pageSize: query.pageSize === undefined ? undefined : Number(query.pageSize),
+        },
+      );
+      res.status(200).json(success(data));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  addExclusionReasons = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.addExclusionReasons(
+        req.params.processId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        {
+          libraryReasonIds: Array.isArray(req.body?.libraryReasonIds)
+            ? req.body.libraryReasonIds.map(String)
+            : [],
+          customReasons: Array.isArray(req.body?.customReasons)
+            ? req.body.customReasons
+            : [],
+        },
+      );
+      res.status(201).json(success(data, 'Exclusion reasons added successfully'));
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getReviewerDecisions = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const decisions = await this.service.getReviewerDecisionStatuses(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+        Number(req.query.phase) === 1 ? 'FULL_TEXT' : 'TITLE_ABSTRACT',
+      );
+      res.status(200).json(success(decisions));
     } catch (error) {
       next(error);
     }
@@ -299,7 +408,10 @@ export class StudySelectionController {
         req.user!.uid,
         isGlobalAdmin(req),
       );
-      const submittedDecision = data.decisions[data.decisions.length - 1] || null;
+      const submittedDecision =
+        data.decisions.find((d) => d.reviewerId === req.user!.uid) ||
+        data.decisions[data.decisions.length - 1] ||
+        null;
       res.status(201).json(success(submittedDecision, 'Screening decision submitted'));
     } catch (error) {
       next(error);

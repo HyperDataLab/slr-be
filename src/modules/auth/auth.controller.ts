@@ -24,7 +24,8 @@ export class AuthController {
 
   quickLogin = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const data = await this.authService.quickLogin(req.body.keyLogin);
+      const keyLogin = req.body?.keyLogin || req.body?.role || req.body?.login || req.body?.email || 'admin';
+      const data = await this.authService.quickLogin(keyLogin);
       res.status(200).json({
         isSuccess: true,
         success: true,

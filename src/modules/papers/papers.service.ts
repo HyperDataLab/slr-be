@@ -1,3 +1,4 @@
+import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { db } from '../../config/firebase.js';
 import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
 import { Paper, PaperStatus } from './papers.types.js';
@@ -39,11 +40,12 @@ export class PapersService {
       throw new NotFoundError('Project not found');
     }
 
+    const project = projectDoc.data() as { ownerId?: unknown };
     if (!isGlobalAdmin) {
-      const project = projectDoc.data() as { ownerId?: unknown };
       const memberDoc = await projectRef.collection('members').doc(userId).get();
-      const role = memberDoc.exists ? String(memberDoc.data()?.role || 'VIEWER') : project.ownerId === userId ? 'OWNER' : null;
-      if (!role || !['OWNER', 'ADMIN'].includes(role)) {
+      const rawRole = memberDoc.exists ? memberDoc.data()?.role : (project.ownerId === userId ? 'OWNER' : null);
+      const role = normalizeProjectRole(rawRole);
+      if (role !== 'OWNER') {
         throw new ForbiddenError('Only project owners and admins can assign reviewers');
       }
     }
@@ -59,9 +61,10 @@ export class PapersService {
 
     const papersRef = projectRef.collection('papers');
     const assignmentsRef = projectRef.collection('reviewProcessPapers');
-    const [paperSnapshots, memberSnapshots, assignmentSnapshots] = await Promise.all([
+    const [paperSnapshots, memberSnapshots, userSnapshots, assignmentSnapshots] = await Promise.all([
       Promise.all(paperIds.map((paperId) => papersRef.doc(paperId).get())),
       Promise.all(memberIds.map((memberId) => projectRef.collection('members').doc(memberId).get())),
+      Promise.all(memberIds.map((memberId) => db.collection('users').doc(memberId).get())),
       Promise.all(paperIds.map((paperId) => assignmentsRef.doc(paperId).get())),
     ]);
 
@@ -73,18 +76,33 @@ export class PapersService {
     }
 
     const missingMemberIds = memberSnapshots
-      .map((snapshot, index) => snapshot.exists ? null : memberIds[index])
+      .map((snapshot, index) => (snapshot.exists || project.ownerId === memberIds[index] ? null : memberIds[index]))
       .filter((memberId): memberId is string => Boolean(memberId));
     if (missingMemberIds.length) {
       throw new NotFoundError(`Project member not found: ${missingMemberIds.join(', ')}`);
     }
 
-    const assignedRoles = memberSnapshots.map((snapshot) => String(snapshot.data()?.role || ''));
+    const projectOwnerId = String(projectDoc.data()?.ownerId || '');
+    const assignedRoles = memberSnapshots.map((snapshot, index) => {
+      const rawRole = snapshot.exists
+        ? snapshot.data()?.role
+        : projectOwnerId === memberIds[index]
+          ? 'OWNER'
+          : null;
+      return normalizeProjectRole(rawRole);
+    });
     const targetRole = assignedRoles[0];
     const invalidReviewerIds = memberSnapshots
       .map((snapshot, index) => {
-        const role = String(snapshot.data()?.role || 'VIEWER');
-        return ['LECTURER', 'REVIEWER'].includes(role) && role === targetRole ? null : memberIds[index];
+        const role = assignedRoles[index];
+        const globalRole = String(userSnapshots[index].data()?.globalRole || '').toUpperCase();
+        return role !== null &&
+          ['LECTURER', 'REVIEWER'].includes(role) &&
+          role === targetRole &&
+          globalRole !== 'ADMIN' &&
+          memberIds[index] !== projectOwnerId
+          ? null
+          : memberIds[index];
       })
       .filter((memberId): memberId is string => Boolean(memberId));
     if (invalidReviewerIds.length) {
