@@ -189,7 +189,9 @@ export class ProjectsService {
 
     const projectRefs = new Map<string, DocumentReference>();
     const addProjectRefs = (snapshot: QuerySnapshot) => {
-      snapshot.docs.forEach((doc: QueryDocumentSnapshot) => projectRefs.set(doc.id, doc.ref));
+
+      snapshot.docs.forEach((doc) => projectRefs.set(doc.id, doc.ref));
+
     };
     addProjectRefs(indexedSnapshot);
     addProjectRefs(ownerSnapshot);
