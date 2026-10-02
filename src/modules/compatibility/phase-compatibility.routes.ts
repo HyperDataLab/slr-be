@@ -27,7 +27,12 @@ const getPagination = (value: unknown, fallback: number) => {
 };
 
 const router = Router();
-router.use(requireAuth);
+router.use([
+  '/quality-assessment',
+  '/identification-processes',
+  '/synthesis-execution',
+  '/synthesis',
+], requireAuth);
 
 import { db } from '../../config/firebase.js';
 import { ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
