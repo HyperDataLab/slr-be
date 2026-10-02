@@ -1,4 +1,5 @@
 import { db } from '../../config/firebase.js';
+import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { PrismaStatistics, PrismaReport, PrismaFormattedReport } from './prisma.types.js';
 import { generatePrismaDocxReport } from './prisma-report.generator.js';
 
@@ -163,7 +164,7 @@ export class PrismaService {
       .orderBy('generatedAt', 'desc')
       .get();
 
-    return snapshot.docs.map((doc) => {
+    return snapshot.docs.map((doc: QueryDocumentSnapshot) => {
       const data = doc.data() as PrismaReport;
       return {
         ...data,

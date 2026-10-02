@@ -3,6 +3,13 @@ import type { DocumentSnapshot, DocumentReference, QuerySnapshot } from 'firebas
 import { NotFoundError, ForbiddenError } from '../../shared/errors/app-error.js';
 import { normalizeProjectRole, ProjectRole } from '../../middleware/role.middleware.js';
 import { mergeProjectMemberIds } from './project-membership.js';
+import type {
+  DocumentReference,
+  DocumentSnapshot,
+  QueryDocumentSnapshot,
+  QuerySnapshot,
+  Transaction,
+} from 'firebase-admin/firestore';
 
 export interface ProjectData {
   id: string;
@@ -176,11 +183,13 @@ export class ProjectsService {
 
     const projectRefs = new Map<string, DocumentReference>();
     const addProjectRefs = (snapshot: QuerySnapshot) => {
+
       snapshot.docs.forEach((doc) => projectRefs.set(doc.id, doc.ref));
+
     };
     addProjectRefs(indexedSnapshot);
     addProjectRefs(ownerSnapshot);
-    membershipSnapshot.docs.forEach((memberDoc) => {
+    membershipSnapshot.docs.forEach((memberDoc: QueryDocumentSnapshot) => {
       const projectRef = memberDoc.ref.parent.parent;
       if (projectRef) projectRefs.set(projectRef.id, projectRef);
     });
@@ -189,7 +198,7 @@ export class ProjectsService {
 
     const projectDocs = await db.getAll(...Array.from(projectRefs.values()));
     return projectDocs
-      .filter((doc) => doc.exists)
+      .filter((doc: DocumentSnapshot) => doc.exists)
       .map(formatProjectDocument);
   }
 
@@ -198,15 +207,17 @@ export class ProjectsService {
     if (!projects.length) return projects;
 
     const ownerIds = Array.from(new Set(projects.map((project) => project.ownerId).filter(Boolean)));
-    const [ownerDocs, memberDocs] = await Promise.all([
+    const [ownerDocs, memberDocs]: [DocumentSnapshot[], DocumentSnapshot[]] = await Promise.all([
       ownerIds.length
         ? db.getAll(...ownerIds.map((ownerId) => db.collection('users').doc(ownerId)))
-        : Promise.resolve([]),
+        : Promise.resolve([] as DocumentSnapshot[]),
       db.getAll(...projects.map((project) =>
         db.collection('projects').doc(project.id).collection('members').doc(userId),
       )),
     ]);
-    const ownersById = new Map(ownerDocs.map((doc) => [doc.id, doc.data() || {}]));
+    const ownersById = new Map<string, Record<string, unknown>>(
+      ownerDocs.map((doc: DocumentSnapshot) => [doc.id, (doc.data() || {}) as Record<string, unknown>]),
+    );
     const membersByProjectId = new Map(projects.map((project, index) => [
       project.id,
       memberDocs[index]?.exists ? normalizeProjectRole(memberDocs[index].data()?.role) : null,
@@ -384,7 +395,7 @@ export class ProjectsService {
       .collection('members')
       .get();
 
-    return snapshot.docs.map((doc) => ({
+    return snapshot.docs.map((doc: QueryDocumentSnapshot) => ({
       id: doc.id,
       ...doc.data(),
     }));
@@ -431,7 +442,7 @@ export class ProjectsService {
     const memberRef = projectRef.collection('members').doc(targetUserId);
     const now = new Date().toISOString();
 
-    await db.runTransaction(async (transaction) => {
+    await db.runTransaction(async (transaction: Transaction) => {
       const projectDoc = await transaction.get(projectRef);
       if (!projectDoc.exists) throw new NotFoundError('Project not found');
 

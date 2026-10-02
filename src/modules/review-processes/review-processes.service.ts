@@ -3,6 +3,7 @@ import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '.
 import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { isPaperPoolVisible, PapersService } from '../papers/papers.service.js';
 import type { Paper } from '../papers/papers.types.js';
+import type { DocumentSnapshot, QueryDocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 
 const REVIEW_PROCESS_PREFIX = 'rp_';
 const ASSIGNMENT_COLLECTION = 'reviewProcessPapers';
@@ -284,7 +285,7 @@ export class ReviewProcessesService {
     const processId = `rp_${normalizedProjectId}`;
     const now = new Date().toISOString();
 
-    await db.runTransaction(async (transaction) => {
+    await db.runTransaction(async (transaction: Transaction) => {
       const projectDoc = await transaction.get(projectRef);
       if (!projectDoc.exists) {
         throw new NotFoundError('Project not found');
@@ -357,29 +358,29 @@ export class ReviewProcessesService {
       projectRef.collection('qualityTemplates').get(),
     ]);
 
-    const assignments = assignmentsSnapshot.docs.map((doc) => doc.data() as ReviewProcessAssignment);
-    const papers = papersSnapshot.docs.map((doc) => ({
+    const assignments: ReviewProcessAssignment[] = assignmentsSnapshot.docs.map((doc: QueryDocumentSnapshot) => doc.data() as ReviewProcessAssignment);
+    const papers: ReviewProcessPaper[] = papersSnapshot.docs.map((doc: QueryDocumentSnapshot) => ({
       ...(doc.data() as Omit<ReviewProcessPaper, 'id'>),
       id: String((doc.data() as { id?: unknown }).id || doc.id),
     }));
     const processPaperIds = new Set(
       assignments
-        .map((assignment) => String(assignment.paperId || assignment.id || '').trim())
+        .map((assignment: ReviewProcessAssignment) => String(assignment.paperId || assignment.id || '').trim())
         .filter(Boolean),
     );
-    const includedPapers = papersSnapshot.docs.filter((doc) => {
+    const includedPapers = papersSnapshot.docs.filter((doc: QueryDocumentSnapshot) => {
       const data = doc.data() as ReviewProcessPaper & { id?: unknown };
       const paperId = String(data.id || doc.id);
       return processPaperIds.has(paperId) && data.status === 'INCLUDED' && data.isDuplicate !== true;
     });
-    const assessmentSnapshots = await Promise.all(includedPapers.map((paperDoc) =>
+    const assessmentSnapshots = await Promise.all(includedPapers.map((paperDoc: QueryDocumentSnapshot) =>
       paperDoc.ref.collection('qualityAssessments').get(),
     ));
     let highQualityPapers = 0;
     let lowQualityPapers = 0;
     let inProgressPapers = 0;
     let notStartedPapers = 0;
-    includedPapers.forEach((paperDoc, index) => {
+    includedPapers.forEach((paperDoc: QueryDocumentSnapshot, index: number) => {
       const paper = paperDoc.data() as { qualityResolution?: { finalDecision?: unknown } };
       const rawDecision = paper.qualityResolution?.finalDecision;
       const finalDecision = Number(rawDecision);
@@ -451,7 +452,7 @@ export class ReviewProcessesService {
     });
 
     const existingPaperIds = assignmentsSnapshot.docs
-      .map((doc) => String(doc.data().paperId || doc.id))
+      .map((doc: QueryDocumentSnapshot) => String(doc.data().paperId || doc.id))
       .filter(Boolean);
     const configuredProcess = project.reviewProcess && typeof project.reviewProcess === 'object'
       ? project.reviewProcess as { name?: unknown }
@@ -487,8 +488,8 @@ export class ReviewProcessesService {
     ]);
 
     const missingPaperIds = paperSnapshots
-      .map((snapshot, index) => snapshot.exists ? null : uniquePaperIds[index])
-      .filter((paperId): paperId is string => Boolean(paperId));
+      .map((snapshot: DocumentSnapshot, index: number) => snapshot.exists ? null : uniquePaperIds[index])
+      .filter((paperId: string | null): paperId is string => Boolean(paperId));
 
     if (missingPaperIds.length) {
       throw new NotFoundError(`Paper not found: ${missingPaperIds.join(', ')}`);
@@ -499,7 +500,7 @@ export class ReviewProcessesService {
     let inserted = 0;
     let skippedAsDuplicate = 0;
 
-    paperSnapshots.forEach((paperSnapshot, index) => {
+    paperSnapshots.forEach((paperSnapshot: DocumentSnapshot, index: number) => {
       const paper = paperSnapshot.data() as Paper;
       const assignmentSnapshot = assignmentSnapshots[index];
 
