@@ -4,6 +4,7 @@ import type { Paper } from '../papers/papers.types.js';
 import { isPaperPoolVisible } from '../papers/papers.service.js';
 import type { ScreeningDecision, ScreeningStage } from '../screening/screening.types.js';
 import { AIService } from '../ai/ai.service.js';
+import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
 const STUDY_SELECTION_PREFIX = 'sp_';
 const REVIEW_PROCESS_PREFIX = 'rp_';
@@ -29,6 +30,15 @@ type Project = {
   ownerId?: unknown;
   createdAt?: unknown;
   updatedAt?: unknown;
+};
+
+type StudySelectionContext = {
+  processId: string;
+  projectId: string;
+  project: Project;
+  papers: StudySelectionPaper[];
+  assignments: Assignment[];
+  assignedPapers: StudySelectionPaper[];
 };
 
 export type StudySelectionPagination = {
@@ -140,7 +150,11 @@ export class StudySelectionService {
     return db.collection('projects').doc(projectId).collection('studySelectionExclusionReasons');
   }
 
-  private async loadContext(processId: string, userId: string, isGlobalAdmin: boolean) {
+  private async loadContext(
+    processId: string,
+    userId: string,
+    isGlobalAdmin: boolean,
+  ): Promise<StudySelectionContext> {
     const projectId = getProjectIdFromStudySelectionId(processId);
     const projectRef = db.collection('projects').doc(projectId);
     const projectDoc = await projectRef.get();
@@ -162,11 +176,11 @@ export class StudySelectionService {
       projectRef.collection(ASSIGNMENT_COLLECTION).get(),
     ]);
 
-    const papers = papersSnapshot.docs.map((doc) => ({
+    const papers = papersSnapshot.docs.map((doc: QueryDocumentSnapshot) => ({
       ...(doc.data() as StudySelectionPaper),
       id: String((doc.data() as { id?: unknown }).id || doc.id),
     }));
-    const assignments = assignmentsSnapshot.docs.map((doc) => ({
+    const assignments = assignmentsSnapshot.docs.map((doc: QueryDocumentSnapshot) => ({
       ...(doc.data() as Assignment),
       id: doc.id,
     }));

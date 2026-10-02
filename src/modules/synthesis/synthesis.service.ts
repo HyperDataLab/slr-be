@@ -1,6 +1,7 @@
 import { db } from '../../config/firebase.js';
 import { SynthesisTheme, SynthesisEvidence } from './synthesis.types.js';
 import { NotFoundError } from '../../shared/errors/app-error.js';
+import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
 export class SynthesisService {
   async createTheme(
@@ -32,7 +33,7 @@ export class SynthesisService {
       .collection('synthesisThemes')
       .get();
 
-    return snapshot.docs.map((doc) => doc.data() as SynthesisTheme);
+    return snapshot.docs.map((doc: QueryDocumentSnapshot) => doc.data() as SynthesisTheme);
   }
 
   async addEvidence(
