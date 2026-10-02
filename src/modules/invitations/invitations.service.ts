@@ -1,11 +1,12 @@
 import { db } from '../../config/firebase.js';
+import type { Query } from 'firebase-admin/firestore';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { ProjectRole } from '../../middleware/role.middleware.js';
 import { mergeProjectMemberIds } from '../projects/project-membership.js';
 
 export class InvitationsService {
   async getInvitationsFrom(projectId: string, status?: number) {
-    let query: FirebaseFirestore.Query = db.collection('invitations').where('projectId', '==', projectId);
+    let query: Query = db.collection('invitations').where('projectId', '==', projectId);
     if (status !== undefined) {
       query = query.where('status', '==', Number(status));
     }

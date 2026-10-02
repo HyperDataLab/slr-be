@@ -1,5 +1,6 @@
 import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { db } from '../../config/firebase.js';
+import type { Query } from 'firebase-admin/firestore';
 import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
 import { Paper, PaperStatus } from './papers.types.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
@@ -255,7 +256,7 @@ export class PapersService {
     projectId: string,
     options: { status?: PaperStatus; limit?: number; cursor?: string }
   ): Promise<PaginatedResult<Paper>> {
-    let query: FirebaseFirestore.Query = db
+    let query: Query = db
       .collection('projects')
       .doc(projectId)
       .collection('papers')
