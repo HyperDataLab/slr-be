@@ -70,17 +70,7 @@ export class CoreGovernanceService {
       : await db.collection('reviewNeeds').where('projectId', '==', projectId).get();
 
     if (snapshot.empty) {
-      // Default initial need if none created yet
-      return [
-        {
-          needId: 'need_1',
-          projectId,
-          description: 'Synthesize recent advancements and open questions in the literature.',
-          justification: 'The review is needed to identify the current research gap and guide the project scope.',
-          identifiedBy: 'System',
-          createdAt: new Date().toISOString(),
-        },
-      ];
+      return [];
     }
 
     return snapshot.docs.map((doc) => {
