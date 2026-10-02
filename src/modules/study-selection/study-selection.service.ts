@@ -4,6 +4,7 @@ import type { Paper } from '../papers/papers.types.js';
 import { isPaperPoolVisible } from '../papers/papers.service.js';
 import type { ScreeningDecision, ScreeningStage } from '../screening/screening.types.js';
 import { AIService } from '../ai/ai.service.js';
+import type { DocumentSnapshot, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
 const STUDY_SELECTION_PREFIX = 'sp_';
 const REVIEW_PROCESS_PREFIX = 'rp_';
@@ -25,10 +26,29 @@ type Assignment = {
   memberIds?: unknown[];
 };
 
+type ExclusionReason = {
+  id: string;
+  studySelectionProcessId: string;
+  libraryReasonId: string | null;
+  code: number;
+  name: string;
+  source: number;
+  isActive: boolean;
+};
+
 type Project = {
   ownerId?: unknown;
   createdAt?: unknown;
   updatedAt?: unknown;
+};
+
+type StudySelectionContext = {
+  processId: string;
+  projectId: string;
+  project: Project;
+  papers: StudySelectionPaper[];
+  assignments: Assignment[];
+  assignedPapers: StudySelectionPaper[];
 };
 
 export type StudySelectionPagination = {
@@ -140,7 +160,11 @@ export class StudySelectionService {
     return db.collection('projects').doc(projectId).collection('studySelectionExclusionReasons');
   }
 
-  private async loadContext(processId: string, userId: string, isGlobalAdmin: boolean) {
+  private async loadContext(
+    processId: string,
+    userId: string,
+    isGlobalAdmin: boolean,
+  ): Promise<StudySelectionContext> {
     const projectId = getProjectIdFromStudySelectionId(processId);
     const projectRef = db.collection('projects').doc(projectId);
     const projectDoc = await projectRef.get();
@@ -162,22 +186,22 @@ export class StudySelectionService {
       projectRef.collection(ASSIGNMENT_COLLECTION).get(),
     ]);
 
-    const papers = papersSnapshot.docs.map((doc) => ({
+    const papers: StudySelectionPaper[] = papersSnapshot.docs.map((doc: QueryDocumentSnapshot) => ({
       ...(doc.data() as StudySelectionPaper),
       id: String((doc.data() as { id?: unknown }).id || doc.id),
     }));
-    const assignments = assignmentsSnapshot.docs.map((doc) => ({
+    const assignments: Assignment[] = assignmentsSnapshot.docs.map((doc: QueryDocumentSnapshot) => ({
       ...(doc.data() as Assignment),
       id: doc.id,
     }));
 
-    const assignedReviewerIds = Array.from(new Set(assignments.flatMap((assignment) => {
+    const assignedReviewerIds: string[] = Array.from(new Set(assignments.flatMap((assignment: Assignment) => {
       const ids = Array.isArray(assignment.reviewerIds)
         ? assignment.reviewerIds
         : Array.isArray(assignment.memberIds)
           ? assignment.memberIds
           : [];
-      return ids.map(String).filter(Boolean);
+      return ids.map((id) => String(id)).filter(Boolean);
     })));
     const reviewerEligibility = new Map<string, boolean>();
     const reviewerProfiles = new Map<string, { name: string; email: string }>();
@@ -202,7 +226,7 @@ export class StudySelectionService {
     }));
 
     const reviewerIdsByPaperId = new Map<string, string[]>();
-    assignments.forEach((assignment) => {
+    assignments.forEach((assignment: Assignment) => {
       const paperId = String(assignment.paperId || assignment.id || '').trim();
       const rawReviewerIds = Array.isArray(assignment.reviewerIds)
         ? assignment.reviewerIds
@@ -211,13 +235,13 @@ export class StudySelectionService {
           : [];
       const reviewerIds = rawReviewerIds
         .map(String)
-        .filter((reviewerId) => Boolean(reviewerId) && reviewerEligibility.get(reviewerId) !== false);
+        .filter((reviewerId: string) => Boolean(reviewerId) && reviewerEligibility.get(reviewerId) !== false);
       if (paperId) reviewerIdsByPaperId.set(paperId, reviewerIds);
     });
 
     const assignedPaperIds = new Set(
       assignments
-        .map((assignment) => String(assignment.paperId || assignment.id || '').trim())
+        .map((assignment: Assignment) => String(assignment.paperId || assignment.id || '').trim())
         .filter(Boolean),
     );
 
@@ -228,8 +252,8 @@ export class StudySelectionService {
       papers,
       assignments,
       assignedPapers: papers
-        .filter((paper) => assignedPaperIds.has(paper.id) && isPaperPoolVisible(paper))
-        .map((paper) => ({
+        .filter((paper: StudySelectionPaper) => assignedPaperIds.has(paper.id) && isPaperPoolVisible(paper))
+        .map((paper: StudySelectionPaper) => ({
           ...paper,
           assignedReviewers: (reviewerIdsByPaperId.get(paper.id) || []).map((reviewerId) => ({
             reviewerId,
@@ -250,7 +274,7 @@ export class StudySelectionService {
       .collection('screeningDecisions')
       .get();
 
-    return snapshot.docs.map((doc) => doc.data() as ScreeningDecision);
+    return snapshot.docs.map((doc: QueryDocumentSnapshot) => doc.data() as ScreeningDecision);
   }
 
   private async toPaperResponse(
@@ -531,7 +555,7 @@ export class StudySelectionService {
   ) {
     const context = await this.loadContext(processId, userId, isGlobalAdmin);
     const snapshot = await this.exclusionReasonsCollection(context.projectId).get();
-    let reasons = snapshot.docs.map((doc) => ({
+    let reasons: ExclusionReason[] = snapshot.docs.map((doc: QueryDocumentSnapshot) => ({
       id: doc.id,
       ...(doc.data() as {
         studySelectionProcessId: string;
@@ -543,17 +567,17 @@ export class StudySelectionService {
       }),
     }));
 
-    if (options.onlyActive) reasons = reasons.filter((reason) => reason.isActive);
-    if (options.source === 1) reasons = reasons.filter((reason) => reason.source === 0);
-    if (options.source === 2) reasons = reasons.filter((reason) => reason.source === 1);
+    if (options.onlyActive) reasons = reasons.filter((reason: ExclusionReason) => reason.isActive);
+    if (options.source === 1) reasons = reasons.filter((reason: ExclusionReason) => reason.source === 0);
+    if (options.source === 2) reasons = reasons.filter((reason: ExclusionReason) => reason.source === 1);
     if (options.search?.trim()) {
       const term = options.search.trim().toLowerCase();
       reasons = reasons.filter(
-        (reason) => reason.name.toLowerCase().includes(term) || String(reason.code).includes(term),
+        (reason: ExclusionReason) => reason.name.toLowerCase().includes(term) || String(reason.code).includes(term),
       );
     }
 
-    reasons.sort((a, b) => a.code - b.code);
+    reasons.sort((a: ExclusionReason, b: ExclusionReason) => a.code - b.code);
     return options.pageSize ? reasons.slice(0, Math.max(1, options.pageSize)) : reasons;
   }
 
@@ -581,13 +605,13 @@ export class StudySelectionService {
     }
 
     const libraryRefs = libraryReasonIds.map((id) => db.collection('exclusionReasonLibraries').doc(id));
-    const libraryDocs = await Promise.all(libraryRefs.map((ref) => ref.get()));
-    if (libraryDocs.some((doc) => !doc.exists || doc.data()?.isActive !== true)) {
+    const libraryDocs: DocumentSnapshot[] = await Promise.all(libraryRefs.map((ref) => ref.get()));
+    if (libraryDocs.some((doc: DocumentSnapshot) => !doc.exists || doc.data()?.isActive !== true)) {
       throw new BadRequestError('One or more selected library reasons are unavailable');
     }
 
     const reasonsToAdd = [
-      ...libraryDocs.map((doc) => {
+      ...libraryDocs.map((doc: DocumentSnapshot) => {
         const data = doc.data()!;
         return {
           libraryReasonId: doc.id,
@@ -601,9 +625,9 @@ export class StudySelectionService {
 
     const collection = this.exclusionReasonsCollection(context.projectId);
     const existingSnapshot = await collection.get();
-    const existing = existingSnapshot.docs.map((doc) => doc.data() as { code?: number; name?: string });
-    const existingCodes = new Set(existing.map((reason) => Number(reason.code)));
-    const existingNames = new Set(existing.map((reason) => String(reason.name || '').trim().toLowerCase()));
+    const existing = existingSnapshot.docs.map((doc: QueryDocumentSnapshot) => doc.data() as { code?: number; name?: string });
+    const existingCodes = new Set(existing.map((reason: { code?: number; name?: string }) => Number(reason.code)));
+    const existingNames = new Set(existing.map((reason: { code?: number; name?: string }) => String(reason.name || '').trim().toLowerCase()));
     const seenCodes = new Set<number>();
     const seenNames = new Set<string>();
 

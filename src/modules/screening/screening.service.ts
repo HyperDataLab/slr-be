@@ -2,6 +2,7 @@ import { db } from '../../config/firebase.js';
 import { NotFoundError, BadRequestError } from '../../shared/errors/app-error.js';
 import { ScreeningDecision, ScreeningStage, ScreeningDecisionValue } from './screening.types.js';
 import { Paper } from '../papers/papers.types.js';
+import type { QueryDocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 
 export class ScreeningService {
   async submitDecision(
@@ -19,7 +20,7 @@ export class ScreeningService {
     const decisionsQuery = paperRef.collection('screeningDecisions')
       .where('stage', '==', data.stage);
     
-    return db.runTransaction(async (transaction) => {
+    return db.runTransaction(async (transaction: Transaction) => {
       const [paperDoc, decisionsSnapshot] = await Promise.all([
         transaction.get(paperRef),
         transaction.get(decisionsQuery),
@@ -47,8 +48,8 @@ export class ScreeningService {
 
       // Collect existing decisions plus the newly set one
       const existingDecisions = decisionsSnapshot.docs
-        .filter((d) => d.id !== decisionRef.id)
-        .map((d) => d.data() as ScreeningDecision);
+        .filter((d: QueryDocumentSnapshot) => d.id !== decisionRef.id)
+        .map((d: QueryDocumentSnapshot) => d.data() as ScreeningDecision);
       
       const allStageDecisions = [...existingDecisions, decision];
 
@@ -105,7 +106,7 @@ export class ScreeningService {
   ): Promise<{ paperId: string; status: string; isConflict: boolean }> {
     const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
 
-    return db.runTransaction(async (transaction) => {
+    return db.runTransaction(async (transaction: Transaction) => {
       const paperDoc = await transaction.get(paperRef);
       if (!paperDoc.exists) {
         throw new NotFoundError('Paper not found');
@@ -149,11 +150,11 @@ export class ScreeningService {
       .collection('screeningDecisions')
       .get();
 
-    const decisions = snapshot.docs.map((doc) => doc.data() as ScreeningDecision);
+    const decisions = snapshot.docs.map((doc: QueryDocumentSnapshot) => doc.data() as ScreeningDecision);
 
     // If user is regular REVIEWER and less than 2 decisions exist, only show own decision
     if (userRole === 'REVIEWER' && requestingUserId) {
-      const ownDecisions = decisions.filter((d) => d.reviewerId === requestingUserId);
+      const ownDecisions = decisions.filter((d: ScreeningDecision) => d.reviewerId === requestingUserId);
       return ownDecisions;
     }
 
