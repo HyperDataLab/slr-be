@@ -3,6 +3,7 @@ import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '.
 import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { isPaperPoolVisible, PapersService } from '../papers/papers.service.js';
 import type { Paper } from '../papers/papers.types.js';
+import type { DocumentSnapshot } from 'firebase-admin/firestore';
 
 const REVIEW_PROCESS_PREFIX = 'rp_';
 const ASSIGNMENT_COLLECTION = 'reviewProcessPapers';
@@ -487,7 +488,7 @@ export class ReviewProcessesService {
     ]);
 
     const missingPaperIds = paperSnapshots
-      .map((snapshot, index) => snapshot.exists ? null : uniquePaperIds[index])
+      .map((snapshot: DocumentSnapshot, index: number) => snapshot.exists ? null : uniquePaperIds[index])
       .filter((paperId): paperId is string => Boolean(paperId));
 
     if (missingPaperIds.length) {
@@ -499,7 +500,7 @@ export class ReviewProcessesService {
     let inserted = 0;
     let skippedAsDuplicate = 0;
 
-    paperSnapshots.forEach((paperSnapshot, index) => {
+    paperSnapshots.forEach((paperSnapshot: DocumentSnapshot, index: number) => {
       const paper = paperSnapshot.data() as Paper;
       const assignmentSnapshot = assignmentSnapshots[index];
 

@@ -186,7 +186,7 @@ export class StudySelectionService {
       projectRef.collection(ASSIGNMENT_COLLECTION).get(),
     ]);
 
-    const papers = papersSnapshot.docs.map((doc: QueryDocumentSnapshot) => ({
+    const papers: StudySelectionPaper[] = papersSnapshot.docs.map((doc: QueryDocumentSnapshot) => ({
       ...(doc.data() as StudySelectionPaper),
       id: String((doc.data() as { id?: unknown }).id || doc.id),
     }));
@@ -252,8 +252,8 @@ export class StudySelectionService {
       papers,
       assignments,
       assignedPapers: papers
-        .filter((paper) => assignedPaperIds.has(paper.id) && isPaperPoolVisible(paper))
-        .map((paper) => ({
+        .filter((paper: StudySelectionPaper) => assignedPaperIds.has(paper.id) && isPaperPoolVisible(paper))
+        .map((paper: StudySelectionPaper) => ({
           ...paper,
           assignedReviewers: (reviewerIdsByPaperId.get(paper.id) || []).map((reviewerId) => ({
             reviewerId,
