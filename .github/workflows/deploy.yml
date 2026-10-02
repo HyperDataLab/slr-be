@@ -75,6 +75,14 @@ jobs:
             echo "Pulling latest docker-compose.yml and repository changes..."
             git pull origin main
 
+            echo "Deploying Firestore indexes to production..."
+            docker run --rm \
+              -v "$PWD:/workspace" \
+              -w /workspace \
+              -e GOOGLE_APPLICATION_CREDENTIALS=/workspace/service-account.json \
+              node:22-alpine \
+              sh -c 'npx --yes firebase-tools@14.23.0 deploy --only firestore:indexes --project systematic-literature-re-52b46 --non-interactive'
+
             echo "Logging in to GHCR on server..."
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 

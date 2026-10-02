@@ -1,4 +1,5 @@
 import { db } from '../../config/firebase.js';
+import { logger } from '../../config/logger.js';
 import { NotFoundError, ForbiddenError } from '../../shared/errors/app-error.js';
 import { normalizeProjectRole, ProjectRole } from '../../middleware/role.middleware.js';
 import { mergeProjectMemberIds } from './project-membership.js';
@@ -22,6 +23,13 @@ export interface ProjectData {
   endDate?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+function isMissingFirestoreIndex(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const firestoreError = error as { code?: unknown; message?: unknown; details?: unknown };
+  return firestoreError.code === 9
+    && /index/i.test(`${String(firestoreError.message || '')} ${String(firestoreError.details || '')}`);
 }
 
 export function getActivatedProjectStatus(status: ProjectData['status']): ProjectData['status'] {
@@ -174,10 +182,9 @@ export class ProjectsService {
     // `memberUserIds` is a denormalized index. Older/accepted invitations can
     // have a member document without updating that array, so use the scoped
     // membership documents as a second source of truth as well.
-    const [indexedSnapshot, ownerSnapshot, membershipSnapshot] = await Promise.all([
+    const [indexedSnapshot, ownerSnapshot] = await Promise.all([
       projects.where('memberUserIds', 'array-contains', userId).get(),
       projects.where('ownerId', '==', userId).get(),
-      db.collectionGroup('members').where('userId', '==', userId).get(),
     ]);
 
     const projectRefs = new Map<string, DocumentReference>();
@@ -186,10 +193,34 @@ export class ProjectsService {
     };
     addProjectRefs(indexedSnapshot);
     addProjectRefs(ownerSnapshot);
-    membershipSnapshot.docs.forEach((memberDoc: QueryDocumentSnapshot) => {
-      const projectRef = memberDoc.ref.parent.parent;
-      if (projectRef) projectRefs.set(projectRef.id, projectRef);
-    });
+
+    try {
+      const membershipSnapshot = await db.collectionGroup('members').where('userId', '==', userId).get();
+      membershipSnapshot.docs.forEach((memberDoc: QueryDocumentSnapshot) => {
+        const projectRef = memberDoc.ref.parent.parent;
+        if (projectRef) projectRefs.set(projectRef.id, projectRef);
+      });
+    } catch (error) {
+      if (!isMissingFirestoreIndex(error)) throw error;
+
+      // Keep project listing available while the collection-group index builds.
+      // This slower scan only runs when Firestore explicitly reports a missing index.
+      const allProjects = await projects.get();
+      const unindexedProjects = allProjects.docs.filter((doc) => !projectRefs.has(doc.id));
+      for (let offset = 0; offset < unindexedProjects.length; offset += 100) {
+        const chunk = unindexedProjects.slice(offset, offset + 100);
+        const memberDocs = await db.getAll(...chunk.map((projectDoc) =>
+          projectDoc.ref.collection('members').doc(userId),
+        ));
+        memberDocs.forEach((memberDoc, index) => {
+          if (memberDoc.exists) {
+            const projectDoc = chunk[index];
+            if (projectDoc) projectRefs.set(projectDoc.id, projectDoc.ref);
+          }
+        });
+      }
+      logger.warn({ projectCount: allProjects.size }, 'Firestore members index missing; scanned project memberships');
+    }
 
     if (!projectRefs.size) return [];
 
