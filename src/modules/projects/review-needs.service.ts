@@ -1,4 +1,5 @@
 import { db } from '../../config/firebase.js';
+import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
 export type ReviewNeedInput = {
   projectId: string;
@@ -16,7 +17,7 @@ export class ReviewNeedsService {
       .orderBy('createdAt', 'desc')
       .get();
 
-    return snapshot.docs.map((doc) => ({ needId: doc.id, ...doc.data() }));
+    return snapshot.docs.map((doc: QueryDocumentSnapshot) => ({ needId: doc.id, ...doc.data() }));
   }
 
   async create(input: ReviewNeedInput, createdBy: string) {

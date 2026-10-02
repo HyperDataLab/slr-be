@@ -1,5 +1,6 @@
 import { db } from '../../config/firebase.js';
 import { QualityAssessment, QualityTemplate } from './quality.types.js';
+import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
 export class QualityService {
   async createTemplate(
@@ -31,7 +32,7 @@ export class QualityService {
       .collection('qualityTemplates')
       .get();
 
-    return snapshot.docs.map((doc) => doc.data() as QualityTemplate);
+    return snapshot.docs.map((doc: QueryDocumentSnapshot) => doc.data() as QualityTemplate);
   }
 
   async submitAssessment(
@@ -78,6 +79,6 @@ export class QualityService {
       .collection('qualityAssessments')
       .get();
 
-    return snapshot.docs.map((doc) => doc.data() as QualityAssessment);
+    return snapshot.docs.map((doc: QueryDocumentSnapshot) => doc.data() as QualityAssessment);
   }
 }
