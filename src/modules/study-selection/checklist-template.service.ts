@@ -1,4 +1,5 @@
 import { db } from '../../config/firebase.js';
+import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import type {
   CreateStudySelectionChecklistTemplateData,
@@ -18,8 +19,8 @@ export class StudySelectionChecklistTemplateService {
       .get();
 
     return snapshot.docs
-      .map((doc) => doc.data() as StudySelectionChecklistTemplate)
-      .sort((left, right) => right.version - left.version);
+      .map((doc: QueryDocumentSnapshot) => doc.data() as StudySelectionChecklistTemplate)
+      .sort((left: StudySelectionChecklistTemplate, right: StudySelectionChecklistTemplate) => right.version - left.version);
   }
 
   async createTemplate(
@@ -28,7 +29,7 @@ export class StudySelectionChecklistTemplateService {
   ): Promise<StudySelectionChecklistTemplate> {
     const templatesRef = db.collection('projects').doc(projectId).collection(COLLECTION);
     const existing = await templatesRef.get();
-    const version = existing.docs.reduce((max, doc) => {
+    const version = existing.docs.reduce((max: number, doc: QueryDocumentSnapshot) => {
       const candidate = Number(doc.data().version) || 0;
       return Math.max(max, candidate);
     }, 0) + 1;
@@ -95,7 +96,7 @@ export class StudySelectionChecklistTemplateService {
     // collection-group index provisioned yet.
     const projectsSnapshot = await db.collection('projects').get();
     const templateMatches = await Promise.all(
-      projectsSnapshot.docs.map(async (projectDoc) => {
+      projectsSnapshot.docs.map(async (projectDoc: QueryDocumentSnapshot) => {
         const templateDoc = await projectDoc.ref
           .collection(COLLECTION)
           .doc(templateId)
@@ -105,7 +106,7 @@ export class StudySelectionChecklistTemplateService {
       }),
     );
     const match = templateMatches.find(
-      (candidate): candidate is NonNullable<(typeof templateMatches)[number]> => candidate !== null,
+      (candidate: (typeof templateMatches)[number]): candidate is NonNullable<(typeof templateMatches)[number]> => candidate !== null,
     );
 
     if (!match) {
@@ -135,7 +136,7 @@ export class StudySelectionChecklistTemplateService {
     const batch = db.batch();
     const now = new Date().toISOString();
 
-    templatesSnapshot.docs.forEach((doc) => {
+    templatesSnapshot.docs.forEach((doc: QueryDocumentSnapshot) => {
       batch.update(doc.ref, {
         isActive: doc.id === templateDoc.id,
         updatedAt: now,
