@@ -5,6 +5,8 @@ import routes from './routes.js';
 import { errorHandler } from './middleware/error.middleware.js';
 import { NotFoundError } from './shared/errors/app-error.js';
 import { env } from './config/env.js';
+import swaggerUi from 'swagger-ui-express';
+import { openApiDocument } from './config/openapi.js';
 
 export const createApp = () => {
   const app = express();
@@ -18,6 +20,8 @@ export const createApp = () => {
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true }));
 
+  app.get('/api-docs.json', (_req, res) => res.json(openApiDocument));
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
 
   // API Routes
