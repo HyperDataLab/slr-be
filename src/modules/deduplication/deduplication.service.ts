@@ -323,23 +323,49 @@ export class DeduplicationService {
   /**
    * Runs batch deduplication on all papers currently marked as IMPORTED in a project.
    */
-  async runProjectDeduplication(projectId: string): Promise<{ duplicatesFound: number; totalScreenable: number }> {
-    const papersRef = db.collection('projects').doc(projectId).collection('papers');
+  async runProjectDeduplication(projectId: string): Promise<{ duplicatesFound: number; totalScreenable: number; message?: string }> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const papersRef = projectRef.collection('papers');
     const snapshot = await papersRef.get();
+
+    if (snapshot.empty) {
+      return {
+        duplicatesFound: 0,
+        totalScreenable: 0,
+        message: 'No papers found in project repository',
+      };
+    }
 
     const papers = snapshot.docs.map((doc) => doc.data() as Paper);
 
     const nonDuplicates = papers.filter((p) => !p.isDuplicate && p.status !== 'IMPORTED');
-    const importedPapers = papers.filter((p) => p.status === 'IMPORTED');
+    const importedPapers = papers.filter((p) => !p.status || p.status === 'IMPORTED');
+
+    if (importedPapers.length === 0) {
+      return {
+        duplicatesFound: 0,
+        totalScreenable: nonDuplicates.length,
+        message: 'No new imported papers to deduplicate',
+      };
+    }
 
     let duplicatesCount = 0;
-    const batch = db.batch();
-
     const currentUniquePool = [...nonDuplicates];
+    const now = new Date().toISOString();
+
+    let batch = db.batch();
+    let opCount = 0;
+
+    const commitBatchIfNeeded = async (force = false) => {
+      if (opCount >= 400 || (force && opCount > 0)) {
+        await batch.commit();
+        batch = db.batch();
+        opCount = 0;
+      }
+    };
 
     for (const candidate of importedPapers) {
       const match = this.findDuplicateInList(candidate, currentUniquePool);
-
       const candidateRef = papersRef.doc(candidate.id);
 
       if (match) {
@@ -347,21 +373,48 @@ export class DeduplicationService {
           status: 'DUPLICATE',
           isDuplicate: true,
           duplicateOfPaperId: match.duplicateOfId,
-          updatedAt: new Date().toISOString(),
+          updatedAt: now,
         });
+        opCount++;
+
+        const pairId = this.getPairId(match.duplicateOfId, candidate.id);
+        const pairRef = projectRef.collection('duplicatePairs').doc(pairId);
+        const method = this.getMatchMethod(match.matchType);
+
+        batch.set(pairRef, {
+          id: pairId,
+          projectId,
+          originalPaperId: match.duplicateOfId,
+          duplicatePaperId: candidate.id,
+          method: method.method,
+          methodText: method.methodText,
+          confidenceScore: match.confidence,
+          deduplicationNotes: 'Automatically resolved via batch deduplication',
+          reviewStatus: 1,
+          resolvedDecision: 1,
+          reviewedBy: 'system',
+          reviewedAt: now,
+          detectedAt: candidate.createdAt || now,
+          updatedAt: now,
+        }, { merge: true });
+        opCount++;
+
         duplicatesCount++;
       } else {
         // Not a duplicate, advances to TITLE_ABSTRACT screening
         batch.update(candidateRef, {
           status: 'SCREENING_TITLE_ABSTRACT',
           isDuplicate: false,
-          updatedAt: new Date().toISOString(),
+          updatedAt: now,
         });
+        opCount++;
         currentUniquePool.push(candidate);
       }
+
+      await commitBatchIfNeeded();
     }
 
-    await batch.commit();
+    await commitBatchIfNeeded(true);
 
     return {
       duplicatesFound: duplicatesCount,
