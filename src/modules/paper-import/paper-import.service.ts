@@ -9,6 +9,7 @@ import type { Paper } from '../papers/papers.types.js';
 import { parseBibTex, parseRis, type ParsedPaper } from './paper-parser.util.js';
 import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
 import { GrobidService } from '../grobid/grobid.service.js';
+import { uploadToCloudinary } from '../../config/cloudinary.js';
 
 export interface CrossrefAuthor {
   given?: string;
@@ -212,27 +213,38 @@ export class PaperImportService {
       sourceId: searchSourceId,
     });
 
-    const storageResult = await uploadToFirebaseStorage(
-      file.buffer,
-      `slr-system/projects/${projectId}/papers`,
-      `${paper.id}-${Date.now()}.pdf`,
-      'application/pdf',
-    );
-    const now = new Date().toISOString();
-    await db.collection('projects').doc(projectId).collection('papers').doc(paper.id).update({
-      pdfUrl: storageResult.secure_url,
-      pdfFileName: file.originalname,
-      pdf: {
-        storagePath: storageResult.public_id,
-        url: storageResult.secure_url,
-        fileName: file.originalname,
-        sizeBytes: file.size,
-        uploadedAt: now,
-        processingStatus: 'COMPLETED',
-        grobidExtracted: Boolean(metadata),
-      },
-      updatedAt: now,
-    });
+    try {
+      const storageResult = process.env.FIREBASE_STORAGE_EMULATOR_HOST
+        ? await uploadToFirebaseStorage(
+            file.buffer,
+            `slr-system/projects/${projectId}/papers`,
+            `${paper.id}-${Date.now()}.pdf`,
+            'application/pdf',
+          )
+        : await uploadToCloudinary(file.buffer, {
+            folder: `slr-system/projects/${projectId}/papers`,
+            public_id: `${paper.id}-${Date.now()}`,
+            resource_type: 'raw',
+          });
+      const now = new Date().toISOString();
+      await db.collection('projects').doc(projectId).collection('papers').doc(paper.id).update({
+        pdfUrl: storageResult.secure_url,
+        pdfFileName: file.originalname,
+        pdf: {
+          storagePath: storageResult.public_id,
+          url: storageResult.secure_url,
+          fileName: file.originalname,
+          sizeBytes: file.size,
+          uploadedAt: now,
+          processingStatus: 'COMPLETED',
+          grobidExtracted: Boolean(metadata),
+        },
+        updatedAt: now,
+      });
+    } catch (error) {
+      await db.collection('projects').doc(projectId).collection('papers').doc(paper.id).delete();
+      throw error;
+    }
 
     return {
       importBatchId: null,
