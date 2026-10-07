@@ -76,6 +76,15 @@ export class CoreGovernanceController {
     }
   };
 
+  getTimeline = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.service.getTimeline(req.params.projectId);
+      res.status(200).json({ isSuccess: true, data, message: '', errors: null });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   // ── Review Objectives ─────────────────────────────────────────────────────
   getObjectives = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {

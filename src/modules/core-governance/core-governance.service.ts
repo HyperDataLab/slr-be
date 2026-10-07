@@ -19,6 +19,19 @@ export interface CommissioningDocumentItem {
   documentUrl: string;
   createdAt: string;
   updatedAt?: string;
+  sourceFileName?: string;
+  documentType?: string;
+}
+
+export interface ProjectTimelineItem {
+  eventId: string;
+  projectId: string;
+  eventType: string;
+  title: string;
+  description: string;
+  actor: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
 }
 
 export interface ReviewObjectiveItem {
@@ -83,6 +96,8 @@ export class CoreGovernanceService {
         identifiedBy: data.identifiedBy || data.identified_by || 'Unknown',
         createdAt: data.createdAt || new Date().toISOString(),
         updatedAt: data.updatedAt,
+        sourceFileName: data.sourceFileName,
+        documentType: data.documentType,
       };
     });
   }
@@ -149,6 +164,8 @@ export class CoreGovernanceService {
     scope?: string;
     budget?: number;
     documentUrl?: string;
+    sourceFileName?: string;
+    documentType?: string;
   }): Promise<CommissioningDocumentItem> {
     const docRef = db.collection('commissioningDocuments').doc();
     const now = new Date().toISOString();
@@ -161,6 +178,8 @@ export class CoreGovernanceService {
       documentUrl: data.documentUrl || '',
       createdAt: now,
       updatedAt: now,
+      sourceFileName: data.sourceFileName,
+      documentType: data.documentType,
     };
 
     await docRef.set(document);
@@ -169,6 +188,56 @@ export class CoreGovernanceService {
 
   async deleteDocument(documentId: string): Promise<void> {
     await db.collection('commissioningDocuments').doc(documentId).delete();
+  }
+
+  async getTimeline(projectId: string): Promise<ProjectTimelineItem[]> {
+    const snapshot = await db
+      .collection('projects')
+      .doc(projectId)
+      .collection('timeline')
+      .orderBy('createdAt', 'asc')
+      .get();
+
+    return snapshot.docs.map((doc) => {
+      const data = doc.data();
+      return {
+        eventId: doc.id,
+        projectId,
+        eventType: String(data.eventType || 'PROJECT_EVENT'),
+        title: String(data.title || ''),
+        description: String(data.description || ''),
+        actor: String(data.actor || 'System'),
+        metadata: data.metadata,
+        createdAt: String(data.createdAt || new Date().toISOString()),
+      };
+    });
+  }
+
+  async createTimelineEvent(data: {
+    projectId: string;
+    eventType: string;
+    title: string;
+    description: string;
+    actor?: string;
+    metadata?: Record<string, unknown>;
+  }): Promise<ProjectTimelineItem> {
+    const eventRef = db
+      .collection('projects')
+      .doc(data.projectId)
+      .collection('timeline')
+      .doc();
+    const event: ProjectTimelineItem = {
+      eventId: eventRef.id,
+      projectId: data.projectId,
+      eventType: data.eventType,
+      title: data.title,
+      description: data.description,
+      actor: data.actor || 'System',
+      metadata: data.metadata,
+      createdAt: new Date().toISOString(),
+    };
+    await eventRef.set(event);
+    return event;
   }
 
   // ── Review Objectives ─────────────────────────────────────────────────────

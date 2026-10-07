@@ -84,6 +84,12 @@ The importer reads:
 - `GSRRF-3 Subjects` as the research domain
 - `GSRRF-10 Background` as the project description
 
+It also scans and stores all GSRRF sections in the project's protocol,
+including review stages, primary and secondary research questions, inclusion
+and exclusion criteria, extraction entities, search databases, and quality
+assessment criteria. The import response includes a scan summary so future OSF
+files can be checked consistently before their data is used.
+
 In Swagger, authorize with a Firebase bearer token, click `Try it out`, choose
 the OSF `.md`, `.markdown`, or `.txt` file, and click `Execute`.
 
