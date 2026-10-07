@@ -3,6 +3,7 @@ import { ProjectsController } from './projects.controller.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireProjectRole } from '../../middleware/role.middleware.js';
 import { validate } from '../../middleware/validation.middleware.js';
+import { upload } from '../../middleware/upload.middleware.js';
 import {
   createProjectSchema,
   updateProjectSchema,
@@ -23,6 +24,7 @@ router.get('/my', controller.list);
 router.get('/export/excel', controller.exportExcel);
 // Any authenticated researcher can create a project; the creator becomes its owner.
 router.post('/', validate(createProjectSchema), controller.create);
+router.post('/from-osf-file', upload.single('file'), controller.createFromOsfFile);
 router.get('/:projectId', requireProjectRole('MEMBER'), controller.getById);
 router.put('/:projectId', requireProjectRole('OWNER'), validate(updateProjectSchema), controller.update);
 router.put('/:projectId/dates', requireProjectRole('OWNER'), validate(updateDatesSchema), controller.updateDates);

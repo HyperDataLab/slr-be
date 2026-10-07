@@ -13,6 +13,10 @@ export const createProjectSchema = z.object({
     }),
 });
 
+export const createProjectFromOsfFileSchema = z.object({
+  body: z.object({}),
+});
+
 export const updateProjectSchema = z.object({
   params: z.object({
     projectId: z.string().min(1),

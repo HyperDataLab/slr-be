@@ -7,6 +7,9 @@ import { DeduplicationService } from '../deduplication/deduplication.service.js'
 import { PapersService } from '../papers/papers.service.js';
 import type { Paper } from '../papers/papers.types.js';
 import { parseBibTex, parseRis, type ParsedPaper } from './paper-parser.util.js';
+import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
+import { GrobidService } from '../grobid/grobid.service.js';
+import { uploadToCloudinary } from '../../config/cloudinary.js';
 
 export interface CrossrefAuthor {
   given?: string;
@@ -189,6 +192,71 @@ export function mapCrossrefWorkToDto(work: CrossrefWork, isImported = false): Cr
 
 export class PaperImportService {
   private papersService = new PapersService();
+
+  async importPdf(
+    projectId: string,
+    file: { buffer: Buffer; originalname: string; size: number },
+    searchSourceId?: string,
+  ): Promise<PaperImportResult> {
+    const metadata = await new GrobidService().processHeader(file.buffer);
+    const title = metadata?.title?.trim() || file.originalname.replace(/\.pdf$/i, '').trim();
+    if (!title) {
+      throw new BadRequestError('The PDF does not contain importable metadata', 'NO_IMPORTABLE_PAPERS');
+    }
+
+    const paper = await this.papersService.createPaper(projectId, {
+      title,
+      abstract: metadata?.abstract,
+      doi: metadata?.doi,
+      authors: metadata?.authors?.map((name) => ({ name })),
+      source: 'PDF',
+      sourceId: searchSourceId,
+    });
+
+    try {
+      const storageResult = process.env.FIREBASE_STORAGE_EMULATOR_HOST
+        ? await uploadToFirebaseStorage(
+            file.buffer,
+            `slr-system/projects/${projectId}/papers`,
+            `${paper.id}-${Date.now()}.pdf`,
+            'application/pdf',
+          )
+        : await uploadToCloudinary(file.buffer, {
+            folder: `slr-system/projects/${projectId}/papers`,
+            public_id: `${paper.id}-${Date.now()}`,
+            resource_type: 'raw',
+          });
+      const now = new Date().toISOString();
+      await db.collection('projects').doc(projectId).collection('papers').doc(paper.id).update({
+        pdfUrl: storageResult.secure_url,
+        pdfFileName: file.originalname,
+        pdf: {
+          storagePath: storageResult.public_id,
+          url: storageResult.secure_url,
+          fileName: file.originalname,
+          sizeBytes: file.size,
+          uploadedAt: now,
+          processingStatus: 'COMPLETED',
+          grobidExtracted: Boolean(metadata),
+        },
+        updatedAt: now,
+      });
+    } catch (error) {
+      await db.collection('projects').doc(projectId).collection('papers').doc(paper.id).delete();
+      throw error;
+    }
+
+    return {
+      importBatchId: null,
+      totalRecords: 1,
+      importedRecords: 1,
+      duplicateRecords: 0,
+      skippedRecords: 0,
+      updatedRecords: 0,
+      errors: [],
+      importedPaperIds: [paper.id],
+    };
+  }
 
   async importBibliographyFile(
     projectId: string,

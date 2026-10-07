@@ -1,7 +1,8 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { ProjectsService, formatProject, formatProjectForMember } from './projects.service.js';
-import { NotFoundError } from '../../shared/errors/app-error.js';
+import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
+import { parseOsfRegistration } from './osf-registration.parser.js';
 import { env } from '../../config/env.js';
 import { AISetupService } from '../ai-setup/ai-setup.service.js';
 import { InvitationsService } from '../invitations/invitations.service.js';
@@ -24,6 +25,58 @@ export class ProjectsController {
         message: 'Project created successfully',
         errors: null,
         data: formatProjectForMember(formatProject(project), 'OWNER'),
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  createFromOsfFile = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const file = req.file;
+      if (!file) {
+        throw new BadRequestError('An OSF registration file is required', 'OSF_FILE_REQUIRED');
+      }
+      if (!['text/plain', 'text/markdown', 'application/octet-stream'].includes(file.mimetype)
+        && !/\.(md|markdown|txt)$/i.test(file.originalname)) {
+        throw new BadRequestError('Only .md, .markdown, and .txt OSF files are supported', 'INVALID_OSF_FILE_TYPE');
+      }
+
+      const content = file.buffer.toString('utf8').replace(/^\uFEFF/, '');
+      const registration = parseOsfRegistration(content);
+      const title = registration.title;
+      if (!title) {
+        throw new BadRequestError('The OSF file does not contain a GSRRF-1 Title field', 'OSF_TITLE_REQUIRED');
+      }
+
+      const project = await this.projectsService.createProjectFromOsfFile(req.user!.uid, {
+        title,
+        domain: registration.subjects,
+        description: registration.background,
+        sourceFileName: file.originalname,
+        registration,
+      });
+
+      res.status(201).json({
+        isSuccess: true,
+        success: true,
+        message: 'Project created from OSF file successfully',
+        errors: null,
+        data: formatProjectForMember(formatProject(project), 'OWNER'),
+        scan: {
+          sectionCount: registration.sections.length,
+          expectedSectionCount: 65,
+          missingSectionIds: registration.missingSectionIds,
+          authorCompletionSectionIds: registration.authorCompletionSectionIds,
+          researchQuestionCount: registration.primaryResearchQuestions.length + registration.secondaryResearchQuestions.length,
+          inclusionCriteriaCount: registration.inclusionCriteria.length,
+          exclusionCriteriaCount: registration.exclusionCriteria.length,
+          extractedEntityCount: registration.extractedEntities.length,
+        },
+        importedResources: {
+          documentId: project.osfImport?.sourceDocumentId,
+          timelineEventId: project.osfImport?.timelineEventId,
+        },
       });
     } catch (error) {
       next(error);
@@ -466,4 +519,3 @@ export class ProjectsController {
     }
   };
 }
-

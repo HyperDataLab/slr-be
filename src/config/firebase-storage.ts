@@ -28,10 +28,14 @@ export async function uploadToFirebaseStorage(
       resumable: false, // For small files buffer upload
     });
 
-    // Make file publicly accessible to get public URL
-    // (In production, you might want to keep it private and generate signed URLs instead)
-    await file.makePublic();
-    const publicUrl = file.publicUrl();
+    const emulatorHost = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
+    let publicUrl: string;
+    if (emulatorHost) {
+      publicUrl = `http://localhost:${emulatorHost.split(':').pop() || '9199'}/v0/b/${encodeURIComponent(bucket.name)}/o/${encodeURIComponent(filePath)}?alt=media`;
+    } else {
+      await file.makePublic();
+      publicUrl = file.publicUrl();
+    }
 
     logger.info({ filePath, url: publicUrl }, 'Firebase Storage upload successful');
 

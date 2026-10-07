@@ -27,6 +27,7 @@ const requireBodyProjectRole = (requiredRole: 'LECTURER') => {
 router.use(requireAuth);
 router.post('/import/ris', paperImportUpload.single('file'), requireBodyProjectRole('LECTURER'), controller.importRisFile);
 router.post('/import/bibtex', paperImportUpload.single('file'), requireBodyProjectRole('LECTURER'), controller.importBibTexFile);
+router.post('/import/pdf', paperImportUpload.single('file'), requireBodyProjectRole('LECTURER'), controller.importPdfFile);
 router.post('/import/doi', validate(doiImportSchema), requireBodyProjectRole('LECTURER'), controller.importByDoi);
 router.post('/import/cross-ref', validate(crossrefImportSchema), requireBodyProjectRole('LECTURER'), controller.importFromCrossref);
 

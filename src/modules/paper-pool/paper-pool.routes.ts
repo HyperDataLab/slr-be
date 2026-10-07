@@ -55,7 +55,7 @@ router.post('/filter-settings', requireProjectRole('LECTURER'), validate(filterS
 router.put('/filter-settings/:filterId', requireProjectRole('LECTURER'), validate(filterSettingSchema), controller.updateFilterSetting);
 router.delete('/filter-settings/:filterId', requireProjectRole('LECTURER'), controller.deleteFilterSetting);
 
-topLevelRouter.use(requireAuth);
+topLevelRouter.use(['/master-sources', '/search-sources'], requireAuth);
 topLevelRouter.get('/master-sources/available', controller.listAvailableMasterSources);
 topLevelRouter.post('/search-sources', validate(searchSourceSchema), requireBodyProjectRole('LECTURER'), controller.upsertSource);
 topLevelRouter.post('/search-sources/bulk', validate(searchSourceBulkSchema), requireBodyProjectRole('LECTURER'), controller.bulkUpsertSources);

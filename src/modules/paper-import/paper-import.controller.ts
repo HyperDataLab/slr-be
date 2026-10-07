@@ -6,6 +6,30 @@ import { BadRequestError } from '../../shared/errors/app-error.js';
 export class PaperImportController {
   private paperImportService = new PaperImportService();
 
+  importPdfFile = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const file = req.file;
+      if (!file) throw new BadRequestError('A PDF file is required', 'FILE_REQUIRED');
+      if (file.mimetype !== 'application/pdf' && !file.originalname.toLowerCase().endsWith('.pdf')) {
+        throw new BadRequestError('Only .pdf files are supported by this endpoint', 'INVALID_FILE_TYPE');
+      }
+
+      const result = await this.paperImportService.importPdf(
+        String(req.body.projectId),
+        file,
+        typeof req.body.searchSourceId === 'string' ? req.body.searchSourceId : undefined,
+      );
+      res.status(201).json({
+        isSuccess: true,
+        data: result,
+        message: 'Imported 1 paper from PDF',
+        errors: null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   importRisFile = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const file = req.file;

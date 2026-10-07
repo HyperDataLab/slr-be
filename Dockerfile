@@ -11,6 +11,7 @@ RUN npm ci
 
 # Copy source code
 COPY src ./src
+COPY scripts ./scripts
 
 # Build TypeScript to JavaScript
 RUN npm run build
@@ -26,7 +27,7 @@ ENV PORT=5000
 
 # Copy package files and install only production dependencies
 COPY package*.json ./
-RUN npm ci --only=production
+RUN npm ci --omit=dev
 
 # Copy compiled files from builder stage
 COPY --from=builder /app/dist ./dist

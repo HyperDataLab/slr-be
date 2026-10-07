@@ -3,6 +3,8 @@ import { logger } from '../../config/logger.js';
 import { NotFoundError, ForbiddenError } from '../../shared/errors/app-error.js';
 import { normalizeProjectRole, ProjectRole } from '../../middleware/role.middleware.js';
 import { mergeProjectMemberIds } from './project-membership.js';
+import type { ParsedOsfRegistration } from './osf-registration.parser.js';
+import { CoreGovernanceService } from '../core-governance/core-governance.service.js';
 import type {
   DocumentReference,
   DocumentSnapshot,
@@ -23,6 +25,10 @@ export interface ProjectData {
   endDate?: string | null;
   createdAt: string;
   updatedAt: string;
+  osfImport?: {
+    sourceDocumentId: string;
+    timelineEventId: string;
+  };
 }
 
 function isMissingFirestoreIndex(error: unknown): boolean {
@@ -124,6 +130,120 @@ function formatProjectDocument(doc: DocumentSnapshot) {
 }
 
 export class ProjectsService {
+  private coreGovernanceService = new CoreGovernanceService();
+
+  async createProjectFromOsfFile(
+    userId: string,
+    data: {
+      title: string;
+      domain?: string;
+      description?: string;
+      startDate?: string;
+      endDate?: string;
+      sourceFileName: string;
+      registration: ParsedOsfRegistration;
+    },
+  ): Promise<ProjectData> {
+    const project = await this.createProject(userId, data);
+    const protocolRef = db.collection('projects').doc(project.id).collection('protocol').doc('main');
+    await protocolRef.set({
+      source: 'OSF_REGISTRATION',
+      sourceFileName: data.sourceFileName,
+      importedAt: new Date().toISOString(),
+      osfRegistration: data.registration,
+      osfScan: {
+        totalExpectedSections: 65,
+        importedSectionCount: data.registration.sections.length,
+        missingSectionIds: data.registration.missingSectionIds,
+        authorCompletionSectionIds: data.registration.authorCompletionSectionIds,
+        scannedAt: new Date().toISOString(),
+      },
+      pico: data.registration.pico,
+      searchStrategy: {
+        databases: data.registration.searchDatabases,
+        reviewStages: data.registration.reviewStages,
+      },
+      extraction: {
+        entities: data.registration.extractedEntities,
+        qualityAssessmentCriteria: data.registration.qualityAssessmentCriteria,
+      },
+      researchQuestions: [
+        ...((data.registration.primaryResearchQuestions as string[] | undefined) || []),
+        ...((data.registration.secondaryResearchQuestions as string[] | undefined) || []),
+      ].map((question, index) => ({
+        id: `osf-rq-${index + 1}`,
+        code: `RQ${index + 1}`,
+        question,
+      })),
+      inclusionCriteria: ((data.registration.inclusionCriteria as Array<{ id: string; description: string }> | undefined) || [])
+        .map((criterion) => ({ ...criterion })),
+      exclusionCriteria: ((data.registration.exclusionCriteria as Array<{ id: string; description: string }> | undefined) || [])
+        .map((criterion) => ({ ...criterion })),
+      updatedAt: new Date().toISOString(),
+    }, { merge: true });
+
+    const importedAt = new Date().toISOString();
+    const [sourceDocument, timelineEvent] = await Promise.all([
+      this.coreGovernanceService.createDocument({
+        projectId: project.id,
+        sponsor: 'OSF registration',
+        scope: data.title,
+        documentUrl: `osf-registration://${project.id}/${encodeURIComponent(data.sourceFileName)}`,
+        sourceFileName: data.sourceFileName,
+        documentType: 'OSF_GSRRF_MARKDOWN',
+      }),
+      this.coreGovernanceService.createTimelineEvent({
+        projectId: project.id,
+        eventType: 'OSF_REGISTRATION_IMPORTED',
+        title: 'OSF registration imported',
+        description: `Imported ${data.sourceFileName} and created the review protocol.`,
+        actor: 'OSF registration',
+        metadata: {
+          sourceFileName: data.sourceFileName,
+          importedAt,
+          sectionCount: data.registration.sections.length,
+        },
+      }),
+    ]);
+
+    if (data.registration.background) {
+      await this.coreGovernanceService.createReviewNeed({
+        projectId: project.id,
+        description: data.registration.background,
+        justification: data.registration.sectionsById['GSRRF-24']?.content || 'Imported from OSF registration criteria.',
+        identifiedBy: 'OSF registration',
+      });
+    }
+
+    if (data.registration.sectionsById['GSRRF-5']?.content) {
+      await this.coreGovernanceService.createObjective({
+        projectId: project.id,
+        objectiveStatement: data.registration.sectionsById['GSRRF-5'].content,
+      });
+    }
+
+    const questions = [
+      ...data.registration.primaryResearchQuestions.map((question) => ({ question, questionType: 'PRIMARY' })),
+      ...data.registration.secondaryResearchQuestions.map((question) => ({ question, questionType: 'SECONDARY' })),
+    ];
+    await Promise.all(questions.map(({ question, questionType }) =>
+      this.coreGovernanceService.createResearchQuestion({
+        projectId: project.id,
+        questionText: question,
+        questionType,
+        rationale: data.registration.background,
+      }),
+    ));
+
+    return {
+      ...project,
+      osfImport: {
+        sourceDocumentId: sourceDocument.documentId,
+        timelineEventId: timelineEvent.eventId,
+      },
+    };
+  }
+
   async createProject(userId: string, data: { name?: string; title?: string; description?: string; domain?: string }): Promise<ProjectData> {
     const projectRef = db.collection('projects').doc();
     const now = new Date().toISOString();
@@ -189,7 +309,9 @@ export class ProjectsService {
 
     const projectRefs = new Map<string, DocumentReference>();
     const addProjectRefs = (snapshot: QuerySnapshot) => {
-      snapshot.docs.forEach((doc: QueryDocumentSnapshot) => projectRefs.set(doc.id, doc.ref));
+
+      snapshot.docs.forEach((doc) => projectRefs.set(doc.id, doc.ref));
+
     };
     addProjectRefs(indexedSnapshot);
     addProjectRefs(ownerSnapshot);
@@ -320,6 +442,24 @@ export class ProjectsService {
     };
 
     await projectRef.update(updates);
+
+    // Sync updates to aiSetup/details if it exists
+    try {
+      const aiDocRef = projectRef.collection('aiSetup').doc('details');
+      const aiDoc = await aiDocRef.get();
+      if (aiDoc.exists) {
+        const aiUpdates: Record<string, any> = {};
+        if (data.name) aiUpdates.researchTopic = data.name;
+        if (data.description !== undefined) aiUpdates.researchObjective = data.description;
+        if (data.domain !== undefined) aiUpdates.domain = data.domain;
+        if (Object.keys(aiUpdates).length > 0) {
+          await aiDocRef.update({ ...aiUpdates, updatedAt: new Date().toISOString() });
+        }
+      }
+    } catch (error) {
+      console.warn(`[ProjectsService] Failed to sync aiSetup details for project ${projectId}:`, error);
+    }
+
     return formatProject({ ...(doc.data() as ProjectData), ...updates, id: doc.id });
   }
 
@@ -541,4 +681,3 @@ export class ProjectsService {
     };
   }
 }
-
