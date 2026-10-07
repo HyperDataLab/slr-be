@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { ProjectsService, formatProject, formatProjectForMember } from './projects.service.js';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
+import { parseOsfRegistration } from './osf-registration.parser.js';
 import { env } from '../../config/env.js';
 import { AISetupService } from '../ai-setup/ai-setup.service.js';
 import { InvitationsService } from '../invitations/invitations.service.js';
@@ -42,22 +43,18 @@ export class ProjectsController {
       }
 
       const content = file.buffer.toString('utf8').replace(/^\uFEFF/, '');
-      const valueAfter = (field: string) => {
-        const escaped = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const match = content.match(new RegExp(`\\*\\*\\[${escaped}\\]\\s*[^\\n]*\\*\\*\\s*\\n([\\s\\S]*?)(?=\\n\\s*\\*\\*\\[GSRRF-|\\n---|$)`, 'i'));
-        return match?.[1]?.trim().replace(/\s+/g, ' ') || '';
-      };
-      const clean = (value: string) => value.replace(/^[-*]\s*/, '').trim();
-      const title = clean(valueAfter('GSRRF-1'));
+      const registration = parseOsfRegistration(content);
+      const title = registration.title;
       if (!title) {
         throw new BadRequestError('The OSF file does not contain a GSRRF-1 Title field', 'OSF_TITLE_REQUIRED');
       }
 
       const project = await this.projectsService.createProjectFromOsfFile(req.user!.uid, {
         title,
-        domain: clean(valueAfter('GSRRF-3')),
-        description: clean(valueAfter('GSRRF-10')),
+        domain: registration.subjects,
+        description: registration.background,
         sourceFileName: file.originalname,
+        registration,
       });
 
       res.status(201).json({
@@ -66,6 +63,20 @@ export class ProjectsController {
         message: 'Project created from OSF file successfully',
         errors: null,
         data: formatProjectForMember(formatProject(project), 'OWNER'),
+        scan: {
+          sectionCount: registration.sections.length,
+          expectedSectionCount: 65,
+          missingSectionIds: registration.missingSectionIds,
+          authorCompletionSectionIds: registration.authorCompletionSectionIds,
+          researchQuestionCount: registration.primaryResearchQuestions.length + registration.secondaryResearchQuestions.length,
+          inclusionCriteriaCount: registration.inclusionCriteria.length,
+          exclusionCriteriaCount: registration.exclusionCriteria.length,
+          extractedEntityCount: registration.extractedEntities.length,
+        },
+        importedResources: {
+          documentId: project.osfImport?.sourceDocumentId,
+          timelineEventId: project.osfImport?.timelineEventId,
+        },
       });
     } catch (error) {
       next(error);
