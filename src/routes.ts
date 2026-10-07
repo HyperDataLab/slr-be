@@ -25,6 +25,7 @@ import uploadRoutes from './modules/upload/upload.routes.js';
 import invitationsRoutes from './modules/invitations/invitations.routes.js';
 import coreGovernanceRoutes from './modules/core-governance/core-governance.routes.js';
 import paperImportRoutes, { worksRouter as paperWorksRoutes } from './modules/paper-import/paper-import.routes.js';
+import publicPaperImportRoutes from './modules/paper-import/public-paper-import.routes.js';
 import paperDiscoveryRoutes from './modules/papers/paper-discovery.routes.js';
 import candidatePapersRoutes, { paperCandidateRouter } from './modules/papers/candidate-papers.routes.js';
 import paperPoolRoutes, { paperPoolTopLevelRoutes } from './modules/paper-pool/paper-pool.routes.js';
@@ -70,6 +71,7 @@ const requireLecturerForFulltext = (
 };
 
 const router = Router();
+router.use('/public/papers', publicPaperImportRoutes);
 
 // Root health check
 router.get('/health', (_req, res) => {

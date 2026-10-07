@@ -11,6 +11,7 @@ RUN npm ci
 
 # Copy source code
 COPY src ./src
+COPY scripts ./scripts
 
 # Build TypeScript to JavaScript
 RUN npm run build

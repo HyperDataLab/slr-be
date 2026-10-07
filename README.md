@@ -66,6 +66,26 @@ Keep `DEV_AUTH_ENABLED=false` and `ENABLE_COMPATIBILITY_ROUTES=false` in product
 ### Public PDF upload API
 
 Swagger UI is available at `/api-docs` and the OpenAPI document is available at `/api-docs.json`.
+To upload directly from Swagger, open `POST /api/public/papers/upload-pdf`, click
+`Try it out`, enter `projectId`, choose the PDF in the `file` field, and click
+`Execute`. Use the `Authorize` button first and enter the value of
+`PUBLIC_UPLOAD_API_KEY` as `X-API-Key`.
+
+Authenticated PDF upload endpoints are also documented with their multipart
+fields. Use `Authorize` with a Firebase bearer token before executing them.
+
+### Create a project from an OSF registration file
+
+Use `POST /api/projects/from-osf-file` to create a project from an OSF
+Generalized Systematic Review Registration exported as Markdown or text.
+The importer reads:
+
+- `GSRRF-1 Title` as the project title
+- `GSRRF-3 Subjects` as the research domain
+- `GSRRF-10 Background` as the project description
+
+In Swagger, authorize with a Firebase bearer token, click `Try it out`, choose
+the OSF `.md`, `.markdown`, or `.txt` file, and click `Execute`.
 
 Third-party systems can upload a PDF without using the web UI through:
 
