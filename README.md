@@ -63,6 +63,33 @@ ENABLE_COMPATIBILITY_ROUTES=true
 
 Keep `DEV_AUTH_ENABLED=false` and `ENABLE_COMPATIBILITY_ROUTES=false` in production. The seed command also requires `SEED_ADMIN_PASSWORD` and `SEED_REVIEWER_PASSWORD`.
 
+### Public PDF upload API
+
+Swagger UI is available at `/api-docs` and the OpenAPI document is available at `/api-docs.json`.
+
+Third-party systems can upload a PDF without using the web UI through:
+
+```text
+POST /api/public/papers/upload-pdf
+```
+
+Required request headers and multipart fields:
+
+- `X-API-Key`: value configured in `PUBLIC_UPLOAD_API_KEY`
+- `file`: PDF file, maximum 10 MB
+- `projectId`: target project ID
+
+Example:
+
+```bash
+curl -X POST https://your-api-host/api/public/papers/upload-pdf \
+  -H "X-API-Key: your-configured-token" \
+  -F "projectId=your-project-id" \
+  -F "file=@paper.pdf"
+```
+
+The endpoint creates the paper, extracts metadata when GROBID is available, and stores the uploaded PDF.
+
 ## Running Locally
 **To run in development mode (with hot reload):**
 \`\`\`bash
