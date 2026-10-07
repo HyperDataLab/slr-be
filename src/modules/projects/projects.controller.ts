@@ -1,7 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { ProjectsService, formatProject, formatProjectForMember } from './projects.service.js';
-import { NotFoundError } from '../../shared/errors/app-error.js';
+import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 import { env } from '../../config/env.js';
 import { AISetupService } from '../ai-setup/ai-setup.service.js';
 import { InvitationsService } from '../invitations/invitations.service.js';
@@ -22,6 +22,48 @@ export class ProjectsController {
         isSuccess: true,
         success: true,
         message: 'Project created successfully',
+        errors: null,
+        data: formatProjectForMember(formatProject(project), 'OWNER'),
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  createFromOsfFile = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const file = req.file;
+      if (!file) {
+        throw new BadRequestError('An OSF registration file is required', 'OSF_FILE_REQUIRED');
+      }
+      if (!['text/plain', 'text/markdown', 'application/octet-stream'].includes(file.mimetype)
+        && !/\.(md|markdown|txt)$/i.test(file.originalname)) {
+        throw new BadRequestError('Only .md, .markdown, and .txt OSF files are supported', 'INVALID_OSF_FILE_TYPE');
+      }
+
+      const content = file.buffer.toString('utf8').replace(/^\uFEFF/, '');
+      const valueAfter = (field: string) => {
+        const escaped = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const match = content.match(new RegExp(`\\*\\*\\[${escaped}\\]\\s*[^\\n]*\\*\\*\\s*\\n([\\s\\S]*?)(?=\\n\\s*\\*\\*\\[GSRRF-|\\n---|$)`, 'i'));
+        return match?.[1]?.trim().replace(/\s+/g, ' ') || '';
+      };
+      const clean = (value: string) => value.replace(/^[-*]\s*/, '').trim();
+      const title = clean(valueAfter('GSRRF-1'));
+      if (!title) {
+        throw new BadRequestError('The OSF file does not contain a GSRRF-1 Title field', 'OSF_TITLE_REQUIRED');
+      }
+
+      const project = await this.projectsService.createProjectFromOsfFile(req.user!.uid, {
+        title,
+        domain: clean(valueAfter('GSRRF-3')),
+        description: clean(valueAfter('GSRRF-10')),
+        sourceFileName: file.originalname,
+      });
+
+      res.status(201).json({
+        isSuccess: true,
+        success: true,
+        message: 'Project created from OSF file successfully',
         errors: null,
         data: formatProjectForMember(formatProject(project), 'OWNER'),
       });
@@ -466,4 +508,3 @@ export class ProjectsController {
     }
   };
 }
-

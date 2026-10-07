@@ -124,6 +124,28 @@ function formatProjectDocument(doc: DocumentSnapshot) {
 }
 
 export class ProjectsService {
+  async createProjectFromOsfFile(
+    userId: string,
+    data: {
+      title: string;
+      domain?: string;
+      description?: string;
+      startDate?: string;
+      endDate?: string;
+      sourceFileName: string;
+    },
+  ): Promise<ProjectData> {
+    const project = await this.createProject(userId, data);
+    const protocolRef = db.collection('projects').doc(project.id).collection('protocol').doc('main');
+    await protocolRef.set({
+      source: 'OSF_REGISTRATION',
+      sourceFileName: data.sourceFileName,
+      importedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }, { merge: true });
+    return project;
+  }
+
   async createProject(userId: string, data: { name?: string; title?: string; description?: string; domain?: string }): Promise<ProjectData> {
     const projectRef = db.collection('projects').doc();
     const now = new Date().toISOString();
@@ -561,4 +583,3 @@ export class ProjectsService {
     };
   }
 }
-
