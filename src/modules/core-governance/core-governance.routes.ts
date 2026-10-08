@@ -14,6 +14,7 @@ router.delete('/review-needs/:needId', requireAuth, controller.deleteReviewNeed)
 router.get('/commissioning-documents/project/:projectId', controller.getDocuments);
 router.post('/commissioning-documents', requireAuth, controller.createDocument);
 router.delete('/commissioning-documents/:documentId', requireAuth, controller.deleteDocument);
+router.get('/timeline/project/:projectId', controller.getTimeline);
 
 // Review Objectives
 router.get('/review-objectives/project/:projectId', controller.getObjectives);

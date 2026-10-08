@@ -49,6 +49,13 @@ Hệ thống quản lý quyền theo 2 cấp độ:
   - AI tự động gợi ý danh sách các **Câu hỏi nghiên cứu (Research Questions - RQs)**.
 - **Quản lý Protocol**: Thiết lập và lưu trữ bộ tiêu chí tuyển chọn (Inclusion Criteria) và tiêu chí loại trừ (Exclusion Criteria) chuẩn hóa.
 - **Master Sources**: Danh mục các nguồn dữ liệu học thuật tiêu chuẩn (IEEE, ACM, Scopus, PubMed, Web of Science, Crossref, Semantic Scholar, OpenAlex).
+- **Import protocol từ OSF GSRRF Markdown**:
+  - Nhận file `.md`, `.markdown` hoặc `.txt` qua `POST /api/projects/from-osf-file`.
+  - Quét toàn bộ 65 section `GSRRF-1` đến `GSRRF-65`, giữ nguyên nội dung section trong protocol để không làm mất thông tin ngoài các trường UI hiện có.
+  - Tự động ánh xạ title, subjects, background, câu hỏi nghiên cứu, inclusion/exclusion criteria, biến nghiên cứu, search databases, review stages, extraction entities và quality-assessment criteria.
+  - Trả về `scan` summary gồm số section đã đọc, section bị thiếu và section còn chứa placeholder `AUTHOR TO COMPLETE/CONFIRM`; các cảnh báo này không chặn việc tạo project.
+  - Tự động tạo một commissioning document với loại `OSF_GSRRF_MARKDOWN` và một timeline event `OSF_REGISTRATION_IMPORTED`, để phần Documents và Timeline của project phản ánh lần import.
+  - Các section thiếu hoặc placeholder vẫn phải được hoàn thiện thủ công trước khi coi protocol là sẵn sàng cho screening.
 
 ### 3.3 Phân hệ Thu thập & Kho bài báo (Identification & Paper Pool)
 - **Nạp bài báo đa nguồn (Paper Import)**:

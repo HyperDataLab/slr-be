@@ -19,6 +19,7 @@ const envSchema = z.object({
   DEV_AUTH_REVIEWER_DISPLAY_NAME: z.string().default('Jane Doe (Reviewer)'),
   DEV_AUTH_EXTRA_USERS_JSON: z.string().optional(),
   ENABLE_COMPATIBILITY_ROUTES: booleanEnv,
+  PUBLIC_UPLOAD_API_KEY: z.string().min(16).optional(),
 
   // CORS
   FRONTEND_URL: z.string().default('http://localhost:5173,http://localhost:3000'),

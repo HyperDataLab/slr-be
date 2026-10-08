@@ -63,6 +63,59 @@ ENABLE_COMPATIBILITY_ROUTES=true
 
 Keep `DEV_AUTH_ENABLED=false` and `ENABLE_COMPATIBILITY_ROUTES=false` in production. The seed command also requires `SEED_ADMIN_PASSWORD` and `SEED_REVIEWER_PASSWORD`.
 
+### Public PDF upload API
+
+Swagger UI is available at `/api-docs` and the OpenAPI document is available at `/api-docs.json`.
+To upload directly from Swagger, open `POST /api/public/papers/upload-pdf`, click
+`Try it out`, enter `projectId`, choose the PDF in the `file` field, and click
+`Execute`. Use the `Authorize` button first and enter the value of
+`PUBLIC_UPLOAD_API_KEY` as `X-API-Key`.
+
+Authenticated PDF upload endpoints are also documented with their multipart
+fields. Use `Authorize` with a Firebase bearer token before executing them.
+
+### Create a project from an OSF registration file
+
+Use `POST /api/projects/from-osf-file` to create a project from an OSF
+Generalized Systematic Review Registration exported as Markdown or text.
+The importer reads:
+
+- `GSRRF-1 Title` as the project title
+- `GSRRF-3 Subjects` as the research domain
+- `GSRRF-10 Background` as the project description
+
+It also scans and stores all GSRRF sections in the project's protocol,
+including review stages, primary and secondary research questions, inclusion
+and exclusion criteria, extraction entities, search databases, and quality
+assessment criteria. The import response includes a scan summary so future OSF
+files can be checked consistently before their data is used.
+
+In Swagger, authorize with a Firebase bearer token, click `Try it out`, choose
+the OSF `.md`, `.markdown`, or `.txt` file, and click `Execute`.
+
+Third-party systems can upload a PDF without using the web UI through:
+
+```text
+POST /api/public/papers/upload-pdf
+```
+
+Required request headers and multipart fields:
+
+- `X-API-Key`: value configured in `PUBLIC_UPLOAD_API_KEY`
+- `file`: PDF file, maximum 10 MB
+- `projectId`: target project ID
+
+Example:
+
+```bash
+curl -X POST https://your-api-host/api/public/papers/upload-pdf \
+  -H "X-API-Key: your-configured-token" \
+  -F "projectId=your-project-id" \
+  -F "file=@paper.pdf"
+```
+
+The endpoint creates the paper, extracts metadata when GROBID is available, and stores the uploaded PDF.
+
 ## Running Locally
 **To run in development mode (with hot reload):**
 \`\`\`bash

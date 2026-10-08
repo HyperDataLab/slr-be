@@ -10,7 +10,9 @@ services:
       - "8070:8070"
 
   slr-backend:
-    image: ghcr.io/researchpulse/slr-be:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: slr-backend
     restart: unless-stopped
     ports:
@@ -23,5 +25,3 @@ services:
     depends_on:
       grobid:
         condition: service_started
-    volumes:
-      - ./service-account.json:/app/service-account.json:ro
