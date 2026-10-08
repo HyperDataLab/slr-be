@@ -1,13 +1,27 @@
 services:
+  grobid:
+    image: grobid/grobid:0.9.1-crf
+    container_name: slr-grobid
+    restart: unless-stopped
+    init: true
+    ulimits:
+      core: 0
+    ports:
+      - "8070:8070"
+
   slr-backend:
     image: ghcr.io/researchpulse/slr-be:latest
     container_name: slr-backend
-    restart: always
+    restart: unless-stopped
     ports:
       - "5000:5000"
     env_file:
       - .env
     environment:
-      - NODE_ENV=production
+      NODE_ENV: production
+      GROBID_URL: http://grobid:8070
+    depends_on:
+      grobid:
+        condition: service_started
     volumes:
       - ./service-account.json:/app/service-account.json:ro
