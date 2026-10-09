@@ -8,7 +8,7 @@ export const requireGlobalAdmin = (
   next: NextFunction,
 ) => {
   if (!req.user?.roles?.includes('ADMIN')) {
-    return next(new ForbiddenError('Only global admins can manage master search sources'));
+    return next(new ForbiddenError('Only global admins can manage this resource'));
   }
 
   return next();

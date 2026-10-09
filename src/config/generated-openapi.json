@@ -9,7 +9,7 @@
     "/{id}": {
       "get": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "GET /{id}",
         "security": [
@@ -39,7 +39,7 @@
     "/{id}/complete": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /{id}/complete",
         "security": [
@@ -69,7 +69,7 @@
     "/{id}/papers": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /{id}/papers",
         "security": [
@@ -99,7 +99,7 @@
     "/{id}/papers/add-from-filter-setting": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /{id}/papers/add-from-filter-setting",
         "security": [
@@ -129,7 +129,7 @@
     "/{id}/reopen-phase/{phase}": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /{id}/reopen-phase/{phase}",
         "security": [
@@ -159,7 +159,7 @@
     "/{id}/start": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /{id}/start",
         "security": [
@@ -189,7 +189,7 @@
     "/{processId}/papers/{paperId}/decision": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /{processId}/papers/{paperId}/decision",
         "security": [
@@ -219,7 +219,7 @@
     "/{processId}/papers/{paperId}/decisions": {
       "get": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "GET /{processId}/papers/{paperId}/decisions",
         "security": [
@@ -249,9 +249,97 @@
     "/{processId}/papers/{paperId}/resolve": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /{processId}/papers/{paperId}/resolve",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/admin/agents": {
+      "get": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "GET /admin/agents",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "POST /admin/agents",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/admin/agents/{agentId}": {
+      "patch": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "PATCH /admin/agents/{agentId}",
         "security": [
           {
             "bearerAuth": []
@@ -279,7 +367,7 @@
     "/admin/master-sources": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /admin/master-sources",
         "security": [
@@ -307,7 +395,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "POST /admin/master-sources",
         "security": [
@@ -337,7 +425,7 @@
     "/admin/master-sources/{id}": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /admin/master-sources/{id}",
         "security": [
@@ -365,7 +453,7 @@
       },
       "put": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "PUT /admin/master-sources/{id}",
         "security": [
@@ -393,7 +481,7 @@
       },
       "delete": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "DELETE /admin/master-sources/{id}",
         "security": [
@@ -423,7 +511,7 @@
     "/admin/master-sources/{id}/toggle-status": {
       "patch": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "PATCH /admin/master-sources/{id}/toggle-status",
         "security": [
@@ -453,7 +541,7 @@
     "/admin/master-sources/{id}/usage": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /admin/master-sources/{id}/usage",
         "security": [
@@ -480,10 +568,131 @@
         }
       }
     },
+    "/agent/v1/tasks": {
+      "get": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "List project-scoped agent tasks with paper metadata",
+        "description": "Returns paginated assigned tasks, paper bibliographic summaries, and shared project review criteria. Fetch full-text Markdown separately only when needed.",
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/agent/v1/tasks/{taskId}": {
+      "get": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "GET /agent/v1/tasks/{taskId}",
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/agent/v1/tasks/{taskId}/markdown": {
+      "get": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "GET /agent/v1/tasks/{taskId}/markdown",
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/agent/v1/tasks/{taskId}/result": {
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "POST /agent/v1/tasks/{taskId}/result",
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/audit-logs/admin": {
       "get": {
         "tags": [
-          "API"
+          "Audit Logs"
         ],
         "summary": "GET /audit-logs/admin",
         "security": [
@@ -513,7 +722,7 @@
     "/audit-logs/project-leader/{projectId}": {
       "get": {
         "tags": [
-          "API"
+          "Audit Logs"
         ],
         "summary": "GET /audit-logs/project-leader/{projectId}",
         "security": [
@@ -543,7 +752,7 @@
     "/auditlog/admin": {
       "get": {
         "tags": [
-          "API"
+          "Audit Logs"
         ],
         "summary": "GET /auditlog/admin",
         "security": [
@@ -573,7 +782,7 @@
     "/auditlog/project-leader/{projectId}": {
       "get": {
         "tags": [
-          "API"
+          "Audit Logs"
         ],
         "summary": "GET /auditlog/project-leader/{projectId}",
         "security": [
@@ -603,7 +812,7 @@
     "/auth/dev/quick-login": {
       "post": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "POST /auth/dev/quick-login",
         "security": [
@@ -633,7 +842,7 @@
     "/auth/google/login": {
       "post": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "POST /auth/google/login",
         "security": [
@@ -663,7 +872,7 @@
     "/auth/login": {
       "post": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "POST /auth/login",
         "security": [
@@ -693,7 +902,7 @@
     "/auth/refresh": {
       "post": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "POST /auth/refresh",
         "security": [
@@ -723,7 +932,7 @@
     "/auth/register": {
       "post": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "POST /auth/register",
         "security": [
@@ -753,7 +962,7 @@
     "/candidate-papers": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /candidate-papers",
         "security": [
@@ -783,7 +992,7 @@
     "/candidate-papers/{paperId}/candidates": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /candidate-papers/{paperId}/candidates",
         "security": [
@@ -813,7 +1022,7 @@
     "/candidate-papers/{paperId}/extract-references": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /candidate-papers/{paperId}/extract-references",
         "security": [
@@ -843,7 +1052,7 @@
     "/candidate-papers/reject": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /candidate-papers/reject",
         "security": [
@@ -873,7 +1082,7 @@
     "/candidate-papers/select": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /candidate-papers/select",
         "security": [
@@ -903,7 +1112,7 @@
     "/checklist-templates/{checkListId}": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /checklist-templates/{checkListId}",
         "security": [
@@ -933,7 +1142,7 @@
     "/checklist-templates/{checkListId}/auto-fill": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /checklist-templates/{checkListId}/auto-fill",
         "security": [
@@ -963,7 +1172,7 @@
     "/checklist-templates/{checkListId}/completion": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /checklist-templates/{checkListId}/completion",
         "security": [
@@ -993,7 +1202,7 @@
     "/checklist-templates/{checkListId}/generate-report": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /checklist-templates/{checkListId}/generate-report",
         "security": [
@@ -1023,7 +1232,7 @@
     "/checklist-templates/{checkListId}/items/{itemId}": {
       "put": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "PUT /checklist-templates/{checkListId}/items/{itemId}",
         "security": [
@@ -1053,7 +1262,7 @@
     "/checklist-templates/{checkListId}/items/{itemId}/status": {
       "patch": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "PATCH /checklist-templates/{checkListId}/items/{itemId}/status",
         "security": [
@@ -1083,7 +1292,7 @@
     "/checklist-templates/templates": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /checklist-templates/templates",
         "security": [
@@ -1111,7 +1320,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /checklist-templates/templates",
         "security": [
@@ -1141,7 +1350,7 @@
     "/checklist-templates/templates/{id}": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /checklist-templates/templates/{id}",
         "security": [
@@ -1171,7 +1380,7 @@
     "/checklist/{checkListId}": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /checklist/{checkListId}",
         "security": [
@@ -1201,7 +1410,7 @@
     "/checklist/{checkListId}/auto-fill": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /checklist/{checkListId}/auto-fill",
         "security": [
@@ -1231,7 +1440,7 @@
     "/checklist/{checkListId}/completion": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /checklist/{checkListId}/completion",
         "security": [
@@ -1261,7 +1470,7 @@
     "/checklist/{checkListId}/generate-report": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /checklist/{checkListId}/generate-report",
         "security": [
@@ -1291,7 +1500,7 @@
     "/checklist/{checkListId}/items/{itemId}": {
       "put": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "PUT /checklist/{checkListId}/items/{itemId}",
         "security": [
@@ -1321,7 +1530,7 @@
     "/checklist/{checkListId}/items/{itemId}/status": {
       "patch": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "PATCH /checklist/{checkListId}/items/{itemId}/status",
         "security": [
@@ -1351,7 +1560,7 @@
     "/checklist/templates": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /checklist/templates",
         "security": [
@@ -1379,7 +1588,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /checklist/templates",
         "security": [
@@ -1409,7 +1618,7 @@
     "/checklist/templates/{id}": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /checklist/templates/{id}",
         "security": [
@@ -1439,7 +1648,7 @@
     "/core-govern/commissioning-documents": {
       "post": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "POST /core-govern/commissioning-documents",
         "security": [
@@ -1469,7 +1678,7 @@
     "/core-govern/commissioning-documents/{documentId}": {
       "delete": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "DELETE /core-govern/commissioning-documents/{documentId}",
         "security": [
@@ -1499,7 +1708,7 @@
     "/core-govern/commissioning-documents/project/{projectId}": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /core-govern/commissioning-documents/project/{projectId}",
         "security": [
@@ -1529,7 +1738,7 @@
     "/core-govern/picoc-elements": {
       "post": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "POST /core-govern/picoc-elements",
         "security": [
@@ -1559,7 +1768,7 @@
     "/core-govern/picoc-elements/{picocId}": {
       "delete": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "DELETE /core-govern/picoc-elements/{picocId}",
         "security": [
@@ -1589,7 +1798,7 @@
     "/core-govern/picoc-elements/research-question/{questionId}": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /core-govern/picoc-elements/research-question/{questionId}",
         "security": [
@@ -1619,7 +1828,7 @@
     "/core-govern/question-types": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /core-govern/question-types",
         "security": [
@@ -1649,7 +1858,7 @@
     "/core-govern/research-questions": {
       "post": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "POST /core-govern/research-questions",
         "security": [
@@ -1679,7 +1888,7 @@
     "/core-govern/research-questions/{questionId}": {
       "delete": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "DELETE /core-govern/research-questions/{questionId}",
         "security": [
@@ -1709,7 +1918,7 @@
     "/core-govern/research-questions/project/{projectId}": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /core-govern/research-questions/project/{projectId}",
         "security": [
@@ -1739,7 +1948,7 @@
     "/core-govern/review-needs": {
       "post": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "POST /core-govern/review-needs",
         "security": [
@@ -1769,7 +1978,7 @@
     "/core-govern/review-needs/{needId}": {
       "delete": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "DELETE /core-govern/review-needs/{needId}",
         "security": [
@@ -1799,7 +2008,7 @@
     "/core-govern/review-needs/project/{projectId}": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /core-govern/review-needs/project/{projectId}",
         "security": [
@@ -1829,7 +2038,7 @@
     "/core-govern/review-objectives": {
       "post": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "POST /core-govern/review-objectives",
         "security": [
@@ -1859,7 +2068,7 @@
     "/core-govern/review-objectives/{objectiveId}": {
       "delete": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "DELETE /core-govern/review-objectives/{objectiveId}",
         "security": [
@@ -1889,7 +2098,7 @@
     "/core-govern/review-objectives/project/{projectId}": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /core-govern/review-objectives/project/{projectId}",
         "security": [
@@ -1919,7 +2128,7 @@
     "/core-govern/timeline/project/{projectId}": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /core-govern/timeline/project/{projectId}",
         "security": [
@@ -1949,7 +2158,7 @@
     "/data-extraction-processes/{processId}": {
       "get": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "GET /data-extraction-processes/{processId}",
         "security": [
@@ -1979,7 +2188,7 @@
     "/data-extraction-processes/{processId}/ask-ai-field": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /data-extraction-processes/{processId}/ask-ai-field",
         "security": [
@@ -2009,7 +2218,7 @@
     "/data-extraction-processes/{processId}/audit-logs": {
       "get": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "GET /data-extraction-processes/{processId}/audit-logs",
         "security": [
@@ -2039,7 +2248,7 @@
     "/data-extraction-processes/{processId}/complete": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /data-extraction-processes/{processId}/complete",
         "security": [
@@ -2069,7 +2278,7 @@
     "/data-extraction-processes/{processId}/dashboard": {
       "get": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "GET /data-extraction-processes/{processId}/dashboard",
         "security": [
@@ -2099,7 +2308,7 @@
     "/data-extraction-processes/{processId}/export-preview": {
       "get": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "GET /data-extraction-processes/{processId}/export-preview",
         "security": [
@@ -2129,7 +2338,7 @@
     "/data-extraction-processes/{processId}/papers/{paperId}/assign": {
       "put": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "PUT /data-extraction-processes/{processId}/papers/{paperId}/assign",
         "security": [
@@ -2159,7 +2368,7 @@
     "/data-extraction-processes/{processId}/papers/{paperId}/auto-extract": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /data-extraction-processes/{processId}/papers/{paperId}/auto-extract",
         "security": [
@@ -2189,7 +2398,7 @@
     "/data-extraction-processes/{processId}/papers/{paperId}/consensus/submit": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /data-extraction-processes/{processId}/papers/{paperId}/consensus/submit",
         "security": [
@@ -2219,7 +2428,7 @@
     "/data-extraction-processes/{processId}/papers/{paperId}/fields/{fieldId}/comments": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /data-extraction-processes/{processId}/papers/{paperId}/fields/{fieldId}/comments",
         "security": [
@@ -2249,7 +2458,7 @@
     "/data-extraction-processes/{processId}/papers/{paperId}/reopen": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /data-extraction-processes/{processId}/papers/{paperId}/reopen",
         "security": [
@@ -2279,7 +2488,7 @@
     "/data-extraction-processes/{processId}/start": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /data-extraction-processes/{processId}/start",
         "security": [
@@ -2309,7 +2518,7 @@
     "/data-extraction-processes/{processId}/unique-papers": {
       "get": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "GET /data-extraction-processes/{processId}/unique-papers",
         "security": [
@@ -2339,7 +2548,7 @@
     "/data-extraction-processes/{processId}/workload-summary": {
       "get": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "GET /data-extraction-processes/{processId}/workload-summary",
         "security": [
@@ -2369,7 +2578,7 @@
     "/data-extraction-processes/process/{processId}/templates": {
       "get": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "GET /data-extraction-processes/process/{processId}/templates",
         "security": [
@@ -2399,7 +2608,7 @@
     "/data-extraction-processes/templates/{templateId}": {
       "get": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "GET /data-extraction-processes/templates/{templateId}",
         "security": [
@@ -2427,7 +2636,7 @@
       },
       "delete": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "DELETE /data-extraction-processes/templates/{templateId}",
         "security": [
@@ -2457,7 +2666,7 @@
     "/data-extraction-processes/templates/upsert": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /data-extraction-processes/templates/upsert",
         "security": [
@@ -2487,7 +2696,7 @@
     "/data-extraction/{processId}": {
       "get": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "GET /data-extraction/{processId}",
         "security": [
@@ -2517,7 +2726,7 @@
     "/data-extraction/{processId}/ask-ai-field": {
       "post": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "POST /data-extraction/{processId}/ask-ai-field",
         "security": [
@@ -2547,7 +2756,7 @@
     "/data-extraction/{processId}/audit-logs": {
       "get": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "GET /data-extraction/{processId}/audit-logs",
         "security": [
@@ -2577,7 +2786,7 @@
     "/data-extraction/{processId}/complete": {
       "post": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "POST /data-extraction/{processId}/complete",
         "security": [
@@ -2607,7 +2816,7 @@
     "/data-extraction/{processId}/dashboard": {
       "get": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "GET /data-extraction/{processId}/dashboard",
         "security": [
@@ -2637,7 +2846,7 @@
     "/data-extraction/{processId}/export-preview": {
       "get": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "GET /data-extraction/{processId}/export-preview",
         "security": [
@@ -2667,7 +2876,7 @@
     "/data-extraction/{processId}/papers/{paperId}/assign": {
       "put": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "PUT /data-extraction/{processId}/papers/{paperId}/assign",
         "security": [
@@ -2697,7 +2906,7 @@
     "/data-extraction/{processId}/papers/{paperId}/auto-extract": {
       "post": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "POST /data-extraction/{processId}/papers/{paperId}/auto-extract",
         "security": [
@@ -2727,7 +2936,7 @@
     "/data-extraction/{processId}/papers/{paperId}/consensus/submit": {
       "post": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "POST /data-extraction/{processId}/papers/{paperId}/consensus/submit",
         "security": [
@@ -2757,7 +2966,7 @@
     "/data-extraction/{processId}/papers/{paperId}/fields/{fieldId}/comments": {
       "post": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "POST /data-extraction/{processId}/papers/{paperId}/fields/{fieldId}/comments",
         "security": [
@@ -2787,7 +2996,7 @@
     "/data-extraction/{processId}/papers/{paperId}/reopen": {
       "post": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "POST /data-extraction/{processId}/papers/{paperId}/reopen",
         "security": [
@@ -2817,7 +3026,7 @@
     "/data-extraction/{processId}/start": {
       "post": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "POST /data-extraction/{processId}/start",
         "security": [
@@ -2847,7 +3056,7 @@
     "/data-extraction/{processId}/unique-papers": {
       "get": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "GET /data-extraction/{processId}/unique-papers",
         "security": [
@@ -2877,7 +3086,7 @@
     "/data-extraction/{processId}/workload-summary": {
       "get": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "GET /data-extraction/{processId}/workload-summary",
         "security": [
@@ -2907,7 +3116,7 @@
     "/data-extraction/process/{processId}/templates": {
       "get": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "GET /data-extraction/process/{processId}/templates",
         "security": [
@@ -2937,7 +3146,7 @@
     "/data-extraction/templates/{templateId}": {
       "get": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "GET /data-extraction/templates/{templateId}",
         "security": [
@@ -2965,7 +3174,7 @@
       },
       "delete": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "DELETE /data-extraction/templates/{templateId}",
         "security": [
@@ -2995,7 +3204,7 @@
     "/data-extraction/templates/upsert": {
       "post": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "POST /data-extraction/templates/upsert",
         "security": [
@@ -3025,7 +3234,7 @@
     "/exclusion-reason-libraries": {
       "get": {
         "tags": [
-          "API"
+          "Screening & Review"
         ],
         "summary": "GET /exclusion-reason-libraries",
         "security": [
@@ -3055,7 +3264,7 @@
     "/exclusion-reason-libraries/{id}": {
       "get": {
         "tags": [
-          "API"
+          "Screening & Review"
         ],
         "summary": "GET /exclusion-reason-libraries/{id}",
         "security": [
@@ -3083,7 +3292,7 @@
       },
       "delete": {
         "tags": [
-          "API"
+          "Screening & Review"
         ],
         "summary": "DELETE /exclusion-reason-libraries/{id}",
         "security": [
@@ -3113,7 +3322,7 @@
     "/exclusion-reason-libraries/{id}/toggle-active": {
       "patch": {
         "tags": [
-          "API"
+          "Screening & Review"
         ],
         "summary": "PATCH /exclusion-reason-libraries/{id}/toggle-active",
         "security": [
@@ -3143,7 +3352,7 @@
     "/exclusion-reason-libraries/bulk": {
       "post": {
         "tags": [
-          "API"
+          "Screening & Review"
         ],
         "summary": "POST /exclusion-reason-libraries/bulk",
         "security": [
@@ -3173,7 +3382,7 @@
     "/filter-metadata": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /filter-metadata",
         "security": [
@@ -3203,7 +3412,7 @@
     "/filter-settings": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /filter-settings",
         "security": [
@@ -3231,7 +3440,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "POST /filter-settings",
         "security": [
@@ -3261,7 +3470,7 @@
     "/filter-settings/{filterId}": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /filter-settings/{filterId}",
         "security": [
@@ -3289,7 +3498,7 @@
       },
       "put": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "PUT /filter-settings/{filterId}",
         "security": [
@@ -3317,7 +3526,7 @@
       },
       "delete": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "DELETE /filter-settings/{filterId}",
         "security": [
@@ -3347,7 +3556,7 @@
     "/health": {
       "get": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "GET /health",
         "security": [
@@ -3377,7 +3586,7 @@
     "/identification-processes/{processId}/complete": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /identification-processes/{processId}/complete",
         "security": [
@@ -3407,7 +3616,7 @@
     "/identification-processes/{processId}/reopen": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /identification-processes/{processId}/reopen",
         "security": [
@@ -3437,7 +3646,7 @@
     "/identification-processes/{processId}/start": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /identification-processes/{processId}/start",
         "security": [
@@ -3467,7 +3676,7 @@
     "/invitations/{id}": {
       "get": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "GET /invitations/{id}",
         "security": [
@@ -3495,7 +3704,7 @@
       },
       "delete": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "DELETE /invitations/{id}",
         "security": [
@@ -3525,7 +3734,7 @@
     "/invitations/{invitationId}/accept": {
       "post": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "POST /invitations/{invitationId}/accept",
         "security": [
@@ -3555,7 +3764,7 @@
     "/invitations/{invitationId}/reject": {
       "post": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "POST /invitations/{invitationId}/reject",
         "security": [
@@ -3585,7 +3794,7 @@
     "/invitations/{projectId}/from": {
       "get": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "GET /invitations/{projectId}/from",
         "security": [
@@ -3615,7 +3824,7 @@
     "/master-sources/available": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /master-sources/available",
         "security": [
@@ -3645,7 +3854,7 @@
     "/notifications": {
       "get": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "GET /notifications",
         "security": [
@@ -3675,7 +3884,7 @@
     "/notifications/{notificationId}/read": {
       "patch": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "PATCH /notifications/{notificationId}/read",
         "security": [
@@ -3705,7 +3914,7 @@
     "/notifications/unread-count": {
       "get": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "GET /notifications/unread-count",
         "security": [
@@ -3735,7 +3944,7 @@
     "/paper-fulltext/{paperId}/extract-metadata": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /paper-fulltext/{paperId}/extract-metadata",
         "security": [
@@ -3765,7 +3974,7 @@
     "/paper-fulltext/finalize-upload": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /paper-fulltext/finalize-upload",
         "security": [
@@ -3795,7 +4004,7 @@
     "/paper-fulltext/upload": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /paper-fulltext/upload",
         "security": [
@@ -3825,7 +4034,7 @@
     "/paper-fulltext/upload-pdf": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /paper-fulltext/upload-pdf",
         "security": [
@@ -3855,7 +4064,7 @@
     "/paper-fulltext/upload-signature": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /paper-fulltext/upload-signature",
         "security": [
@@ -3885,7 +4094,7 @@
     "/papers": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /papers",
         "security": [
@@ -3915,7 +4124,7 @@
     "/papers/{doi}": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /papers/{doi}",
         "security": [
@@ -3945,7 +4154,7 @@
     "/papers/{paperId}": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /papers/{paperId}",
         "security": [
@@ -3973,7 +4182,7 @@
       },
       "delete": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "DELETE /papers/{paperId}",
         "security": [
@@ -4003,7 +4212,7 @@
     "/papers/{paperId}/candidate-papers": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /papers/{paperId}/candidate-papers",
         "security": [
@@ -4033,7 +4242,7 @@
     "/papers/{paperId}/candidates": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /papers/{paperId}/candidates",
         "security": [
@@ -4063,7 +4272,7 @@
     "/papers/{paperId}/citations": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /papers/{paperId}/citations",
         "security": [
@@ -4093,7 +4302,7 @@
     "/papers/{paperId}/extract-references": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /papers/{paperId}/extract-references",
         "security": [
@@ -4123,7 +4332,7 @@
     "/papers/{paperId}/graph": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /papers/{paperId}/graph",
         "security": [
@@ -4153,7 +4362,7 @@
     "/papers/{paperId}/references": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /papers/{paperId}/references",
         "security": [
@@ -4183,7 +4392,7 @@
     "/papers/{paperId}/suggestions": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /papers/{paperId}/suggestions",
         "security": [
@@ -4213,7 +4422,7 @@
     "/papers/assign": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /papers/assign",
         "security": [
@@ -4243,7 +4452,7 @@
     "/papers/import/bibtex": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /papers/import/bibtex",
         "security": [
@@ -4273,7 +4482,7 @@
     "/papers/import/cross-ref": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /papers/import/cross-ref",
         "security": [
@@ -4303,7 +4512,7 @@
     "/papers/import/doi": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /papers/import/doi",
         "security": [
@@ -4333,7 +4542,7 @@
     "/papers/import/pdf": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /papers/import/pdf",
         "security": [
@@ -4363,7 +4572,7 @@
     "/papers/import/ris": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /papers/import/ris",
         "security": [
@@ -4393,7 +4602,7 @@
     "/papers/reject": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /papers/reject",
         "security": [
@@ -4423,7 +4632,7 @@
     "/papers/select": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /papers/select",
         "security": [
@@ -4453,7 +4662,7 @@
     "/papers/top-cited": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /papers/top-cited",
         "security": [
@@ -4483,7 +4692,7 @@
     "/project/{projectId}/papers": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /project/{projectId}/papers",
         "security": [
@@ -4511,7 +4720,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /project/{projectId}/papers",
         "security": [
@@ -4541,7 +4750,7 @@
     "/project/{projectId}/papers/{paperId}": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /project/{projectId}/papers/{paperId}",
         "security": [
@@ -4569,7 +4778,7 @@
       },
       "delete": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "DELETE /project/{projectId}/papers/{paperId}",
         "security": [
@@ -4599,7 +4808,7 @@
     "/project/{projectId}/papers/{paperId}/fulltext-markdown": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "Get the current GROBID full-text Markdown",
         "security": [
@@ -4632,7 +4841,7 @@
     "/project/{projectId}/papers/{paperId}/pdf": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /project/{projectId}/papers/{paperId}/pdf",
         "security": [
@@ -4662,7 +4871,7 @@
     "/project/{projectId}/papers/by-year": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /project/{projectId}/papers/by-year",
         "security": [
@@ -4692,7 +4901,7 @@
     "/project/{projectId}/papers/data-quality": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /project/{projectId}/papers/data-quality",
         "security": [
@@ -4722,7 +4931,7 @@
     "/project/{projectId}/papers/fulltext-status": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /project/{projectId}/papers/fulltext-status",
         "security": [
@@ -4752,7 +4961,7 @@
     "/project/{projectId}/papers/import": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /project/{projectId}/papers/import",
         "security": [
@@ -4782,7 +4991,7 @@
     "/project/{projectId}/papers/languages": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /project/{projectId}/papers/languages",
         "security": [
@@ -4812,7 +5021,7 @@
     "/project/{projectId}/papers/overview": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /project/{projectId}/papers/overview",
         "security": [
@@ -4842,7 +5051,7 @@
     "/project/{projectId}/papers/papers-with-candidates": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /project/{projectId}/papers/papers-with-candidates",
         "security": [
@@ -4872,7 +5081,7 @@
     "/project/{projectId}/papers/publication-types": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /project/{projectId}/papers/publication-types",
         "security": [
@@ -4902,7 +5111,7 @@
     "/project/{projectId}/papers/top-conferences": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /project/{projectId}/papers/top-conferences",
         "security": [
@@ -4932,7 +5141,7 @@
     "/project/{projectId}/papers/top-journals": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /project/{projectId}/papers/top-journals",
         "security": [
@@ -4962,7 +5171,7 @@
     "/project/{projectId}/papers/top-keywords": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /project/{projectId}/papers/top-keywords",
         "security": [
@@ -4992,7 +5201,7 @@
     "/project/{projectId}/papers/top-publishers": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /project/{projectId}/papers/top-publishers",
         "security": [
@@ -5022,7 +5231,7 @@
     "/projects": {
       "get": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "GET /projects",
         "security": [
@@ -5050,7 +5259,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "POST /projects",
         "security": [
@@ -5080,7 +5289,7 @@
     "/projects/{projectId}": {
       "get": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "GET /projects/{projectId}",
         "security": [
@@ -5108,7 +5317,7 @@
       },
       "put": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "PUT /projects/{projectId}",
         "security": [
@@ -5136,7 +5345,7 @@
       },
       "delete": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "DELETE /projects/{projectId}",
         "security": [
@@ -5166,7 +5375,7 @@
     "/projects/{projectId}/{templateId}/activate": {
       "post": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "POST /projects/{projectId}/{templateId}/activate",
         "security": [
@@ -5196,9 +5405,275 @@
     "/projects/{projectId}/activate": {
       "post": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "POST /projects/{projectId}/activate",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/agents": {
+      "get": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "GET /projects/{projectId}/agents",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "POST /projects/{projectId}/agents",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/agents/{agentId}": {
+      "patch": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "PATCH /projects/{projectId}/agents/{agentId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/agents/{agentId}/rotate-token": {
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "POST /projects/{projectId}/agents/{agentId}/rotate-token",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/agents/{agentId}/tasks": {
+      "get": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "GET /projects/{projectId}/agents/{agentId}/tasks",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "POST /projects/{projectId}/agents/{agentId}/tasks",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/agents/{agentId}/tasks/{taskId}": {
+      "delete": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "DELETE /projects/{projectId}/agents/{agentId}/tasks/{taskId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/agents/{agentId}/token": {
+      "get": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "GET /projects/{projectId}/agents/{agentId}/token",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/agents/tasks": {
+      "get": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "GET /projects/{projectId}/agents/tasks",
         "security": [
           {
             "bearerAuth": []
@@ -5226,7 +5701,7 @@
     "/projects/{projectId}/ai-setup/analyze-topic": {
       "post": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "POST /projects/{projectId}/ai-setup/analyze-topic",
         "security": [
@@ -5256,7 +5731,7 @@
     "/projects/{projectId}/ai-setup/generate-picoc": {
       "post": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "POST /projects/{projectId}/ai-setup/generate-picoc",
         "security": [
@@ -5286,7 +5761,7 @@
     "/projects/{projectId}/ai-setup/generate-rqs": {
       "post": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "POST /projects/{projectId}/ai-setup/generate-rqs",
         "security": [
@@ -5316,7 +5791,7 @@
     "/projects/{projectId}/ai-setup/setup-details": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /projects/{projectId}/ai-setup/setup-details",
         "security": [
@@ -5344,7 +5819,7 @@
       },
       "put": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "PUT /projects/{projectId}/ai-setup/setup-details",
         "security": [
@@ -5374,7 +5849,7 @@
     "/projects/{projectId}/ai/papers/{paperId}/screen-assist": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /projects/{projectId}/ai/papers/{paperId}/screen-assist",
         "security": [
@@ -5404,7 +5879,7 @@
     "/projects/{projectId}/archive": {
       "post": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "POST /projects/{projectId}/archive",
         "security": [
@@ -5434,7 +5909,7 @@
     "/projects/{projectId}/complete": {
       "post": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "POST /projects/{projectId}/complete",
         "security": [
@@ -5464,7 +5939,7 @@
     "/projects/{projectId}/dates": {
       "put": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "PUT /projects/{projectId}/dates",
         "security": [
@@ -5494,7 +5969,7 @@
     "/projects/{projectId}/deduplication/duplicate-pairs": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/deduplication/duplicate-pairs",
         "security": [
@@ -5524,7 +5999,7 @@
     "/projects/{projectId}/deduplication/duplicate-pairs/{pairId}/resolve": {
       "patch": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "PATCH /projects/{projectId}/deduplication/duplicate-pairs/{pairId}/resolve",
         "security": [
@@ -5554,7 +6029,7 @@
     "/projects/{projectId}/deduplication/run": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /projects/{projectId}/deduplication/run",
         "security": [
@@ -5584,7 +6059,7 @@
     "/projects/{projectId}/duplicate-pairs": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/duplicate-pairs",
         "security": [
@@ -5614,7 +6089,7 @@
     "/projects/{projectId}/duplicate-pairs/{pairId}/resolve": {
       "patch": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "PATCH /projects/{projectId}/duplicate-pairs/{pairId}/resolve",
         "security": [
@@ -5644,7 +6119,7 @@
     "/projects/{projectId}/extraction/papers/{paperId}": {
       "get": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "GET /projects/{projectId}/extraction/papers/{paperId}",
         "security": [
@@ -5672,7 +6147,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "POST /projects/{projectId}/extraction/papers/{paperId}",
         "security": [
@@ -5702,7 +6177,7 @@
     "/projects/{projectId}/extraction/templates": {
       "get": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "GET /projects/{projectId}/extraction/templates",
         "security": [
@@ -5730,7 +6205,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Data Extraction"
         ],
         "summary": "POST /projects/{projectId}/extraction/templates",
         "security": [
@@ -5760,7 +6235,7 @@
     "/projects/{projectId}/filter-metadata": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /projects/{projectId}/filter-metadata",
         "security": [
@@ -5790,7 +6265,7 @@
     "/projects/{projectId}/filter-settings": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /projects/{projectId}/filter-settings",
         "security": [
@@ -5818,7 +6293,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "POST /projects/{projectId}/filter-settings",
         "security": [
@@ -5848,7 +6323,7 @@
     "/projects/{projectId}/filter-settings/{filterId}": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /projects/{projectId}/filter-settings/{filterId}",
         "security": [
@@ -5876,7 +6351,7 @@
       },
       "put": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "PUT /projects/{projectId}/filter-settings/{filterId}",
         "security": [
@@ -5904,7 +6379,7 @@
       },
       "delete": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "DELETE /projects/{projectId}/filter-settings/{filterId}",
         "security": [
@@ -5934,7 +6409,7 @@
     "/projects/{projectId}/invitations": {
       "post": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "POST /projects/{projectId}/invitations",
         "security": [
@@ -5962,7 +6437,7 @@
       },
       "get": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "GET /projects/{projectId}/invitations",
         "security": [
@@ -5992,7 +6467,7 @@
     "/projects/{projectId}/master-sources/available": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /projects/{projectId}/master-sources/available",
         "security": [
@@ -6022,7 +6497,7 @@
     "/projects/{projectId}/members": {
       "get": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "GET /projects/{projectId}/members",
         "security": [
@@ -6050,7 +6525,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "POST /projects/{projectId}/members",
         "security": [
@@ -6080,7 +6555,7 @@
     "/projects/{projectId}/members/{userId}": {
       "put": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "PUT /projects/{projectId}/members/{userId}",
         "security": [
@@ -6108,7 +6583,7 @@
       },
       "delete": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "DELETE /projects/{projectId}/members/{userId}",
         "security": [
@@ -6138,7 +6613,7 @@
     "/projects/{projectId}/my-membership": {
       "get": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "GET /projects/{projectId}/my-membership",
         "security": [
@@ -6168,7 +6643,7 @@
     "/projects/{projectId}/papers": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/papers",
         "security": [
@@ -6196,7 +6671,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /projects/{projectId}/papers",
         "security": [
@@ -6226,7 +6701,7 @@
     "/projects/{projectId}/papers/{paperId}": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/papers/{paperId}",
         "security": [
@@ -6254,7 +6729,7 @@
       },
       "delete": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "DELETE /projects/{projectId}/papers/{paperId}",
         "security": [
@@ -6284,7 +6759,7 @@
     "/projects/{projectId}/papers/{paperId}/fulltext-markdown": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "Get the current GROBID full-text Markdown",
         "security": [
@@ -6317,7 +6792,7 @@
     "/projects/{projectId}/papers/{paperId}/pdf": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /projects/{projectId}/papers/{paperId}/pdf",
         "security": [
@@ -6347,7 +6822,7 @@
     "/projects/{projectId}/papers/by-year": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/papers/by-year",
         "security": [
@@ -6377,7 +6852,7 @@
     "/projects/{projectId}/papers/data-quality": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/papers/data-quality",
         "security": [
@@ -6407,7 +6882,7 @@
     "/projects/{projectId}/papers/fulltext-status": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/papers/fulltext-status",
         "security": [
@@ -6437,7 +6912,7 @@
     "/projects/{projectId}/papers/import": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /projects/{projectId}/papers/import",
         "security": [
@@ -6467,7 +6942,7 @@
     "/projects/{projectId}/papers/languages": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/papers/languages",
         "security": [
@@ -6497,7 +6972,7 @@
     "/projects/{projectId}/papers/overview": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/papers/overview",
         "security": [
@@ -6527,7 +7002,7 @@
     "/projects/{projectId}/papers/papers-with-candidates": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/papers/papers-with-candidates",
         "security": [
@@ -6557,7 +7032,7 @@
     "/projects/{projectId}/papers/publication-types": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/papers/publication-types",
         "security": [
@@ -6587,7 +7062,7 @@
     "/projects/{projectId}/papers/top-conferences": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/papers/top-conferences",
         "security": [
@@ -6617,7 +7092,7 @@
     "/projects/{projectId}/papers/top-journals": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/papers/top-journals",
         "security": [
@@ -6647,7 +7122,7 @@
     "/projects/{projectId}/papers/top-keywords": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/papers/top-keywords",
         "security": [
@@ -6677,7 +7152,7 @@
     "/projects/{projectId}/papers/top-publishers": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /projects/{projectId}/papers/top-publishers",
         "security": [
@@ -6707,7 +7182,7 @@
     "/projects/{projectId}/picocs": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /projects/{projectId}/picocs",
         "security": [
@@ -6737,7 +7212,7 @@
     "/projects/{projectId}/picos": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /projects/{projectId}/picos",
         "security": [
@@ -6767,7 +7242,7 @@
     "/projects/{projectId}/prisma": {
       "get": {
         "tags": [
-          "API"
+          "Synthesis"
         ],
         "summary": "GET /projects/{projectId}/prisma",
         "security": [
@@ -6797,7 +7272,7 @@
     "/projects/{projectId}/prisma/reports": {
       "post": {
         "tags": [
-          "API"
+          "Synthesis"
         ],
         "summary": "POST /projects/{projectId}/prisma/reports",
         "security": [
@@ -6825,7 +7300,7 @@
       },
       "get": {
         "tags": [
-          "API"
+          "Synthesis"
         ],
         "summary": "GET /projects/{projectId}/prisma/reports",
         "security": [
@@ -6855,7 +7330,7 @@
     "/projects/{projectId}/prisma/reports/{reportId}": {
       "get": {
         "tags": [
-          "API"
+          "Synthesis"
         ],
         "summary": "GET /projects/{projectId}/prisma/reports/{reportId}",
         "security": [
@@ -6885,7 +7360,7 @@
     "/projects/{projectId}/prisma/reports/{reportId}/docx": {
       "get": {
         "tags": [
-          "API"
+          "Synthesis"
         ],
         "summary": "GET /projects/{projectId}/prisma/reports/{reportId}/docx",
         "security": [
@@ -6915,7 +7390,7 @@
     "/projects/{projectId}/prisma/reports/cleanup": {
       "post": {
         "tags": [
-          "API"
+          "Synthesis"
         ],
         "summary": "POST /projects/{projectId}/prisma/reports/cleanup",
         "security": [
@@ -6945,7 +7420,7 @@
     "/projects/{projectId}/prisma/reports/latest": {
       "get": {
         "tags": [
-          "API"
+          "Synthesis"
         ],
         "summary": "GET /projects/{projectId}/prisma/reports/latest",
         "security": [
@@ -6975,7 +7450,7 @@
     "/projects/{projectId}/prisma/reports/latest/docx": {
       "get": {
         "tags": [
-          "API"
+          "Synthesis"
         ],
         "summary": "GET /projects/{projectId}/prisma/reports/latest/docx",
         "security": [
@@ -7005,7 +7480,7 @@
     "/projects/{projectId}/protocol": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /projects/{projectId}/protocol",
         "security": [
@@ -7033,7 +7508,7 @@
       },
       "put": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "PUT /projects/{projectId}/protocol",
         "security": [
@@ -7063,7 +7538,7 @@
     "/projects/{projectId}/quality/papers/{paperId}": {
       "get": {
         "tags": [
-          "API"
+          "Quality Assessment"
         ],
         "summary": "GET /projects/{projectId}/quality/papers/{paperId}",
         "security": [
@@ -7091,7 +7566,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Quality Assessment"
         ],
         "summary": "POST /projects/{projectId}/quality/papers/{paperId}",
         "security": [
@@ -7121,7 +7596,7 @@
     "/projects/{projectId}/quality/templates": {
       "get": {
         "tags": [
-          "API"
+          "Quality Assessment"
         ],
         "summary": "GET /projects/{projectId}/quality/templates",
         "security": [
@@ -7149,7 +7624,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Quality Assessment"
         ],
         "summary": "POST /projects/{projectId}/quality/templates",
         "security": [
@@ -7179,7 +7654,7 @@
     "/projects/{projectId}/research-questions": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /projects/{projectId}/research-questions",
         "security": [
@@ -7209,7 +7684,7 @@
     "/projects/{projectId}/review-processes": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /projects/{projectId}/review-processes",
         "security": [
@@ -7237,7 +7712,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /projects/{projectId}/review-processes",
         "security": [
@@ -7267,7 +7742,7 @@
     "/projects/{projectId}/run": {
       "post": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "POST /projects/{projectId}/run",
         "security": [
@@ -7297,7 +7772,7 @@
     "/projects/{projectId}/screening/{paperId}/decisions": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /projects/{projectId}/screening/{paperId}/decisions",
         "security": [
@@ -7325,7 +7800,7 @@
       },
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /projects/{projectId}/screening/{paperId}/decisions",
         "security": [
@@ -7355,7 +7830,7 @@
     "/projects/{projectId}/screening/{paperId}/resolve": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /projects/{projectId}/screening/{paperId}/resolve",
         "security": [
@@ -7385,7 +7860,7 @@
     "/projects/{projectId}/search-questions": {
       "get": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "GET /projects/{projectId}/search-questions",
         "security": [
@@ -7415,7 +7890,7 @@
     "/projects/{projectId}/search-sources": {
       "post": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "POST /projects/{projectId}/search-sources",
         "security": [
@@ -7445,7 +7920,7 @@
     "/projects/{projectId}/search-sources/{sourceId}/strategies": {
       "put": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "PUT /projects/{projectId}/search-sources/{sourceId}/strategies",
         "security": [
@@ -7475,7 +7950,7 @@
     "/projects/{projectId}/search-sources/bulk": {
       "post": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "POST /projects/{projectId}/search-sources/bulk",
         "security": [
@@ -7505,7 +7980,7 @@
     "/projects/{projectId}/search/semantic-scholar": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /projects/{projectId}/search/semantic-scholar",
         "security": [
@@ -7535,7 +8010,7 @@
     "/projects/{projectId}/sources": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /projects/{projectId}/sources",
         "security": [
@@ -7565,7 +8040,7 @@
     "/projects/{projectId}/study-selection-checklist-template": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /projects/{projectId}/study-selection-checklist-template",
         "security": [
@@ -7593,7 +8068,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /projects/{projectId}/study-selection-checklist-template",
         "security": [
@@ -7623,7 +8098,7 @@
     "/projects/{projectId}/study-selection-checklist-templates/{templateId}": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /projects/{projectId}/study-selection-checklist-templates/{templateId}",
         "security": [
@@ -7653,7 +8128,7 @@
     "/projects/{projectId}/synthesis/themes": {
       "get": {
         "tags": [
-          "API"
+          "Synthesis"
         ],
         "summary": "GET /projects/{projectId}/synthesis/themes",
         "security": [
@@ -7681,7 +8156,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Synthesis"
         ],
         "summary": "POST /projects/{projectId}/synthesis/themes",
         "security": [
@@ -7711,7 +8186,7 @@
     "/projects/{projectId}/synthesis/themes/{themeId}/evidence": {
       "post": {
         "tags": [
-          "API"
+          "Synthesis"
         ],
         "summary": "POST /projects/{projectId}/synthesis/themes/{themeId}/evidence",
         "security": [
@@ -7741,7 +8216,7 @@
     "/projects/export/excel": {
       "get": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "GET /projects/export/excel",
         "security": [
@@ -7771,7 +8246,7 @@
     "/projects/from-osf-file": {
       "post": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "POST /projects/from-osf-file",
         "security": [
@@ -7801,7 +8276,7 @@
     "/projects/my": {
       "get": {
         "tags": [
-          "API"
+          "Projects & Members"
         ],
         "summary": "GET /projects/my",
         "security": [
@@ -7831,7 +8306,7 @@
     "/public/papers/finalize-upload": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /public/papers/finalize-upload",
         "security": [
@@ -7861,7 +8336,7 @@
     "/public/papers/projects": {
       "get": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "GET /public/papers/projects",
         "security": [
@@ -7891,7 +8366,7 @@
     "/public/papers/upload-pdf": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /public/papers/upload-pdf",
         "security": [
@@ -7921,7 +8396,7 @@
     "/public/papers/upload-signature": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /public/papers/upload-signature",
         "security": [
@@ -7951,7 +8426,7 @@
     "/quality-assessment/{processId}": {
       "get": {
         "tags": [
-          "API"
+          "Quality Assessment"
         ],
         "summary": "GET /quality-assessment/{processId}",
         "security": [
@@ -7981,7 +8456,7 @@
     "/quality-assessment/{processId}/assignments/my": {
       "get": {
         "tags": [
-          "API"
+          "Quality Assessment"
         ],
         "summary": "GET /quality-assessment/{processId}/assignments/my",
         "security": [
@@ -8011,7 +8486,7 @@
     "/quality-assessment/{processId}/complete": {
       "post": {
         "tags": [
-          "API"
+          "Quality Assessment"
         ],
         "summary": "POST /quality-assessment/{processId}/complete",
         "security": [
@@ -8041,7 +8516,7 @@
     "/quality-assessment/{processId}/export/excel": {
       "get": {
         "tags": [
-          "API"
+          "Quality Assessment"
         ],
         "summary": "GET /quality-assessment/{processId}/export/excel",
         "security": [
@@ -8071,7 +8546,7 @@
     "/quality-assessment/{processId}/leader": {
       "get": {
         "tags": [
-          "API"
+          "Quality Assessment"
         ],
         "summary": "GET /quality-assessment/{processId}/leader",
         "security": [
@@ -8101,7 +8576,7 @@
     "/quality-assessment/{processId}/start": {
       "post": {
         "tags": [
-          "API"
+          "Quality Assessment"
         ],
         "summary": "POST /quality-assessment/{processId}/start",
         "security": [
@@ -8131,7 +8606,7 @@
     "/quality-assessment/{processId}/strategies": {
       "get": {
         "tags": [
-          "API"
+          "Quality Assessment"
         ],
         "summary": "GET /quality-assessment/{processId}/strategies",
         "security": [
@@ -8161,7 +8636,7 @@
     "/research-questions/commissioning-documents": {
       "post": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "POST /research-questions/commissioning-documents",
         "security": [
@@ -8191,7 +8666,7 @@
     "/research-questions/commissioning-documents/{documentId}": {
       "delete": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "DELETE /research-questions/commissioning-documents/{documentId}",
         "security": [
@@ -8221,7 +8696,7 @@
     "/research-questions/commissioning-documents/project/{projectId}": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /research-questions/commissioning-documents/project/{projectId}",
         "security": [
@@ -8251,7 +8726,7 @@
     "/research-questions/picoc-elements": {
       "post": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "POST /research-questions/picoc-elements",
         "security": [
@@ -8281,7 +8756,7 @@
     "/research-questions/picoc-elements/{picocId}": {
       "delete": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "DELETE /research-questions/picoc-elements/{picocId}",
         "security": [
@@ -8311,7 +8786,7 @@
     "/research-questions/picoc-elements/research-question/{questionId}": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /research-questions/picoc-elements/research-question/{questionId}",
         "security": [
@@ -8341,7 +8816,7 @@
     "/research-questions/question-types": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /research-questions/question-types",
         "security": [
@@ -8371,7 +8846,7 @@
     "/research-questions/research-questions": {
       "post": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "POST /research-questions/research-questions",
         "security": [
@@ -8401,7 +8876,7 @@
     "/research-questions/research-questions/{questionId}": {
       "delete": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "DELETE /research-questions/research-questions/{questionId}",
         "security": [
@@ -8431,7 +8906,7 @@
     "/research-questions/research-questions/project/{projectId}": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /research-questions/research-questions/project/{projectId}",
         "security": [
@@ -8461,7 +8936,7 @@
     "/research-questions/review-needs": {
       "post": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "POST /research-questions/review-needs",
         "security": [
@@ -8491,7 +8966,7 @@
     "/research-questions/review-needs/{needId}": {
       "delete": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "DELETE /research-questions/review-needs/{needId}",
         "security": [
@@ -8521,7 +8996,7 @@
     "/research-questions/review-needs/project/{projectId}": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /research-questions/review-needs/project/{projectId}",
         "security": [
@@ -8551,7 +9026,7 @@
     "/research-questions/review-objectives": {
       "post": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "POST /research-questions/review-objectives",
         "security": [
@@ -8581,7 +9056,7 @@
     "/research-questions/review-objectives/{objectiveId}": {
       "delete": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "DELETE /research-questions/review-objectives/{objectiveId}",
         "security": [
@@ -8611,7 +9086,7 @@
     "/research-questions/review-objectives/project/{projectId}": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /research-questions/review-objectives/project/{projectId}",
         "security": [
@@ -8641,7 +9116,7 @@
     "/research-questions/timeline/project/{projectId}": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /research-questions/timeline/project/{projectId}",
         "security": [
@@ -8671,7 +9146,7 @@
     "/reviews/{reviewId}/checklist": {
       "post": {
         "tags": [
-          "API"
+          "Screening & Review"
         ],
         "summary": "POST /reviews/{reviewId}/checklist",
         "security": [
@@ -8699,7 +9174,7 @@
       },
       "get": {
         "tags": [
-          "API"
+          "Screening & Review"
         ],
         "summary": "GET /reviews/{reviewId}/checklist",
         "security": [
@@ -8729,7 +9204,7 @@
     "/search-sources": {
       "post": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "POST /search-sources",
         "security": [
@@ -8759,7 +9234,7 @@
     "/search-sources/{sourceId}/strategies": {
       "put": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "PUT /search-sources/{sourceId}/strategies",
         "security": [
@@ -8789,7 +9264,7 @@
     "/search-sources/bulk": {
       "post": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "POST /search-sources/bulk",
         "security": [
@@ -8819,7 +9294,7 @@
     "/selection-criteria/process/{processId}": {
       "get": {
         "tags": [
-          "API"
+          "Protocol & Criteria"
         ],
         "summary": "GET /selection-criteria/process/{processId}",
         "security": [
@@ -8849,7 +9324,7 @@
     "/sources": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /sources",
         "security": [
@@ -8879,7 +9354,7 @@
     "/study-selection-checklist-templates/{templateId}/activate": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /study-selection-checklist-templates/{templateId}/activate",
         "security": [
@@ -8909,7 +9384,7 @@
     "/study-selection-checklist-templates/study-selection-checklist-template": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection-checklist-templates/study-selection-checklist-template",
         "security": [
@@ -8937,7 +9412,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /study-selection-checklist-templates/study-selection-checklist-template",
         "security": [
@@ -8967,7 +9442,7 @@
     "/study-selection-checklist-templates/study-selection-checklist-templates/{templateId}": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection-checklist-templates/study-selection-checklist-templates/{templateId}",
         "security": [
@@ -8997,7 +9472,7 @@
     "/study-selection/{processId}": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}",
         "security": [
@@ -9027,7 +9502,7 @@
     "/study-selection/{processId}/assigned-papers": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/assigned-papers",
         "security": [
@@ -9057,7 +9532,7 @@
     "/study-selection/{processId}/complete": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /study-selection/{processId}/complete",
         "security": [
@@ -9087,7 +9562,7 @@
     "/study-selection/{processId}/conflicts": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/conflicts",
         "security": [
@@ -9117,7 +9592,7 @@
     "/study-selection/{processId}/conflicts-by-phase": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/conflicts-by-phase",
         "security": [
@@ -9147,7 +9622,7 @@
     "/study-selection/{processId}/eligible-papers": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/eligible-papers",
         "security": [
@@ -9177,7 +9652,7 @@
     "/study-selection/{processId}/exclusion-reasons": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/exclusion-reasons",
         "security": [
@@ -9205,7 +9680,7 @@
       },
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /study-selection/{processId}/exclusion-reasons",
         "security": [
@@ -9235,7 +9710,7 @@
     "/study-selection/{processId}/full-text/papers": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/full-text/papers",
         "security": [
@@ -9265,7 +9740,7 @@
     "/study-selection/{processId}/included-papers": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/included-papers",
         "security": [
@@ -9295,7 +9770,7 @@
     "/study-selection/{processId}/papers": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/papers",
         "security": [
@@ -9325,7 +9800,7 @@
     "/study-selection/{processId}/papers/{paperId}": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/papers/{paperId}",
         "security": [
@@ -9355,7 +9830,7 @@
     "/study-selection/{processId}/papers/{paperId}/ai-evaluate": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /study-selection/{processId}/papers/{paperId}/ai-evaluate",
         "security": [
@@ -9385,7 +9860,7 @@
     "/study-selection/{processId}/papers/{paperId}/ai-result": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/papers/{paperId}/ai-result",
         "security": [
@@ -9415,7 +9890,7 @@
     "/study-selection/{processId}/papers/{paperId}/conflict-detail": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/papers/{paperId}/conflict-detail",
         "security": [
@@ -9445,7 +9920,7 @@
     "/study-selection/{processId}/papers/{paperId}/decision": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /study-selection/{processId}/papers/{paperId}/decision",
         "security": [
@@ -9475,7 +9950,7 @@
     "/study-selection/{processId}/papers/{paperId}/decisions": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/papers/{paperId}/decisions",
         "security": [
@@ -9505,7 +9980,7 @@
     "/study-selection/{processId}/papers/{paperId}/full-text/ai-evaluate": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /study-selection/{processId}/papers/{paperId}/full-text/ai-evaluate",
         "security": [
@@ -9535,7 +10010,7 @@
     "/study-selection/{processId}/papers/{paperId}/resolve": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /study-selection/{processId}/papers/{paperId}/resolve",
         "security": [
@@ -9565,7 +10040,7 @@
     "/study-selection/{processId}/papers/{paperId}/reviewer-decisions": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/papers/{paperId}/reviewer-decisions",
         "security": [
@@ -9595,7 +10070,7 @@
     "/study-selection/{processId}/papers/{paperId}/status": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/papers/{paperId}/status",
         "security": [
@@ -9625,7 +10100,7 @@
     "/study-selection/{processId}/papers/conflict-status": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/papers/conflict-status",
         "security": [
@@ -9655,7 +10130,7 @@
     "/study-selection/{processId}/phase-status": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/phase-status",
         "security": [
@@ -9685,7 +10160,7 @@
     "/study-selection/{processId}/start": {
       "post": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "POST /study-selection/{processId}/start",
         "security": [
@@ -9715,7 +10190,7 @@
     "/study-selection/{processId}/statistics": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/statistics",
         "security": [
@@ -9745,7 +10220,7 @@
     "/study-selection/{processId}/title-abstract/papers": {
       "get": {
         "tags": [
-          "API"
+          "Study Selection"
         ],
         "summary": "GET /study-selection/{processId}/title-abstract/papers",
         "security": [
@@ -9775,7 +10250,7 @@
     "/synthesis-execution/{processId}/complete": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /synthesis-execution/{processId}/complete",
         "security": [
@@ -9805,7 +10280,7 @@
     "/synthesis-execution/{processId}/extracted-data": {
       "get": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "GET /synthesis-execution/{processId}/extracted-data",
         "security": [
@@ -9835,7 +10310,7 @@
     "/synthesis-execution/{processId}/start": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /synthesis-execution/{processId}/start",
         "security": [
@@ -9865,7 +10340,7 @@
     "/synthesis-execution/{processId}/themes": {
       "post": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "POST /synthesis-execution/{processId}/themes",
         "security": [
@@ -9895,7 +10370,7 @@
     "/synthesis-execution/{processId}/workspace": {
       "get": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "GET /synthesis-execution/{processId}/workspace",
         "security": [
@@ -9925,7 +10400,7 @@
     "/synthesis-execution/themes/{themeId}": {
       "put": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "PUT /synthesis-execution/themes/{themeId}",
         "security": [
@@ -9953,7 +10428,7 @@
       },
       "delete": {
         "tags": [
-          "API"
+          "System"
         ],
         "summary": "DELETE /synthesis-execution/themes/{themeId}",
         "security": [
@@ -9983,7 +10458,7 @@
     "/synthesis/process/{processId}/synthesis-strategies": {
       "get": {
         "tags": [
-          "API"
+          "Synthesis"
         ],
         "summary": "GET /synthesis/process/{processId}/synthesis-strategies",
         "security": [
@@ -10013,7 +10488,7 @@
     "/synthesis/strategies/upsert": {
       "post": {
         "tags": [
-          "API"
+          "Synthesis"
         ],
         "summary": "POST /synthesis/strategies/upsert",
         "security": [
@@ -10043,7 +10518,7 @@
     "/upload": {
       "post": {
         "tags": [
-          "API"
+          "Papers & Full Text"
         ],
         "summary": "POST /upload",
         "security": [
@@ -10073,7 +10548,7 @@
     "/users": {
       "get": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "GET /users",
         "security": [
@@ -10103,7 +10578,7 @@
     "/users/{userId}/profile": {
       "put": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "PUT /users/{userId}/profile",
         "security": [
@@ -10133,7 +10608,7 @@
     "/users/{userId}/status": {
       "patch": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "PATCH /users/{userId}/status",
         "security": [
@@ -10163,7 +10638,7 @@
     "/users/export/excel": {
       "get": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "GET /users/export/excel",
         "security": [
@@ -10193,7 +10668,7 @@
     "/users/me": {
       "get": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "GET /users/me",
         "security": [
@@ -10223,7 +10698,7 @@
     "/users/search": {
       "get": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "GET /users/search",
         "security": [
@@ -10253,7 +10728,7 @@
     "/users/sync": {
       "post": {
         "tags": [
-          "API"
+          "Accounts & Access"
         ],
         "summary": "POST /users/sync",
         "security": [
@@ -10283,7 +10758,7 @@
     "/works": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /works",
         "security": [
@@ -10313,7 +10788,7 @@
     "/works/{doi}": {
       "get": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "GET /works/{doi}",
         "security": [
@@ -10343,7 +10818,7 @@
     "/works/import/bibtex": {
       "post": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "POST /works/import/bibtex",
         "security": [
@@ -10373,7 +10848,7 @@
     "/works/import/cross-ref": {
       "post": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "POST /works/import/cross-ref",
         "security": [
@@ -10403,7 +10878,7 @@
     "/works/import/doi": {
       "post": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "POST /works/import/doi",
         "security": [
@@ -10433,7 +10908,7 @@
     "/works/import/pdf": {
       "post": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "POST /works/import/pdf",
         "security": [
@@ -10463,7 +10938,7 @@
     "/works/import/ris": {
       "post": {
         "tags": [
-          "API"
+          "Literature Search"
         ],
         "summary": "POST /works/import/ris",
         "security": [
@@ -10488,6 +10963,25 @@
             "description": "Not found"
           }
         }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Firebase user access token"
+      },
+      "agentToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Per-agent, per-project token generated when a project leader connects an agent"
+      },
+      "publicApiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
       }
     }
   }
