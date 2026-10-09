@@ -1,7 +1,7 @@
-import dotenv from 'dotenv';
+import 'dotenv/config';
 import { z } from 'zod';
 
-dotenv.config();
+
 
 const booleanEnv = z.enum(['true', 'false']).default('false').transform((value) => value === 'true');
 

@@ -124,7 +124,7 @@ export class PapersController {
         file.originalname,
         file.size
       );
-      res.status(200).json({ success: true, isSuccess: true, data: updatedPaper, message: 'PDF uploaded successfully to Firebase Storage' });
+      res.status(200).json({ success: true, isSuccess: true, data: updatedPaper, message: 'PDF and metadata uploaded successfully to Cloudinary' });
     } catch (error) {
       next(error);
     }

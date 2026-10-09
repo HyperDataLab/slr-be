@@ -1,4 +1,6 @@
-import { v2 as cloudinary, UploadApiResponse, UploadApiOptions } from 'cloudinary';
+import pkg from 'cloudinary';
+import type { UploadApiResponse, UploadApiOptions } from 'cloudinary';
+const cloudinary = (pkg as any).v2 || pkg;
 import { Readable } from 'stream';
 import { env } from './env.js';
 import { logger } from './logger.js';
@@ -29,7 +31,7 @@ export async function uploadToCloudinary(
       ...options,
     };
 
-    const stream = cloudinary.uploader.upload_stream(uploadOptions, (error, result) => {
+    const stream = cloudinary.uploader.upload_stream(uploadOptions, (error: any, result: any) => {
       if (error || !result) {
         logger.error({ err: error }, 'Cloudinary upload error');
         return reject(error || new Error('Cloudinary upload failed'));

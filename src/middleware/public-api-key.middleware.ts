@@ -4,7 +4,7 @@ import { env } from '../config/env.js';
 import { UnauthorizedError } from '../shared/errors/app-error.js';
 
 export const requirePublicApiKey = (req: Request, _res: Response, next: NextFunction) => {
-  const configuredKey = env.PUBLIC_UPLOAD_API_KEY;
+  const configuredKey = process.env.PUBLIC_UPLOAD_API_KEY || env.PUBLIC_UPLOAD_API_KEY;
   const suppliedKey = req.header('X-API-Key');
 
   if (!configuredKey || !suppliedKey) {

@@ -1,4 +1,5 @@
 import { db } from '../../config/firebase.js';
+import { hydratePaper, hydratePapers, paperAssetBaseName, paperBibliography, paperRecord, removePaperAsset, uploadPaperMetadata } from './paper-assets.js';
 import { isPaperPoolVisible } from './papers.service.js';
 import { Paper } from './papers.types.js';
 import {
@@ -27,7 +28,7 @@ export class CandidatePapersService {
       .collection('papers')
       .get();
 
-    let papers = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() } as Paper));
+    let papers = await hydratePapers(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() } as Paper)));
 
     // Only include visible papers
     papers = papers.filter((p) => isPaperPoolVisible(p));
@@ -132,7 +133,7 @@ export class CandidatePapersService {
     if (!projectId) {
       throw new NotFoundError('Project for paper not found');
     }
-    return { projectId, paper: { id: paperDoc.id, ...paperDoc.data() } as Paper };
+    return { projectId, paper: await hydratePaper({ id: paperDoc.id, ...paperDoc.data() } as Paper) };
   }
 
   async getCandidatesByPaperId(
@@ -337,73 +338,81 @@ export class CandidatePapersService {
 
     const now = new Date().toISOString();
     const batch = db.batch();
+    const uploadedMetadata: NonNullable<Paper['metadataFile']>[] = [];
 
-    for (const candidateId of candidateIds) {
-      // Find candidate from top-level or subcollection
-      const topRef = db.collection('candidate_papers').doc(candidateId);
-      const topDoc = await topRef.get();
-      const candData = topDoc.exists ? (topDoc.data() as CandidatePaperDto) : null;
+    try {
+      for (const candidateId of candidateIds) {
+        // Find candidate from top-level or subcollection
+        const topRef = db.collection('candidate_papers').doc(candidateId);
+        const topDoc = await topRef.get();
+        const candData = topDoc.exists ? (topDoc.data() as CandidatePaperDto) : null;
 
-      if (topDoc.exists) {
-        batch.set(
-          topRef,
-          {
-            isSelectedInProjectRepository: true,
-            status: CandidateStatus.Matched,
-            statusText: 'Matched',
-            selectedBy: userId,
-            selectedAt: now,
+        if (topDoc.exists) {
+          batch.set(
+            topRef,
+            {
+              isSelectedInProjectRepository: true,
+              status: CandidateStatus.Matched,
+              statusText: 'Matched',
+              selectedBy: userId,
+              selectedAt: now,
+              updatedAt: now,
+            },
+            { merge: true },
+          );
+        }
+
+        if (candData && candData.originPaperId) {
+          const subRef = db
+            .collection('projects')
+            .doc(projectId)
+            .collection('papers')
+            .doc(candData.originPaperId)
+            .collection('candidates')
+            .doc(candidateId);
+          batch.set(
+            subRef,
+            {
+              isSelectedInProjectRepository: true,
+              status: CandidateStatus.Matched,
+              statusText: 'Matched',
+              selectedBy: userId,
+              selectedAt: now,
+              updatedAt: now,
+            },
+            { merge: true },
+          );
+
+          // Add as a new paper in the project repository
+          const newPaperRef = db.collection('projects').doc(projectId).collection('papers').doc();
+          const paper: Paper = {
+            id: newPaperRef.id,
+            projectId,
+            title: candData.title,
+            normalizedTitle: (candData.title || '').trim().toLowerCase(),
+            authors: candData.authors ? candData.authors.split(', ') : [],
+            doi: candData.doi || undefined,
+            normalizedDoi: candData.doi ? candData.doi.trim().toLowerCase() : undefined,
+            year: candData.publicationYear ? Number(candData.publicationYear) : undefined,
+            abstract: '',
+            journal: '',
+            source: 'SNOWBALLING',
+            status: 'IMPORTED',
+            isDuplicate: false,
+            createdAt: now,
             updatedAt: now,
-          },
-          { merge: true },
-        );
+          };
+          paper.metadataFile = await uploadPaperMetadata(projectId, paperAssetBaseName(projectId, candData.title), paperBibliography(paper));
+          uploadedMetadata.push(paper.metadataFile);
+          batch.set(newPaperRef, { ...paperRecord(paper), originPaperId: candData.originPaperId });
+        }
       }
 
-      if (candData && candData.originPaperId) {
-        const subRef = db
-          .collection('projects')
-          .doc(projectId)
-          .collection('papers')
-          .doc(candData.originPaperId)
-          .collection('candidates')
-          .doc(candidateId);
-        batch.set(
-          subRef,
-          {
-            isSelectedInProjectRepository: true,
-            status: CandidateStatus.Matched,
-            statusText: 'Matched',
-            selectedBy: userId,
-            selectedAt: now,
-            updatedAt: now,
-          },
-          { merge: true },
-        );
-
-        // Add as a new paper in the project repository
-        const newPaperRef = db.collection('projects').doc(projectId).collection('papers').doc();
-        batch.set(newPaperRef, {
-          id: newPaperRef.id,
-          projectId,
-          title: candData.title,
-          normalizedTitle: (candData.title || '').trim().toLowerCase(),
-          authors: candData.authors ? candData.authors.split(', ') : [],
-          doi: candData.doi || null,
-          normalizedDoi: candData.doi ? candData.doi.trim().toLowerCase() : null,
-          year: candData.publicationYear ? Number(candData.publicationYear) : null,
-          abstract: '',
-          source: 'SNOWBALLING',
-          sourceType: 'Snowballing',
-          status: 'IMPORTED',
-          isDuplicate: false,
-          originPaperId: candData.originPaperId,
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
+      await batch.commit();
+    } catch (error) {
+      await Promise.all(uploadedMetadata.map(removePaperAsset));
+      throw error;
     }
-
-    await batch.commit();
 
     return {
       success: true,

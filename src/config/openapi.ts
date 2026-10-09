@@ -7,7 +7,7 @@ const authenticatedPdfUpload = (
 ): OpenAPIV3.OperationObject => ({
   tags: ['API'],
   summary: 'Upload a PDF file',
-  description: 'Uploads a PDF file and updates the paper record. Use Authorize to provide a Firebase bearer token before trying the request.',
+  description: 'Uploads a PDF and matching Markdown metadata file to Cloudinary, then updates the paper asset references. Use Authorize to provide a Firebase bearer token before trying the request.',
   security: [{ bearerAuth: [] }],
   requestBody: {
     required: true,
@@ -180,7 +180,7 @@ export const openApiDocument: OpenAPIV3.Document = {
       post: {
         tags: ['Public Paper Import'],
         summary: 'Upload and import a PDF paper',
-        description: 'Creates a paper in the requested project, extracts metadata with GROBID when available, and stores the PDF.',
+        description: 'Creates a paper in the requested project, extracts metadata with GROBID when available, and stores paired PDF and Markdown files on Cloudinary.',
         security: [{ publicApiKey: [] }],
         requestBody: {
           required: true,

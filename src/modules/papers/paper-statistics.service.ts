@@ -1,4 +1,5 @@
 import { db } from '../../config/firebase.js';
+import { hydratePapers } from './paper-assets.js';
 import { isPaperPoolVisible } from './papers.service.js';
 import type { Paper } from './papers.types.js';
 import type {
@@ -43,8 +44,8 @@ export class PaperStatisticsService {
       .collection('papers')
       .get();
 
-    let papers = snapshot.docs
-      .map((doc) => ({ id: doc.id, ...doc.data() }) as PaperStatisticsRecord)
+    let papers = (await hydratePapers(snapshot.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() }) as PaperStatisticsRecord)))
       .filter(isPaperPoolVisible);
 
     if (filter.yearFrom !== undefined && Number.isFinite(Number(filter.yearFrom))) {

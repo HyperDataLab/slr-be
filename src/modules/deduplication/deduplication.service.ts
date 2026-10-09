@@ -1,4 +1,5 @@
 import { db } from '../../config/firebase.js';
+import { hydratePapers } from '../papers/paper-assets.js';
 import { Paper } from '../papers/papers.types.js';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 
@@ -178,7 +179,7 @@ export class DeduplicationService {
     ]);
 
     const resolutions = new Map(resolutionsSnapshot.docs.map((doc) => [doc.id, doc.data()]));
-    const records = this.detectDuplicatePairs(papersSnapshot.docs.map((doc) => doc.data() as Paper))
+    const records = this.detectDuplicatePairs(await hydratePapers(papersSnapshot.docs.map((doc) => doc.data() as Paper)))
       .map(({ originalPaper, duplicatePaper, match, detectedAt }) => {
         const pairId = this.getPairId(originalPaper.id, duplicatePaper.id);
         const storedResolution = resolutions.get(pairId);
@@ -255,7 +256,7 @@ export class DeduplicationService {
     const projectRef = db.collection('projects').doc(projectId);
     const papersRef = projectRef.collection('papers');
     const papersSnapshot = await papersRef.get();
-    const pair = this.detectDuplicatePairs(papersSnapshot.docs.map((doc) => doc.data() as Paper))
+    const pair = this.detectDuplicatePairs(await hydratePapers(papersSnapshot.docs.map((doc) => doc.data() as Paper)))
       .find(({ originalPaper, duplicatePaper }) => this.getPairId(originalPaper.id, duplicatePaper.id) === pairId);
 
     if (!pair) throw new NotFoundError('Duplicate pair not found');
@@ -336,7 +337,7 @@ export class DeduplicationService {
       };
     }
 
-    const papers = snapshot.docs.map((doc) => doc.data() as Paper);
+    const papers = await hydratePapers(snapshot.docs.map((doc) => doc.data() as Paper));
 
     const nonDuplicates = papers.filter((p) => !p.isDuplicate && p.status !== 'IMPORTED');
     const importedPapers = papers.filter((p) => !p.status || p.status === 'IMPORTED');

@@ -1,12 +1,19 @@
 import { defineConfig } from 'vitest/config';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      vitest: path.resolve(__dirname, 'tests/vitest-shim.ts'),
+    },
+  },
   test: {
     include: ['tests/**/*.test.ts'],
-    exclude: ['**/node_modules/**', '**/.codex/**', '**/dist/**'],
+    exclude: ['**/node_modules/**', '**/.codex/**', '**/dist/**', 'tests/vitest-shim.ts'],
     globals: true,
-    // Firebase Admin and the Express route graph are process-wide resources.
-    // A single worker prevents concurrent module initialization from timing out.
     maxWorkers: 1,
     minWorkers: 1,
   },

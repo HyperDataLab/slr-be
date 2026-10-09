@@ -1,4 +1,5 @@
 import { db } from '../../config/firebase.js';
+import { hydratePapers } from '../papers/paper-assets.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import type { Paper } from '../papers/papers.types.js';
 import { isPaperPoolVisible } from '../papers/papers.service.js';
@@ -186,10 +187,10 @@ export class StudySelectionService {
       projectRef.collection(ASSIGNMENT_COLLECTION).get(),
     ]);
 
-    const papers: StudySelectionPaper[] = papersSnapshot.docs.map((doc: QueryDocumentSnapshot) => ({
+    const papers: StudySelectionPaper[] = await hydratePapers(papersSnapshot.docs.map((doc: QueryDocumentSnapshot) => ({
       ...(doc.data() as StudySelectionPaper),
       id: String((doc.data() as { id?: unknown }).id || doc.id),
-    }));
+    })));
     const assignments: Assignment[] = assignmentsSnapshot.docs.map((doc: QueryDocumentSnapshot) => ({
       ...(doc.data() as Assignment),
       id: doc.id,

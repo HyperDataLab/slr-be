@@ -1,94 +1,27 @@
 services:
+  grobid:
+    image: grobid/grobid:0.9.1-crf
+    container_name: slr-grobid
+    restart: unless-stopped
+    init: true
+    ulimits:
+      core: 0
+    ports:
+      - "8070:8070"
+
   slr-backend:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: slr-backend
     restart: unless-stopped
+    ports:
+      - "5000:5000"
     env_file:
       - .env
     environment:
-      NODE_ENV: development
-      PORT: 5000
-      FRONTEND_URL: http://localhost:3000
+      NODE_ENV: production
       GROBID_URL: http://grobid:8070
-      DEV_AUTH_ENABLED: "true"
-      DEV_AUTH_UID: admin_user
-      DEV_AUTH_EMAIL: admin@slr.local
-      DEV_AUTH_DISPLAY_NAME: Admin User
-      DEV_AUTH_ROLE: ADMIN
-      FIREBASE_PROJECT_ID: slr-local
-      FIREBASE_CLIENT_EMAIL: ""
-      FIREBASE_PRIVATE_KEY: ""
-      FIREBASE_STORAGE_BUCKET: slr-local.appspot.com
-      FIRESTORE_EMULATOR_HOST: firebase-emulator:18080
-      FIREBASE_AUTH_EMULATOR_HOST: firebase-emulator:9099
-      FIREBASE_STORAGE_EMULATOR_HOST: firebase-emulator:9199
     depends_on:
       grobid:
         condition: service_started
-      firebase-emulator:
-        condition: service_started
-    ports:
-      - "5001:5000"
-    networks:
-      - slr
-
-  firebase-emulator:
-    build:
-      context: .
-      dockerfile: Dockerfile.firebase-emulator
-    container_name: slr-firebase-emulator
-    restart: unless-stopped
-    working_dir: /opt/firebase
-    command: >
-      firebase emulators:start
-      --project slr-local
-      --only auth,firestore,storage
-      --import=/opt/firebase/data
-      --export-on-exit
-    volumes:
-      - ./firebase.json:/opt/firebase/firebase.json:ro
-      - ./firestore.rules:/opt/firebase/firestore.rules:ro
-      - ./firestore.indexes.json:/opt/firebase/firestore.indexes.json:ro
-      - ./storage.rules:/opt/firebase/storage.rules:ro
-      - firebase-data:/opt/firebase/data
-    ports:
-      - "9099:9099"
-      - "18080:18080"
-      - "9199:9199"
-    networks:
-      - slr
-
-  grobid:
-    image: lfoppiano/grobid:0.8.2
-    container_name: slr-grobid
-    restart: unless-stopped
-    environment:
-      JAVA_OPTS: "-Xmx2g"
-    expose:
-      - "8070"
-    networks:
-      - slr
-
-  slr-frontend:
-    build:
-      context: ../slr-fe
-      dockerfile: Dockerfile
-      args:
-        VITE_API_URL: /api
-    container_name: slr-frontend
-    restart: unless-stopped
-    depends_on:
-      - slr-backend
-    ports:
-      - "3000:80"
-    networks:
-      - slr
-
-networks:
-  slr:
-    driver: bridge
-
-volumes:
-  firebase-data:

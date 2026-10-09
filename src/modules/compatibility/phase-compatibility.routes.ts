@@ -35,6 +35,7 @@ router.use([
 ], requireAuth);
 
 import { db } from '../../config/firebase.js';
+import { hydratePaper, hydratePapers } from '../papers/paper-assets.js';
 import { ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 
 const escapeCsvCell = (value: unknown): string => {
@@ -223,8 +224,8 @@ router.get('/quality-assessment/:processId/leader', async (req: AuthenticatedReq
         })
         .filter(Boolean),
     );
-    const includedPapers = papersSnapshot.docs
-      .map((doc) => ({ ...doc.data(), id: String(doc.data().id || doc.id) }))
+    const includedPapers = (await hydratePapers(papersSnapshot.docs
+      .map((doc) => ({ ...doc.data(), id: String(doc.data().id || doc.id) }))))
       .filter((paper: any) =>
         processPaperIds.has(paper.id) &&
         String(paper.status || '').trim().toUpperCase() === 'INCLUDED' &&
@@ -400,7 +401,7 @@ router.get('/quality-assessment/:processId/export/excel', async (req: Authentica
     ]];
 
     for (const paperDoc of papersSnapshot.docs) {
-      const paper = paperDoc.data();
+      const paper = await hydratePaper(paperDoc.data());
       const assessments = await paperDoc.ref.collection('qualityAssessments').get();
       for (const assessmentDoc of assessments.docs) {
         const assessment = assessmentDoc.data();

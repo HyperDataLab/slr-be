@@ -1,3 +1,5 @@
+import type { PaperAsset } from './paper-assets.js';
+
 export type PaperStatus =
   | 'IMPORTED'
   | 'DUPLICATE'
@@ -18,6 +20,7 @@ export interface PaperPdfMetadata {
   uploadedAt: string;
   processingStatus: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
   grobidExtracted?: boolean;
+  url?: string;
 }
 
 export interface Paper {
@@ -40,6 +43,7 @@ export interface Paper {
   pdf?: PaperPdfMetadata;
   pdfUrl?: string;
   pdfFileName?: string;
+  metadataFile?: PaperAsset;
   isConflict?: boolean;
   conflictResolvedBy?: string | null;
   conflictResolvedReason?: string | null;
