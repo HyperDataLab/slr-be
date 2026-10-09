@@ -106,6 +106,7 @@ router.get('/papers/:paperId/candidate-papers', requireAuth, candidatePapersCont
 router.post('/papers/:paperId/extract-references', requireAuth, candidatePapersController.extractReferences);
 router.use('/candidate-papers', candidatePapersRoutes);
 router.get('/papers/:paperId', requireAuth, papersController.getByIdGlobal);
+router.delete('/papers/:paperId', requireAuth, papersController.deleteGlobal);
 router.use('/works', paperWorksRoutes);
 router.use('/', paperPoolTopLevelRoutes);
 
