@@ -131,9 +131,31 @@ The filename is normalized to URL-safe ASCII. Papers imported from DOI, RIS, Bib
 
 The paper's `pdf.processingStatus` moves through `PENDING`, `PROCESSING`, and `COMPLETED` or `FAILED`. `pdf.fullText.status` is `COMPLETED` when GROBID returns body text and `PARTIAL` when it returns only metadata or references. Clients should use `metadataFile.url` from a fresh paper response after processing; the URL returned by the upload response points to the initial metadata-only Markdown. A failed extraction can be retried with `POST /api/paper-fulltext/:paperId/extract-metadata` and a JSON body containing `projectId`.
 
+For a stable link, authenticated project members can request `GET /api/projects/:projectId/papers/:paperId/fulltext-markdown`. It returns HTTP 202 with `Retry-After: 10` while extraction runs, HTTP 409 if extraction failed or the paper only has legacy metadata, and HTTP 303 to the current Cloudinary Markdown when GROBID finishes. This endpoint reads the latest Firestore asset pointer on every request, so clients do not need to retain the provisional Cloudinary URL from upload.
+
 The backend worker runs when `PDF_PROCESSING_ENABLED=true`. Set `GROBID_URL` to the GROBID server and configure `GROBID_FULLTEXT_TIMEOUT_MS`, `PDF_PROCESSING_CONCURRENCY`, `PDF_PROCESSING_MAX_ATTEMPTS`, and `PDF_PROCESSING_MAX_BYTES` for the deployment. Docker Compose points the backend at its `grobid` service.
 
+Docker Compose clears a host-only `FIRESTORE_EMULATOR_HOST` inherited from `.env`; set `DOCKER_FIRESTORE_EMULATOR_HOST` only when the emulator is reachable from inside the container. The backend also needs Firebase credentials. For a local `service-account.json`, create an ignored `docker-compose.override.yml` with a read-only mount:
+
+```yaml
+services:
+  slr-backend:
+    volumes:
+      - ./service-account.json:/app/service-account.json:ro
+```
+
+Deployments that supply `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` through their environment do not need this mount. After extraction completes, fetch the paper again and use its current `metadataFile.url`; the URL returned immediately after upload points to the initial metadata-only file.
+
 To smoke test a running GROBID instance with a local text PDF, run `node --import tsx scripts/smoke-grobid-fulltext.mjs path/to/paper.pdf`. The script calls GROBID through the same service as the worker, parses TEI, renders Markdown, and reports extraction counts without uploading to Cloudinary.
+
+For a direct local HTTP check, use `GET http://localhost:8070/api/isalive` and `POST http://localhost:8070/api/processFulltextDocument` with multipart field `input` containing the PDF. For example, from PowerShell in the backend directory:
+
+```powershell
+curl.exe http://localhost:8070/api/isalive
+curl.exe --fail-with-body -F "input=@SLR_AFL_PRISMA.pdf;type=application/pdf" -F "consolidateHeader=0" -F "consolidateCitations=0" http://localhost:8070/api/processFulltextDocument -o grobid-test.tei.xml
+```
+
+To check the backend pipeline result, request `GET /api/projects/:projectId/papers/:paperId` with a Firebase bearer token after upload. Read `pdf.processingStatus`, `pdf.fullText.status`, and the current `metadataFile.url`. Upload responses are asynchronous and their initial Markdown URL contains metadata only.
 
 Firestore paper documents keep workflow state and asset references. New paper documents do not store bibliographic fields such as title, abstract, authors, DOI, year, or journal. Read endpoints load these fields from Cloudinary Markdown and retain the existing API response shape. Unmigrated paper documents without a Markdown reference remain readable from Firestore. Paper lists only fetch Markdown for the current page unless a metadata search or filter requires scanning the project; the server caches downloaded Markdown for ten minutes. The UI loads PDF from its Cloudinary URL only when the full-text viewer is opened.
 

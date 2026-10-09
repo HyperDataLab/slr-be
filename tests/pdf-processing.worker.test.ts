@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   upload: vi.fn(),
   remove: vi.fn(),
   fulltext: vi.fn(),
+  alive: vi.fn(),
   axiosGet: vi.fn(),
 }));
 
@@ -76,7 +77,7 @@ vi.mock('axios', () => ({ default: { get: mocks.axiosGet, post: vi.fn(), head: v
 vi.mock('../src/modules/grobid/grobid.service.js', () => ({
   GrobidService: class {
     processFulltext = mocks.fulltext;
-    isAlive = async () => true;
+    isAlive = mocks.alive;
   },
 }));
 
@@ -158,6 +159,7 @@ describe('PdfProcessingWorker', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.alive.mockResolvedValue(true);
     counter += 1;
     worker = new PdfProcessingWorker();
     mocks.upload.mockImplementation(async (_buffer: Buffer, options: { public_id: string }) => ({
@@ -217,6 +219,7 @@ describe('PdfProcessingWorker', () => {
     const job = mocks.store.get(jobPath)!;
     expect(job).toMatchObject({ status: 'COMPLETED', attempts: 1 });
     expect(job.leaseUntil).toBeUndefined();
+    expect(job.lastError).toBeUndefined();
     expect(job.finishedAt).toBeTruthy();
   });
 
@@ -263,6 +266,43 @@ describe('PdfProcessingWorker', () => {
     mocks.fulltext.mockClear();
     await worker.processJob(jobId);
     expect(mocks.fulltext).not.toHaveBeenCalled();
+  });
+
+  it('keeps the job pending without using attempts when GROBID is offline, then completes after recovery', async () => {
+    seed({ job: { attempts: 2 } });
+    mocks.alive.mockResolvedValueOnce(false).mockResolvedValue(true);
+    mocks.fulltext.mockResolvedValue(tei);
+
+    await worker.processJob(jobId);
+
+    expect(mocks.store.get(jobPath)).toMatchObject({
+      status: 'PENDING',
+      attempts: 2,
+      lastError: { code: 'GROBID_UNAVAILABLE', retryable: true },
+    });
+    expect(mocks.store.get(paperPath)!.pdf).toMatchObject({ processingStatus: 'PENDING' });
+    expect(mocks.axiosGet).not.toHaveBeenCalled();
+
+    mocks.store.get(jobPath)!.nextAttemptAt = new Date(Date.now() - 1000).toISOString();
+    await worker.processJob(jobId);
+
+    expect(mocks.store.get(jobPath)).toMatchObject({ status: 'COMPLETED', attempts: 3 });
+    expect(mocks.store.get(jobPath)!.lastError).toBeUndefined();
+    expect(mocks.store.get(paperPath)!.pdf).toMatchObject({ processingStatus: 'COMPLETED' });
+  });
+
+  it('does not exhaust attempts when GROBID refuses a request after passing the health check', async () => {
+    seed({ job: { attempts: 2 } });
+    mocks.fulltext.mockRejectedValue(new PdfProcessingError('GROBID_UNAVAILABLE', 'GROBID service is unreachable', true));
+
+    await worker.processJob(jobId);
+
+    expect(mocks.store.get(jobPath)).toMatchObject({
+      status: 'PENDING',
+      attempts: 2,
+      lastError: { code: 'GROBID_UNAVAILABLE', retryable: true },
+    });
+    expect(mocks.store.get(paperPath)!.pdf).toMatchObject({ processingStatus: 'PENDING' });
   });
 
   it('fails permanently on a terminal error', async () => {

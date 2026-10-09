@@ -16,7 +16,7 @@ const pendingExtraction = (ticket: PdfProcessingTicket | null): ExtractionStatus
     ? { requested: true, provider: 'GROBID', status: 'pending', message: 'Full-text extraction queued', retryToken: null }
     : null;
 
-function uploadResponseData(paperId: string, paper: Paper, ticket: PdfProcessingTicket | null) {
+function uploadResponseData(projectId: string, paperId: string, paper: Paper, ticket: PdfProcessingTicket | null) {
   return {
     paperId,
     title: paper.title || '',
@@ -28,6 +28,7 @@ function uploadResponseData(paperId: string, paper: Paper, ticket: PdfProcessing
     pdfFileName: paper.pdfFileName,
     metadataFile: paper.metadataFile || null,
     metadataUrl: paper.metadataFile?.url || null,
+    fullTextMarkdownUrl: `/api/projects/${encodeURIComponent(projectId)}/papers/${encodeURIComponent(paperId)}/fulltext-markdown`,
     status: paper.status || 'IMPORTED',
     statusText: paper.status || 'Imported',
     fullTextRetrievalStatus: 2,
@@ -127,8 +128,8 @@ export class PaperFulltextController {
       return res.status(200).json({
         success: true,
         isSuccess: true,
-        data: uploadResponseData(paperId, paper, ticket),
-        message: 'PDF finalized and metadata uploaded successfully to Cloudinary',
+        data: uploadResponseData(projectId, paperId, paper, ticket),
+        message: 'PDF uploaded; GROBID full-text extraction is queued. Refresh paper details for the completed Markdown URL.',
       });
     } catch (error) {
       next(error);
@@ -176,8 +177,8 @@ export class PaperFulltextController {
       res.status(200).json({
         success: true,
         isSuccess: true,
-        data: uploadResponseData(paperId, paper, ticket),
-        message: 'PDF and metadata uploaded successfully to Cloudinary',
+        data: uploadResponseData(projectId, paperId, paper, ticket),
+        message: 'PDF uploaded; GROBID full-text extraction is queued. Refresh paper details for the completed Markdown URL.',
       });
     } catch (error) {
       next(error);

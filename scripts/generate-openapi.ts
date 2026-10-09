@@ -33,11 +33,19 @@ const addRoutes = (source: string, prefix: string) => {
     const routePath = `${prefix}/${match[2]}`.replace(/\/+/g, '/').replace(/\/$/, '') || '/';
     const openApiPath = routePath.replace(/:([A-Za-z0-9_]+)(?:\([^)]*\))?/g, '{$1}');
     const operations = paths.get(openApiPath) || {};
+    const currentMarkdown = method === 'get' && openApiPath.endsWith('/papers/{paperId}/fulltext-markdown');
     operations[method] = {
       tags: ['API'],
-      summary: `${method.toUpperCase()} ${openApiPath}`,
+      summary: currentMarkdown ? 'Get the current GROBID full-text Markdown' : `${method.toUpperCase()} ${openApiPath}`,
       security: openApiPath.startsWith('/public/') ? [{ publicApiKey: [] }] : [{ bearerAuth: [] }],
-      responses: {
+      responses: currentMarkdown ? {
+        '202': { description: 'Extraction is pending; retry after the indicated delay' },
+        '303': { description: 'Redirect to the latest Cloudinary Markdown asset' },
+        '401': { description: 'Unauthorized' },
+        '403': { description: 'Forbidden' },
+        '404': { description: 'Paper or PDF not found' },
+        '409': { description: 'Extraction failed or full-text Markdown is unavailable' },
+      } : {
         '200': { description: 'Successful response' },
         '400': { description: 'Bad request' },
         '401': { description: 'Unauthorized' },
