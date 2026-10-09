@@ -32,6 +32,7 @@ const envSchema = z.object({
 
   // External APIs
   GROBID_URL: z.string().url().default('http://localhost:8070'),
+  GROBID_TIMEOUT_MS: z.coerce.number().default(8000),
   CROSSREF_BASE_URL: z.string().url().default('https://api.crossref.org'),
   CROSSREF_MAILTO: z.string().email().optional(),
   OPENALEX_BASE_URL: z.string().url().default('https://api.openalex.org'),
