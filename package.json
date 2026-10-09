@@ -12,6 +12,7 @@
     "start": "node dist/server.js",
     "emulators": "node scripts/start-emulators.js",
     "seed": "tsx src/scripts/seed.ts",
+    "migrate:paper-assets": "tsx src/scripts/migrate-paper-assets.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",

@@ -114,7 +114,24 @@ curl -X POST https://your-api-host/api/public/papers/upload-pdf \
   -F "file=@paper.pdf"
 ```
 
-The endpoint creates the paper, extracts metadata when GROBID is available, and stores the uploaded PDF.
+The endpoint creates the paper, extracts metadata when GROBID is available, and stores the uploaded PDF and its Markdown metadata on Cloudinary.
+
+### Paper files and metadata
+
+Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` for paper creation and PDF upload. New paper assets use the same UTC upload timestamp and basename:
+
+Cloudinary Free environments may block PDF delivery until **Allow delivery of PDF and ZIP files** is enabled in Security settings; see [Cloudinary's PDF delivery documentation](https://cloudinary.com/documentation/ts_how_to_upload_manage_and_deliver_pdf_files).
+
+```text
+[<projectId>][<original-file-name-without-extension>][<YYYYMMDDTHHmmssSSSZ>].pdf
+[<projectId>][<original-file-name-without-extension>][<YYYYMMDDTHHmmssSSSZ>].md
+```
+
+The filename is normalized to URL-safe ASCII. Papers imported from DOI, RIS, BibTeX, or manual entry have an `.md` file named from the paper title; they receive a matched PDF and new Markdown file when a PDF is attached. Markdown contains the bibliographic fields in a JSON code block followed by readable title, author, and abstract sections.
+
+Firestore paper documents keep workflow state and asset references. New paper documents do not store bibliographic fields such as title, abstract, authors, DOI, year, or journal. Read endpoints load these fields from Cloudinary Markdown and retain the existing API response shape. Unmigrated paper documents without a Markdown reference remain readable from Firestore. Paper lists only fetch Markdown for the current page unless a metadata search or filter requires scanning the project; the server caches downloaded Markdown for ten minutes. The UI loads PDF from its Cloudinary URL only when the full-text viewer is opened.
+
+Legacy papers can be counted with `npm run migrate:paper-assets`. Run `npm run migrate:paper-assets -- --apply` to upload their assets and remove bibliographic fields from Firestore. The migration leaves old PDF copies in their former storage for a separate cleanup after verification. Papers whose old PDF cannot be read are reported and left unchanged.
 
 ## Running Locally
 **To run in development mode (with hot reload):**

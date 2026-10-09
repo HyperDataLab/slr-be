@@ -7,9 +7,8 @@ import { DeduplicationService } from '../deduplication/deduplication.service.js'
 import { PapersService } from '../papers/papers.service.js';
 import type { Paper } from '../papers/papers.types.js';
 import { parseBibTex, parseRis, type ParsedPaper } from './paper-parser.util.js';
-import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
 import { GrobidService } from '../grobid/grobid.service.js';
-import { uploadToCloudinary } from '../../config/cloudinary.js';
+import { hydratePapers } from '../papers/paper-assets.js';
 
 export interface CrossrefAuthor {
   given?: string;
@@ -211,40 +210,7 @@ export class PaperImportService {
       authors: metadata?.authors?.map((name) => ({ name })),
       source: 'PDF',
       sourceId: searchSourceId,
-    });
-
-    try {
-      const storageResult = process.env.FIREBASE_STORAGE_EMULATOR_HOST
-        ? await uploadToFirebaseStorage(
-            file.buffer,
-            `slr-system/projects/${projectId}/papers`,
-            `${paper.id}-${Date.now()}.pdf`,
-            'application/pdf',
-          )
-        : await uploadToCloudinary(file.buffer, {
-            folder: `slr-system/projects/${projectId}/papers`,
-            public_id: `${paper.id}-${Date.now()}`,
-            resource_type: 'raw',
-          });
-      const now = new Date().toISOString();
-      await db.collection('projects').doc(projectId).collection('papers').doc(paper.id).update({
-        pdfUrl: storageResult.secure_url,
-        pdfFileName: file.originalname,
-        pdf: {
-          storagePath: storageResult.public_id,
-          url: storageResult.secure_url,
-          fileName: file.originalname,
-          sizeBytes: file.size,
-          uploadedAt: now,
-          processingStatus: 'COMPLETED',
-          grobidExtracted: Boolean(metadata),
-        },
-        updatedAt: now,
-      });
-    } catch (error) {
-      await db.collection('projects').doc(projectId).collection('papers').doc(paper.id).delete();
-      throw error;
-    }
+    }, { buffer: file.buffer, originalName: file.originalname, size: file.size, grobidExtracted: Boolean(metadata) });
 
     return {
       importBatchId: null,
@@ -277,10 +243,10 @@ export class PaperImportService {
       .doc(projectId)
       .collection('papers')
       .get();
-    const seenPapers = existingSnapshot.docs.map((doc) => ({
+    const seenPapers = (await hydratePapers(existingSnapshot.docs.map((doc) => ({
       ...(doc.data() as Paper),
       id: String(doc.data().id || doc.id),
-    }));
+    }))));
 
     const papersToImport: ParsedPaper[] = [];
     let duplicateRecords = 0;
@@ -422,8 +388,8 @@ export class PaperImportService {
       const importedDois = new Set<string>();
       if (projectId) {
         const papers = await db.collection('projects').doc(projectId).collection('papers').get();
-        for (const paper of papers.docs) {
-          const doi = deduplicationService.normalizeDoi(paper.data().doi);
+        for (const paper of await hydratePapers(papers.docs.map((doc) => doc.data() as Paper))) {
+          const doi = deduplicationService.normalizeDoi(paper.doi);
           if (doi) importedDois.add(doi);
         }
       }
@@ -452,7 +418,8 @@ export class PaperImportService {
     if (projectId) {
       const normalizedDoi = normalizeDoiInput(work.DOI || doi);
       const papers = await db.collection('projects').doc(projectId).collection('papers').get();
-      isImported = papers.docs.some((paper) => deduplicationService.normalizeDoi(paper.data().doi) === normalizedDoi);
+      isImported = (await hydratePapers(papers.docs.map((doc) => doc.data() as Paper)))
+        .some((paper) => deduplicationService.normalizeDoi(paper.doi) === normalizedDoi);
     }
 
     return mapCrossrefWorkToDto(work, isImported);

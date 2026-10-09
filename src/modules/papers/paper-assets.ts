@@ -1,0 +1,205 @@
+import axios from 'axios';
+import type { UploadApiResponse } from 'cloudinary';
+import { cloudinary, deleteFromCloudinary, uploadToCloudinary } from '../../config/cloudinary.js';
+import { logger } from '../../config/logger.js';
+import type { Paper } from './papers.types.js';
+
+export type PaperBibliography = Pick<
+  Paper,
+  'title' | 'normalizedTitle' | 'abstract' | 'authors' | 'doi' | 'normalizedDoi' |
+  'year' | 'journal' | 'source'
+>;
+
+export interface PaperAsset {
+  publicId: string;
+  url: string;
+  fileName: string;
+}
+
+const METADATA_FIELDS = [
+  'title', 'normalizedTitle', 'abstract', 'authors', 'doi', 'normalizedDoi',
+  'year', 'journal', 'source',
+] as const;
+
+const metadataCache = new Map<string, { expiresAt: number; value: Promise<PaperBibliography> }>();
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 1000;
+
+function slug(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^[_-]+|[_-]+$/g, '')
+    .slice(0, 90) || 'paper';
+}
+
+/** Both assets share exactly the same base: projectId_originalName_UTC-upload-time. */
+export function paperAssetBaseName(projectId: string, name: string, uploadedAt = new Date()): string {
+  const withoutExtension = name.replace(/\.(?:pdf|md|markdown|ris|bib|bibtex)$/i, '');
+  const timestamp = uploadedAt.toISOString().replace(/[-:]/g, '').replace('.', '');
+  return `[${slug(projectId)}][${slug(withoutExtension)}][${timestamp}]`;
+}
+
+export function paperBibliography(paper: Paper): PaperBibliography {
+  const rawAuthors: unknown = paper.authors;
+  const authors: Paper['authors'] = Array.isArray(rawAuthors)
+    ? rawAuthors
+    : typeof rawAuthors === 'string' && rawAuthors.trim()
+      ? rawAuthors.split(',').map((name) => ({ name: name.trim() })).filter((author) => author.name)
+      : [];
+  return {
+    title: paper.title,
+    normalizedTitle: paper.normalizedTitle,
+    abstract: paper.abstract || '',
+    authors,
+    doi: paper.doi,
+    normalizedDoi: paper.normalizedDoi,
+    year: paper.year,
+    journal: paper.journal || '',
+    source: paper.source || 'MANUAL',
+  };
+}
+
+export function paperRecord(paper: Paper): Omit<Paper, keyof PaperBibliography> {
+  const record = { ...paper };
+  for (const field of METADATA_FIELDS) delete (record as Record<string, unknown>)[field];
+  return record;
+}
+
+export function serializePaperMetadata(metadata: PaperBibliography): string {
+  const title = metadata.title.replace(/[\r\n]+/g, ' ').trim();
+  const authors = metadata.authors.map((author) => typeof author === 'string' ? author : author.name).join(', ');
+  return [
+    '```json',
+    JSON.stringify({ schema: 'slr-paper-metadata-v1', ...metadata }, null, 2),
+    '```',
+    '',
+    `# ${title}`,
+    '',
+    `Authors: ${authors}`,
+    `DOI: ${metadata.doi || ''}`,
+    `Year: ${metadata.year || ''}`,
+    `Journal: ${metadata.journal || ''}`,
+    '',
+    '## Abstract',
+    '',
+    metadata.abstract || '',
+    '',
+  ].join('\n');
+}
+
+export function parsePaperMetadata(markdown: string): PaperBibliography {
+  const match = /^```json\r?\n([\s\S]*?)\r?\n```(?:\r?\n|$)/.exec(markdown.replace(/^\uFEFF/, ''));
+  if (!match) throw new Error('Paper metadata file has no JSON block');
+  const parsed: unknown = JSON.parse(match[1]);
+  if (!parsed || typeof parsed !== 'object') throw new Error('Invalid paper metadata');
+  const data = parsed as Record<string, unknown>;
+  if (data.schema !== 'slr-paper-metadata-v1' || typeof data.title !== 'string' || !Array.isArray(data.authors)) {
+    throw new Error('Unsupported paper metadata format');
+  }
+  return {
+    title: data.title,
+    normalizedTitle: typeof data.normalizedTitle === 'string' ? data.normalizedTitle : '',
+    abstract: typeof data.abstract === 'string' ? data.abstract : '',
+    authors: data.authors as Paper['authors'],
+    doi: typeof data.doi === 'string' ? data.doi : undefined,
+    normalizedDoi: typeof data.normalizedDoi === 'string' ? data.normalizedDoi : undefined,
+    year: typeof data.year === 'number' ? data.year : undefined,
+    journal: typeof data.journal === 'string' ? data.journal : '',
+    source: typeof data.source === 'string' ? data.source : 'MANUAL',
+  };
+}
+
+function asset(result: UploadApiResponse, fileName: string): PaperAsset {
+  return { publicId: result.public_id, url: result.secure_url, fileName };
+}
+
+export async function uploadPaperMetadata(
+  projectId: string,
+  baseName: string,
+  metadata: PaperBibliography,
+): Promise<PaperAsset> {
+  const fileName = `${baseName}.md`;
+  const result = await uploadToCloudinary(Buffer.from(serializePaperMetadata(metadata), 'utf8'), {
+    folder: `slr-system/projects/${projectId}/papers`,
+    public_id: fileName,
+    resource_type: 'raw',
+    overwrite: false,
+  });
+  metadataCache.set(result.public_id, { expiresAt: Date.now() + CACHE_TTL_MS, value: Promise.resolve(metadata) });
+  return asset(result, fileName);
+}
+
+export async function uploadPaperPair(
+  projectId: string,
+  baseName: string,
+  pdfBuffer: Buffer,
+  metadata: PaperBibliography,
+): Promise<{ pdf: PaperAsset; markdown: PaperAsset }> {
+  const pdfName = `${baseName}.pdf`;
+  const pdfResult = await uploadToCloudinary(pdfBuffer, {
+    folder: `slr-system/projects/${projectId}/papers`,
+    public_id: pdfName,
+    resource_type: 'raw',
+    overwrite: false,
+  });
+  const pdf = asset(pdfResult, pdfName);
+  try {
+    const markdown = await uploadPaperMetadata(projectId, baseName, metadata);
+    return { pdf, markdown };
+  } catch (error) {
+    await removePaperAsset(pdf);
+    throw error;
+  }
+}
+
+export async function removePaperAsset(file?: PaperAsset): Promise<void> {
+  if (!file?.publicId) return;
+  metadataCache.delete(file.publicId);
+  try {
+    await deleteFromCloudinary(file.publicId, { resource_type: 'raw' });
+  } catch (error) {
+    logger.warn({ err: error, publicId: file.publicId }, 'Could not remove paper asset');
+  }
+}
+
+async function loadPaperMetadata(file: PaperAsset): Promise<PaperBibliography> {
+  const existing = metadataCache.get(file.publicId);
+  if (existing && existing.expiresAt > Date.now()) return existing.value;
+  const url = cloudinary.url(file.publicId, { resource_type: 'raw', secure: true });
+  const value = axios.get<string>(url, {
+    responseType: 'text',
+    timeout: 10000,
+    maxContentLength: 2 * 1024 * 1024,
+  }).then((response) => parsePaperMetadata(response.data));
+  metadataCache.set(file.publicId, { expiresAt: Date.now() + CACHE_TTL_MS, value });
+  if (metadataCache.size > CACHE_MAX_ENTRIES) metadataCache.delete(metadataCache.keys().next().value!);
+  try {
+    return await value;
+  } catch (error) {
+    metadataCache.delete(file.publicId);
+    throw error;
+  }
+}
+
+/** Legacy Firestore papers without metadataFile continue to read as before. */
+export async function hydratePaper<T extends object>(paper: T): Promise<T & PaperBibliography> {
+  const file = (paper as T & { metadataFile?: PaperAsset }).metadataFile;
+  if (!file) return paper as T & PaperBibliography;
+  const metadata = await loadPaperMetadata(file);
+  return { ...paper, ...metadata };
+}
+
+export async function hydratePapers<T extends object>(papers: T[]): Promise<Array<T & PaperBibliography>> {
+  const results: Array<T & PaperBibliography> = new Array(papers.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(8, papers.length) }, async () => {
+    while (next < papers.length) {
+      const index = next++;
+      results[index] = await hydratePaper(papers[index]);
+    }
+  }));
+  return results;
+}

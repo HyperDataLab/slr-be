@@ -1,10 +1,15 @@
 import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { db } from '../../config/firebase.js';
-import { uploadToFirebaseStorage } from '../../config/firebase-storage.js';
+import { FieldValue } from 'firebase-admin/firestore';
+import {
+  hydratePaper, hydratePapers, paperAssetBaseName, paperBibliography, paperRecord,
+  removePaperAsset, uploadPaperMetadata, uploadPaperPair,
+} from './paper-assets.js';
 import { Paper, PaperStatus } from './papers.types.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { DeduplicationService } from '../deduplication/deduplication.service.js';
 import type { DocumentSnapshot, Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import type { ParsedGrobidHeader } from '../grobid/grobid.service.js';
 
 export function hasSelectedPoolFilter(value?: string): boolean {
   const normalized = value?.trim().toLowerCase();
@@ -156,7 +161,8 @@ export class PapersService {
       journal?: string;
       source?: string;
       sourceId?: string;
-    }
+    },
+    pdfFile?: { buffer: Buffer; originalName: string; size: number; grobidExtracted?: boolean },
   ): Promise<Paper> {
     const papersRef = db.collection('projects').doc(projectId).collection('papers');
     const paperDoc = papersRef.doc();
@@ -184,7 +190,30 @@ export class PapersService {
       updatedAt: now,
     };
 
-    await paperDoc.set(paper);
+    const baseName = paperAssetBaseName(projectId, pdfFile?.originalName || data.title, new Date(now));
+    const assets = pdfFile
+      ? await uploadPaperPair(projectId, baseName, pdfFile.buffer, paperBibliography(paper))
+      : { markdown: await uploadPaperMetadata(projectId, baseName, paperBibliography(paper)), pdf: undefined };
+    paper.metadataFile = assets.markdown;
+    if (assets.pdf) {
+      paper.pdf = {
+        storagePath: assets.pdf.publicId,
+        url: assets.pdf.url,
+        fileName: pdfFile!.originalName,
+        sizeBytes: pdfFile!.size,
+        uploadedAt: now,
+        processingStatus: 'COMPLETED',
+        grobidExtracted: Boolean(pdfFile!.grobidExtracted),
+      };
+      paper.pdfUrl = assets.pdf.url;
+      paper.pdfFileName = pdfFile!.originalName;
+    }
+    try {
+      await paperDoc.set(paperRecord(paper));
+    } catch (error) {
+      await Promise.all([removePaperAsset(assets.markdown), removePaperAsset(assets.pdf)]);
+      throw error;
+    }
     return paper;
   }
 
@@ -218,32 +247,44 @@ export class PapersService {
 
     const importedPaperIds: string[] = [];
 
-    for (const item of papersList) {
-      const doc = papersRef.doc();
-      importedPaperIds.push(doc.id);
-      const paper: Paper = {
-        id: doc.id,
-        projectId,
-        title: item.title,
-        normalizedTitle: this.deduplicationService.normalizeTitle(item.title),
-        abstract: item.abstract || '',
-        authors: item.authors || [],
-        doi: item.doi,
-        normalizedDoi: this.deduplicationService.normalizeDoi(item.doi),
-        year: item.year,
-        journal: item.journal || '',
-        source,
-        sourceId: item.sourceId,
-        importBatchId: batchDoc.id,
-        status: 'IMPORTED',
-        isDuplicate: false,
-        createdAt: now,
-        updatedAt: now,
-      };
-      batch.set(doc, paper);
-    }
+    const uploadedMetadata: NonNullable<Paper['metadataFile']>[] = [];
+    try {
+      for (const item of papersList) {
+        const doc = papersRef.doc();
+        importedPaperIds.push(doc.id);
+        const paper: Paper = {
+          id: doc.id,
+          projectId,
+          title: item.title,
+          normalizedTitle: this.deduplicationService.normalizeTitle(item.title),
+          abstract: item.abstract || '',
+          authors: item.authors || [],
+          doi: item.doi,
+          normalizedDoi: this.deduplicationService.normalizeDoi(item.doi),
+          year: item.year,
+          journal: item.journal || '',
+          source,
+          sourceId: item.sourceId,
+          importBatchId: batchDoc.id,
+          status: 'IMPORTED',
+          isDuplicate: false,
+          createdAt: now,
+          updatedAt: now,
+        };
+        paper.metadataFile = await uploadPaperMetadata(
+          projectId,
+          paperAssetBaseName(projectId, item.title),
+          paperBibliography(paper),
+        );
+        uploadedMetadata.push(paper.metadataFile);
+        batch.set(doc, paperRecord(paper));
+      }
 
-    await batch.commit();
+      await batch.commit();
+    } catch (error) {
+      await Promise.all(uploadedMetadata.map(removePaperAsset));
+      throw error;
+    }
 
     return {
       importedCount: papersList.length,
@@ -286,7 +327,7 @@ export class PapersService {
     const hasMore = snapshot.docs.length > pageSize;
     const docs = hasMore ? snapshot.docs.slice(0, pageSize) : snapshot.docs;
 
-    const items = docs.map((doc: QueryDocumentSnapshot) => doc.data() as Paper);
+    const items = await hydratePapers(docs.map((doc: QueryDocumentSnapshot) => doc.data() as Paper));
     const nextCursor = hasMore && docs.length > 0 ? docs[docs.length - 1].id : undefined;
 
     return {
@@ -323,30 +364,14 @@ export class PapersService {
     const pageSize = Math.min(Math.max(options.pageSize || 25, 1), 100);
     const recentlyImportedCutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
 
-    const filtered = snapshot.docs
+    const operational = snapshot.docs
       .map((doc: QueryDocumentSnapshot) => doc.data() as Paper)
       .filter((paper: Paper) => {
         if (!isPaperPoolVisible(paper)) return false;
-
-        const authors = (paper.authors || [])
-          .map((author: Paper['authors'][number]) => typeof author === 'string' ? author : author.name)
-          .join(' ')
-          .toLowerCase();
-        const searchableText = [paper.title, paper.abstract, paper.doi, authors]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
         const hasFullText = Boolean(paper.pdfUrl || paper.pdf?.storagePath);
         const createdAt = Date.parse(paper.createdAt);
-
-        if (searchText && !searchableText.includes(searchText)) return false;
-        if (keyword && !searchableText.includes(keyword)) return false;
-        if (options.yearFrom !== undefined && (paper.year === undefined || paper.year < options.yearFrom)) return false;
-        if (options.yearTo !== undefined && (paper.year === undefined || paper.year > options.yearTo)) return false;
         if (hasSelectedPoolFilter(options.searchSourceId) && paper.sourceId !== options.searchSourceId) return false;
         if (hasSelectedPoolFilter(options.importBatchId) && paper.importBatchId !== options.importBatchId) return false;
-        if (options.doiState === 'has' && !paper.doi) return false;
-        if (options.doiState === 'missing' && paper.doi) return false;
         if (options.fullTextState === 'has' && !hasFullText) return false;
         if (options.fullTextState === 'missing' && hasFullText) return false;
         if (options.recentlyImported && (!Number.isFinite(createdAt) || createdAt < recentlyImportedCutoff)) return false;
@@ -355,11 +380,32 @@ export class PapersService {
         if (options.onlyUnused) return true;
         return true;
       });
+    const needsMetadataFilter = Boolean(searchText || keyword || options.yearFrom !== undefined ||
+      options.yearTo !== undefined || (options.doiState && options.doiState !== 'all'));
+    const filtered = needsMetadataFilter
+      ? (await hydratePapers(operational)).filter((paper: Paper) => {
+          const authors = (paper.authors || [])
+            .map((author: Paper['authors'][number]) => typeof author === 'string' ? author : author.name)
+            .join(' ')
+            .toLowerCase();
+          const searchableText = [paper.title, paper.abstract, paper.doi, authors]
+            .filter(Boolean).join(' ').toLowerCase();
+          if (searchText && !searchableText.includes(searchText)) return false;
+          if (keyword && !searchableText.includes(keyword)) return false;
+          if (options.yearFrom !== undefined && (paper.year === undefined || paper.year < options.yearFrom)) return false;
+          if (options.yearTo !== undefined && (paper.year === undefined || paper.year > options.yearTo)) return false;
+          if (options.doiState === 'has' && !paper.doi) return false;
+          if (options.doiState === 'missing' && paper.doi) return false;
+          return true;
+        })
+      : operational;
 
     const totalCount = filtered.length;
     const totalPages = Math.max(Math.ceil(totalCount / pageSize), 1);
     const start = (pageNumber - 1) * pageSize;
-    const items = filtered.slice(start, start + pageSize).map((paper: Paper) => ({
+    const page = filtered.slice(start, start + pageSize);
+    const loadedPage = needsMetadataFilter ? page : await hydratePapers(page);
+    const items = loadedPage.map((paper: Paper) => ({
       id: paper.id,
       title: paper.title,
       authors: (paper.authors || []).map((author: Paper['authors'][number]) => typeof author === 'string' ? author : author.name).join(', '),
@@ -372,6 +418,8 @@ export class PapersService {
       importBatchId: paper.importBatchId,
       fullTextAvailable: Boolean(paper.pdfUrl || paper.pdf?.storagePath),
       pdfUrl: paper.pdfUrl,
+      metadataFile: paper.metadataFile,
+      metadataUrl: paper.metadataFile?.url,
       fullTextRetrievalStatus: null,
       fullTextRetrievalStatusText: null,
       keywords: '',
@@ -398,7 +446,7 @@ export class PapersService {
       throw new NotFoundError('Paper not found');
     }
 
-    return doc.data() as Paper;
+    return hydratePaper(doc.data() as Paper);
   }
 
   async getPaperByIdGlobal(paperId: string, userId: string, isGlobalAdmin = false): Promise<Paper> {
@@ -421,7 +469,7 @@ export class PapersService {
       }
     }
 
-    return paperDoc.data() as Paper;
+    return hydratePaper(paperDoc.data() as Paper);
   }
 
   async updatePaperStatus(projectId: string, paperId: string, status: PaperStatus): Promise<void> {
@@ -447,7 +495,8 @@ export class PapersService {
     paperId: string,
     fileBuffer: Buffer,
     fileName: string,
-    fileSize: number
+    fileSize: number,
+    extracted?: ParsedGrobidHeader | null,
   ): Promise<Paper> {
     const paperRef = db
       .collection('projects')
@@ -460,34 +509,64 @@ export class PapersService {
       throw new NotFoundError('Paper not found');
     }
 
-    const fileNameOnStorage = `${paperId}-${Date.now()}.pdf`;
-    const uploadResult = await uploadToFirebaseStorage(
+    const previous = await hydratePaper(doc.data() as Paper);
+    const updated: Paper = { ...previous, authors: paperBibliography(previous).authors };
+    if (extracted) {
+      if (!updated.title && extracted.title) updated.title = extracted.title;
+      if (!updated.abstract && extracted.abstract) updated.abstract = extracted.abstract;
+      if (!updated.doi && extracted.doi) updated.doi = extracted.doi;
+      if (!updated.authors.length && extracted.authors?.length) {
+        updated.authors = extracted.authors.map((name) => ({ name }));
+      }
+      updated.normalizedTitle = this.deduplicationService.normalizeTitle(updated.title);
+      updated.normalizedDoi = this.deduplicationService.normalizeDoi(updated.doi);
+    }
+    const uploadTime = new Date();
+    const assets = await uploadPaperPair(
+      projectId,
+      paperAssetBaseName(projectId, fileName, uploadTime),
       fileBuffer,
-      `slr-system/projects/${projectId}/papers`,
-      fileNameOnStorage,
-      'application/pdf'
+      paperBibliography(updated),
     );
-
     const now = new Date().toISOString();
     const pdfMetadata = {
-      storagePath: uploadResult.public_id,
-      url: uploadResult.secure_url,
+      storagePath: assets.pdf.publicId,
+      url: assets.pdf.url,
       fileName,
       sizeBytes: fileSize,
-      uploadedAt: now,
+      uploadedAt: uploadTime.toISOString(),
       processingStatus: 'COMPLETED' as const,
-      grobidExtracted: false,
+      grobidExtracted: Boolean(extracted),
     };
 
-    await paperRef.update({
-      pdf: pdfMetadata,
-      pdfUrl: uploadResult.secure_url,
-      pdfFileName: fileName,
-      updatedAt: now,
-    });
-
-    const updatedDoc = await paperRef.get();
-    return updatedDoc.data() as Paper;
+    try {
+      await paperRef.update({
+        metadataFile: assets.markdown,
+        pdf: pdfMetadata,
+        pdfUrl: assets.pdf.url,
+        pdfFileName: fileName,
+        updatedAt: now,
+        title: FieldValue.delete(),
+        normalizedTitle: FieldValue.delete(),
+        abstract: FieldValue.delete(),
+        authors: FieldValue.delete(),
+        doi: FieldValue.delete(),
+        normalizedDoi: FieldValue.delete(),
+        year: FieldValue.delete(),
+        journal: FieldValue.delete(),
+        source: FieldValue.delete(),
+      });
+    } catch (error) {
+      await Promise.all([removePaperAsset(assets.pdf), removePaperAsset(assets.markdown)]);
+      throw error;
+    }
+    await Promise.all([
+      removePaperAsset(previous.metadataFile),
+      previous.metadataFile && previous.pdf?.storagePath
+        ? removePaperAsset({ publicId: previous.pdf.storagePath, url: previous.pdf.url || '', fileName: previous.pdfFileName || '' })
+        : Promise.resolve(),
+    ]);
+    return { ...updated, metadataFile: assets.markdown, pdf: pdfMetadata, pdfUrl: assets.pdf.url, pdfFileName: fileName, updatedAt: now };
   }
 
   async deletePaper(projectId: string, paperId: string): Promise<void> {
@@ -502,6 +581,13 @@ export class PapersService {
       throw new NotFoundError('Paper not found');
     }
 
+    const paper = doc.data() as Paper;
     await paperRef.delete();
+    await Promise.all([
+      removePaperAsset(paper.metadataFile),
+      paper.metadataFile && paper.pdf?.storagePath
+        ? removePaperAsset({ publicId: paper.pdf.storagePath, url: paper.pdf.url || '', fileName: paper.pdfFileName || '' })
+        : Promise.resolve(),
+    ]);
   }
 }

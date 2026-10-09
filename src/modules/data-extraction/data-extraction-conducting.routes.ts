@@ -1,5 +1,6 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { db } from '../../config/firebase.js';
+import { hydratePapers } from '../papers/paper-assets.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { stripPhaseProcessPrefix } from '../compatibility/phase-compatibility.routes.js';
 import { isPaperPoolVisible } from '../papers/papers.service.js';
@@ -339,8 +340,8 @@ dataExtractionProcessesRouter.get('/:processId/unique-papers', async (req: Reque
     const pageSize = Math.min(Math.max(Number(req.query.pageSize) || 20, 1), 100);
 
     const papersSnapshot = await db.collection('projects').doc(projectId).collection('papers').get();
-    const allPapers = papersSnapshot.docs
-      .map((doc) => ({ ...doc.data(), id: String((doc.data() as any).id || doc.id) }))
+    const allPapers = (await hydratePapers(papersSnapshot.docs
+      .map((doc) => ({ ...doc.data(), id: String((doc.data() as any).id || doc.id) }))))
       .filter((paper: any) => isPaperPoolVisible(paper));
 
     const filtered = allPapers.filter((paper: any) => {
@@ -385,8 +386,8 @@ dataExtractionProcessesRouter.get('/:processId/dashboard', async (req: Request, 
     const search = String(req.query.searchQuery || req.query.search || '').trim().toLowerCase();
 
     const papersSnapshot = await db.collection('projects').doc(projectId).collection('papers').get();
-    const allPapers = papersSnapshot.docs
-      .map((doc) => ({ ...doc.data(), id: String((doc.data() as any).id || doc.id) }))
+    const allPapers = (await hydratePapers(papersSnapshot.docs
+      .map((doc) => ({ ...doc.data(), id: String((doc.data() as any).id || doc.id) }))))
       .filter((paper: any) => isPaperPoolVisible(paper));
 
     const filtered = allPapers.filter((paper: any) => {
