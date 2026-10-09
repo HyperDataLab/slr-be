@@ -1,3 +1,13 @@
+
+export interface DirectPdfAssetInput {
+  publicId: string;
+  secureUrl: string;
+  originalName: string;
+  sizeBytes: number;
+  baseName: string;
+  grobidExtracted?: boolean;
+}
+
 import { logger } from '../../config/logger.js';
 import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { db } from '../../config/firebase.js';
@@ -164,6 +174,7 @@ export class PapersService {
       sourceId?: string;
     },
     pdfFile?: { buffer: Buffer; originalName: string; size: number; grobidExtracted?: boolean },
+    directPdfAsset?: DirectPdfAssetInput,
   ): Promise<Paper> {
     const papersRef = db.collection('projects').doc(projectId).collection('papers');
     const paperDoc = papersRef.doc();
@@ -191,23 +202,25 @@ export class PapersService {
       updatedAt: now,
     };
 
-    const baseName = paperAssetBaseName(projectId, pdfFile?.originalName || data.title, new Date(now));
+    const baseName = directPdfAsset?.baseName || paperAssetBaseName(projectId, pdfFile?.originalName || data.title, new Date(now));
     const assets = pdfFile
       ? await uploadPaperPair(projectId, baseName, pdfFile.buffer, paperBibliography(paper))
+      : directPdfAsset
+      ? { markdown: await uploadPaperMetadata(projectId, baseName, paperBibliography(paper)), pdf: { publicId: directPdfAsset.publicId, url: directPdfAsset.secureUrl, fileName: directPdfAsset.originalName } }
       : { markdown: await uploadPaperMetadata(projectId, baseName, paperBibliography(paper)), pdf: undefined };
     paper.metadataFile = assets.markdown;
     if (assets.pdf) {
       paper.pdf = {
         storagePath: assets.pdf.publicId,
         url: assets.pdf.url,
-        fileName: pdfFile!.originalName,
-        sizeBytes: pdfFile!.size,
+        fileName: directPdfAsset ? directPdfAsset.originalName : pdfFile!.originalName,
+        sizeBytes: directPdfAsset ? directPdfAsset.sizeBytes : pdfFile!.size,
         uploadedAt: now,
         processingStatus: 'COMPLETED',
-        grobidExtracted: Boolean(pdfFile!.grobidExtracted),
+        grobidExtracted: Boolean(directPdfAsset?.grobidExtracted ?? pdfFile?.grobidExtracted),
       };
       paper.pdfUrl = assets.pdf.url;
-      paper.pdfFileName = pdfFile!.originalName;
+      paper.pdfFileName = assets.pdf.fileName;
     }
     try {
       await paperDoc.set(paperRecord(paper));
@@ -216,6 +229,88 @@ export class PapersService {
       throw error;
     }
     return paper;
+  }
+
+  async attachDirectPdfAsset(
+    projectId: string,
+    paperId: string,
+    directAsset: DirectPdfAssetInput,
+    extracted?: ParsedGrobidHeader | null,
+  ): Promise<Paper> {
+    const paperRef = db
+      .collection('projects')
+      .doc(projectId)
+      .collection('papers')
+      .doc(paperId);
+
+    const doc = await paperRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError('Paper not found');
+    }
+
+    const previous = await hydratePaper(doc.data() as Paper);
+    const updated: Paper = { ...previous, authors: paperBibliography(previous).authors };
+    if (extracted) {
+      if (!updated.title && extracted.title) updated.title = extracted.title;
+      if (!updated.abstract && extracted.abstract) updated.abstract = extracted.abstract;
+      if (!updated.doi && extracted.doi) updated.doi = extracted.doi;
+      if (!updated.authors.length && extracted.authors?.length) {
+        updated.authors = extracted.authors.map((name) => ({ name }));
+      }
+      updated.normalizedTitle = this.deduplicationService.normalizeTitle(updated.title);
+      updated.normalizedDoi = this.deduplicationService.normalizeDoi(updated.doi);
+    }
+    const uploadTime = new Date();
+    const markdown = await uploadPaperMetadata(
+      projectId,
+      directAsset.baseName,
+      paperBibliography(updated),
+    );
+    const now = new Date().toISOString();
+    const pdfMetadata = {
+      storagePath: directAsset.publicId,
+      url: directAsset.secureUrl,
+      fileName: directAsset.originalName,
+      sizeBytes: directAsset.sizeBytes,
+      uploadedAt: uploadTime.toISOString(),
+      processingStatus: 'COMPLETED' as const,
+      grobidExtracted: Boolean(extracted || directAsset.grobidExtracted),
+    };
+
+    try {
+      await paperRef.update({
+        metadataFile: markdown,
+        pdf: pdfMetadata,
+        pdfUrl: directAsset.secureUrl,
+        pdfFileName: directAsset.originalName,
+        updatedAt: now,
+        title: FieldValue.delete(),
+        normalizedTitle: FieldValue.delete(),
+        abstract: FieldValue.delete(),
+        authors: FieldValue.delete(),
+        doi: FieldValue.delete(),
+        normalizedDoi: FieldValue.delete(),
+        year: FieldValue.delete(),
+        journal: FieldValue.delete(),
+        source: FieldValue.delete(),
+      });
+    } catch (error) {
+      await removePaperAsset(markdown);
+      throw error;
+    }
+    await Promise.all([
+      removePaperAsset(previous.metadataFile),
+      previous.pdf?.storagePath && previous.pdf.storagePath !== directAsset.publicId && removePaperAsset({ publicId: previous.pdf.storagePath, url: previous.pdfUrl || '', fileName: previous.pdfFileName || '' }),
+    ]);
+
+    return {
+      ...updated,
+      metadataFile: markdown,
+      pdf: pdfMetadata,
+      pdfUrl: directAsset.secureUrl,
+      pdfFileName: directAsset.originalName,
+      updatedAt: now,
+    };
   }
 
   async importBatch(
@@ -568,6 +663,92 @@ export class PapersService {
         : Promise.resolve(),
     ]);
     return { ...updated, metadataFile: assets.markdown, pdf: pdfMetadata, pdfUrl: assets.pdf.url, pdfFileName: fileName, updatedAt: now };
+  }
+
+  async finalizeDirectPaperPdfUpload(
+    projectId: string,
+    paperId: string,
+    directAsset: DirectPdfAssetInput,
+    extracted?: ParsedGrobidHeader | null,
+  ): Promise<Paper> {
+    const paperRef = db
+      .collection('projects')
+      .doc(projectId)
+      .collection('papers')
+      .doc(paperId);
+
+    const doc = await paperRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError('Paper not found');
+    }
+
+    const previous = await hydratePaper(doc.data() as Paper);
+    const updated: Paper = { ...previous, authors: paperBibliography(previous).authors };
+    if (extracted) {
+      if (!updated.title && extracted.title) updated.title = extracted.title;
+      if (!updated.abstract && extracted.abstract) updated.abstract = extracted.abstract;
+      if (!updated.doi && extracted.doi) updated.doi = extracted.doi;
+      if (!updated.authors.length && extracted.authors?.length) {
+        updated.authors = extracted.authors.map((name) => ({ name }));
+      }
+      updated.normalizedTitle = this.deduplicationService.normalizeTitle(updated.title);
+      updated.normalizedDoi = this.deduplicationService.normalizeDoi(updated.doi);
+    }
+
+    const now = new Date().toISOString();
+    const markdownAsset = await uploadPaperMetadata(
+      projectId,
+      directAsset.baseName,
+      paperBibliography(updated),
+    );
+
+    const pdfMetadata = {
+      storagePath: directAsset.publicId,
+      url: directAsset.secureUrl,
+      fileName: directAsset.originalName,
+      sizeBytes: directAsset.sizeBytes,
+      uploadedAt: now,
+      processingStatus: 'COMPLETED' as const,
+      grobidExtracted: Boolean(extracted || directAsset.grobidExtracted),
+    };
+
+    try {
+      await paperRef.update({
+        metadataFile: markdownAsset,
+        pdf: pdfMetadata,
+        pdfUrl: directAsset.secureUrl,
+        pdfFileName: directAsset.originalName,
+        updatedAt: now,
+        title: FieldValue.delete(),
+        normalizedTitle: FieldValue.delete(),
+        abstract: FieldValue.delete(),
+        authors: FieldValue.delete(),
+        doi: FieldValue.delete(),
+        normalizedDoi: FieldValue.delete(),
+        year: FieldValue.delete(),
+        journal: FieldValue.delete(),
+        source: FieldValue.delete(),
+      });
+    } catch (error) {
+      await removePaperAsset(markdownAsset);
+      throw error;
+    }
+
+    await Promise.all([
+      removePaperAsset(previous.metadataFile),
+      previous.metadataFile && previous.pdf?.storagePath && previous.pdf.storagePath !== directAsset.publicId
+        ? removePaperAsset({ publicId: previous.pdf.storagePath, url: previous.pdf.url || '', fileName: previous.pdfFileName || '' })
+        : Promise.resolve(),
+    ]);
+
+    return {
+      ...updated,
+      metadataFile: markdownAsset,
+      pdf: pdfMetadata,
+      pdfUrl: directAsset.secureUrl,
+      pdfFileName: directAsset.originalName,
+      updatedAt: now,
+    };
   }
 
   async deletePaper(projectId: string, paperId: string): Promise<void> {
