@@ -240,8 +240,24 @@ export class StudySelectionService {
       if (paperId) reviewerIdsByPaperId.set(paperId, reviewerIds);
     });
 
+    const existingPaperIds = new Set(papers.map((p) => p.id));
+    const orphanAssignments = assignmentsSnapshot.docs.filter((doc: QueryDocumentSnapshot) => {
+      const data = doc.data() as Assignment;
+      const paperId = String(data.paperId || data.id || doc.id || '').trim();
+      return !existingPaperIds.has(paperId);
+    });
+    if (orphanAssignments.length > 0) {
+      const cleanupBatch = db.batch();
+      orphanAssignments.forEach((doc) => cleanupBatch.delete(doc.ref));
+      cleanupBatch.commit().catch(() => {});
+    }
+
+    const validAssignments = assignments.filter((a: Assignment) =>
+      existingPaperIds.has(String(a.paperId || a.id || '').trim())
+    );
+
     const assignedPaperIds = new Set(
-      assignments
+      validAssignments
         .map((assignment: Assignment) => String(assignment.paperId || assignment.id || '').trim())
         .filter(Boolean),
     );
@@ -251,7 +267,7 @@ export class StudySelectionService {
       projectId,
       project,
       papers,
-      assignments,
+      assignments: validAssignments,
       assignedPapers: papers
         .filter((paper: StudySelectionPaper) => assignedPaperIds.has(paper.id) && isPaperPoolVisible(paper))
         .map((paper: StudySelectionPaper) => ({

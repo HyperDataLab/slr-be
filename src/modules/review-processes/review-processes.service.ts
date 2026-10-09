@@ -67,11 +67,12 @@ export function buildReviewProcessOverview(
     hasSetupCriteria: boolean;
   },
 ) {
+  const existingPaperIdSet = new Set(papers.map((p) => p.id));
   const paperIds = Array.from(
     new Set(
       assignments
         .map((assignment) => String(assignment.paperId || assignment.id || '').trim())
-        .filter(Boolean),
+        .filter((id) => id && existingPaperIdSet.has(id)),
     ),
   );
   const assignedPaperIds = new Set(paperIds);
@@ -98,21 +99,22 @@ export function buildReviewProcessOverview(
         (phase === 'FULL_TEXT' && paper.status === 'SCREENING_FULL_TEXT')
       ),
     ).length;
+    const totalPapers = assignedPapers.length;
     const pendingCount = Math.max(
-      paperIds.length - includedCount - excludedCount - inScreeningCount - conflictCount,
+      totalPapers - includedCount - excludedCount - inScreeningCount - conflictCount,
       0,
     );
 
     return {
       studySelectionProcessId,
-      totalPapers: paperIds.length,
+      totalPapers,
       includedCount,
       excludedCount,
       inScreeningCount,
       conflictCount,
       pendingCount,
-      completionPercentage: paperIds.length > 0
-        ? Math.round(((includedCount + excludedCount) / paperIds.length) * 100)
+      completionPercentage: totalPapers > 0
+        ? Math.round(((includedCount + excludedCount) / totalPapers) * 100)
         : 0,
       exclusionReasonBreakdown: [],
     };
@@ -186,8 +188,8 @@ export function buildReviewProcessOverview(
     status: reviewProcessStatus,
     currentPhase: studySelectionStatus === 2 ? 2 : 1,
     currentPhaseText: studySelectionStatus === 2 ? 'Extraction/Quality' : 'Screening',
-    progressPercent: calculateReviewProcessProgress(paperIds.length, eligiblePapers.length),
-    totalPapersImported: paperIds.length,
+    progressPercent: calculateReviewProcessProgress(assignedPapers.length, eligiblePapers.length),
+    totalPapersImported: assignedPapers.length,
     totalIncludedPapers: finalIncludedCount,
     totalExcludedPapers: finalExcludedCount,
     identificationProcess: {
@@ -368,6 +370,18 @@ export class ReviewProcessesService {
         .map((assignment: ReviewProcessAssignment) => String(assignment.paperId || assignment.id || '').trim())
         .filter(Boolean),
     );
+    // Auto-heal orphan assignments for deleted papers
+    const orphanAssignments = assignmentsSnapshot.docs.filter((doc: QueryDocumentSnapshot) => {
+      const data = doc.data() as ReviewProcessAssignment;
+      const paperId = String(data.paperId || data.id || doc.id || '').trim();
+      return !papers.some((p) => p.id === paperId);
+    });
+    if (orphanAssignments.length > 0) {
+      const cleanupBatch = db.batch();
+      orphanAssignments.forEach((doc) => cleanupBatch.delete(doc.ref));
+      cleanupBatch.commit().catch(() => {});
+    }
+
     const includedPapers = papersSnapshot.docs.filter((doc: QueryDocumentSnapshot) => {
       const data = doc.data() as ReviewProcessPaper & { id?: unknown };
       const paperId = String(data.id || doc.id);

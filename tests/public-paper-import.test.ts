@@ -16,6 +16,18 @@ vi.mock('../src/config/firebase.js', () => ({
           doc: () => ({ id: 'paper-pub-1', set: mocks.set }),
         }),
       }),
+      get: vi.fn().mockResolvedValue({
+        docs: [
+          {
+            id: 'proj-1',
+            data: () => ({ name: 'Test Project 1', description: 'Desc 1', status: 'ACTIVE' }),
+          },
+          {
+            id: 'proj-archived',
+            data: () => ({ name: 'Archived Project', status: 'ARCHIVED' }),
+          },
+        ],
+      }),
     }),
   },
 }));
@@ -66,6 +78,25 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
     app.use(express.json());
     app.use('/api/public/papers', publicPaperImportRoutes);
     app.use(errorHandler);
+  });
+
+
+  it('returns active projects list with X-API-Key', async () => {
+    const res = await request(app)
+      .get('/api/public/papers/projects')
+      .set('X-API-Key', TEST_API_KEY);
+
+    expect(res.status).toBe(200);
+    expect(res.body.isSuccess).toBe(true);
+    expect(res.body.data).toEqual([
+      {
+        id: 'proj-1',
+        name: 'Test Project 1',
+        description: 'Desc 1',
+        status: 'ACTIVE',
+        createdAt: null,
+      },
+    ]);
   });
 
   it('rejects without X-API-Key with 401', async () => {
