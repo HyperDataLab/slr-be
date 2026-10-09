@@ -31,6 +31,8 @@ services:
       NODE_ENV: production
       GROBID_URL: http://grobid:8070
       GROBID_FULLTEXT_TIMEOUT_MS: ${GROBID_FULLTEXT_TIMEOUT_MS:-180000}
+      # Override the host-only emulator address from .env; opt in with a Docker-reachable host.
+      FIRESTORE_EMULATOR_HOST: ${DOCKER_FIRESTORE_EMULATOR_HOST:-}
     depends_on:
       grobid:
-        condition: service_started
+        condition: service_healthy

@@ -283,6 +283,12 @@ export class PdfProcessingWorker {
       }
       if (!await this.updatePaperIfCurrent(job, { 'pdf.processingStatus': 'PROCESSING' })) return;
 
+      // An unavailable GROBID instance is a deployment outage, not a bad PDF.
+      // Check before downloading the asset so offline periods do not waste bandwidth.
+      if (!await this.grobid.isAlive()) {
+        throw new PdfProcessingError('GROBID_UNAVAILABLE', 'GROBID service is unreachable', true);
+      }
+
       const hydrated = await hydratePaper(paper);
       const current = paperBibliography(hydrated);
 
@@ -322,7 +328,9 @@ export class PdfProcessingWorker {
         status: 'COMPLETED',
         finishedAt: isoNow(),
         leaseUntil: FieldValue.delete(),
-        ...(updated ? {} : { lastError: { code: 'SUPERSEDED', message: 'The PDF was replaced during processing', retryable: false } }),
+        lastError: updated
+          ? FieldValue.delete()
+          : { code: 'SUPERSEDED', message: 'The PDF was replaced during processing', retryable: false },
       });
       logger.info(
         { jobId, projectId: job.projectId, paperId: job.paperId, durationMs: Date.now() - startedAt, status: info.status },
@@ -340,10 +348,16 @@ export class PdfProcessingWorker {
       'PDF full-text processing failed',
     );
     try {
-      if (error.retryable && job.attempts < job.maxAttempts) {
-        const delay = RETRY_BASE_DELAY_MS * 2 ** (job.attempts - 1);
+      // Keep outage retries pending until GROBID recovers. A connection refusal must
+      // not exhaust the PDF's attempt budget while the dependency is offline.
+      const grobidUnavailable = error.code === 'GROBID_UNAVAILABLE';
+      if (error.retryable && (grobidUnavailable || job.attempts < job.maxAttempts)) {
+        const delay = grobidUnavailable
+          ? POLL_INTERVAL_MS
+          : RETRY_BASE_DELAY_MS * 2 ** (job.attempts - 1);
         await this.updateJob(job, {
           status: 'PENDING',
+          ...(grobidUnavailable ? { attempts: Math.max(0, job.attempts - 1) } : {}),
           nextAttemptAt: new Date(Date.now() + delay).toISOString(),
           lastError,
           leaseUntil: FieldValue.delete(),

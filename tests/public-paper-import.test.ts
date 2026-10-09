@@ -178,6 +178,7 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
     expect(res.body.data.importedRecords).toBe(1);
     expect(res.body.data.importedPaperIds).toEqual(['paper-pub-1']);
     expect(res.body.data.processing).toEqual({ jobId: 'proj__paper', status: 'PENDING' });
+    expect(res.body.data.fullTextMarkdownUrl).toBe('/api/projects/proj-test/papers/paper-pub-1/fulltext-markdown');
     expect(mocks.enqueue).toHaveBeenCalledTimes(1);
     expect(mocks.processHeader).not.toHaveBeenCalled();
 
@@ -240,6 +241,7 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
     expect(res.body.data.importedRecords).toBe(1);
     expect(res.body.data.importedPaperIds).toEqual(['paper-pub-1']);
     expect(res.body.data.processing).toEqual({ jobId: 'proj__paper', status: 'PENDING' });
+    expect(res.body.data.fullTextMarkdownUrl).toBe('/api/projects/proj-1/papers/paper-pub-1/fulltext-markdown');
 
     expect(mocks.verify).toHaveBeenCalledWith('proj-1', '[proj-1][Deep_Learning][20261009]', publicId);
     expect(mocks.enqueue).toHaveBeenCalledWith('proj-1', 'paper-pub-1', publicId);

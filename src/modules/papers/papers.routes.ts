@@ -38,6 +38,7 @@ router.get('/fulltext-status', requireProjectRole('MEMBER'), statsController.get
 router.get('/top-keywords', requireProjectRole('MEMBER'), statsController.getTopKeywords);
 router.get('/data-quality', requireProjectRole('MEMBER'), statsController.getDataQuality);
 
+router.get('/:paperId/fulltext-markdown', requireProjectRole('MEMBER'), controller.getFullTextMarkdown);
 router.get('/:paperId', requireProjectRole('MEMBER'), controller.getById);
 router.post('/:paperId/pdf', requireProjectRole('LECTURER'), upload.single('file'), controller.uploadPdf);
 router.delete('/:paperId', requireProjectRole('OWNER'), controller.delete);

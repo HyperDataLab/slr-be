@@ -10,6 +10,7 @@ yarn-error.log*
 coverage/
 .firebase/
 service-account.json
+docker-compose.override.yml
 .firebase-emulator-data/
 .codegraph/
 .agents/

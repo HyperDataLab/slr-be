@@ -4,6 +4,9 @@ import { PapersService } from './papers.service.js';
 import { PaperStatus } from './papers.types.js';
 import { assertUploadablePdf } from '../grobid/pdf-validation.js';
 import { tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.service.js';
+import { db } from '../../config/firebase.js';
+import { NotFoundError } from '../../shared/errors/app-error.js';
+import type { Paper } from './papers.types.js';
 
 export class PapersController {
   private papersService = new PapersService();
@@ -79,6 +82,46 @@ export class PapersController {
     }
   };
 
+  /** Stable link to the current Cloudinary Markdown for this paper's PDF. */
+  getFullTextMarkdown = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { projectId, paperId } = req.params;
+      res.set('Cache-Control', 'no-store');
+      const snapshot = await db.collection('projects').doc(projectId).collection('papers').doc(paperId).get();
+      if (!snapshot.exists) throw new NotFoundError('Paper not found');
+      const paper = snapshot.data() as Paper;
+      if (!paper.pdf?.storagePath) throw new NotFoundError('The paper has no PDF');
+
+      if (paper.pdf.processingStatus === 'PENDING' || paper.pdf.processingStatus === 'PROCESSING') {
+        res.set('Retry-After', '10');
+        return res.status(202).json({
+          success: true,
+          status: paper.pdf.processingStatus,
+          message: 'GROBID full-text extraction is still running',
+        });
+      }
+      if (paper.pdf.processingStatus === 'FAILED') {
+        return res.status(409).json({
+          success: false,
+          status: 'FAILED',
+          error: paper.pdf.processingError ?? { code: 'PDF_PROCESSING_FAILED', message: 'Full-text extraction failed' },
+        });
+      }
+      if (paper.pdf.processingStatus !== 'COMPLETED'
+        || !['COMPLETED', 'PARTIAL'].includes(paper.pdf.fullText?.status ?? '')
+        || !paper.metadataFile?.url) {
+        return res.status(409).json({
+          success: false,
+          status: 'UNAVAILABLE',
+          message: 'Full-text Markdown is unavailable; retry extraction for this PDF',
+        });
+      }
+      return res.redirect(303, paper.metadataFile.url);
+    } catch (error) {
+      return next(error);
+    }
+  };
+
   assign = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const result = await this.papersService.assignPapers(
@@ -128,7 +171,16 @@ export class PapersController {
         file.size
       );
       const processing = await tryEnqueuePdfProcessing(projectId, paperId, updatedPaper.pdf?.storagePath);
-      res.status(200).json({ success: true, isSuccess: true, data: processing ? { ...updatedPaper, processing } : updatedPaper, message: 'PDF and metadata uploaded successfully to Cloudinary' });
+      res.status(200).json({
+        success: true,
+        isSuccess: true,
+        data: {
+          ...updatedPaper,
+          processing,
+          fullTextMarkdownUrl: `/api/projects/${encodeURIComponent(projectId)}/papers/${encodeURIComponent(paperId)}/fulltext-markdown`,
+        },
+        message: 'PDF uploaded; GROBID full-text extraction is queued. Refresh paper details for the completed Markdown URL.',
+      });
     } catch (error) {
       next(error);
     }

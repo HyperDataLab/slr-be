@@ -93,6 +93,8 @@ export interface PaperImportResult {
   importedPaperIds: string[];
   /** Present for PDF imports: background full-text processing that was queued. */
   processing?: PdfProcessingTicket;
+  /** Stable authenticated route to the current Cloudinary Markdown after processing. */
+  fullTextMarkdownUrl?: string;
 }
 
 export interface CrossrefQuery {
@@ -224,6 +226,7 @@ export class PaperImportService {
       updatedRecords: 0,
       errors: [],
       importedPaperIds: [paper.id],
+      fullTextMarkdownUrl: `/api/projects/${encodeURIComponent(projectId)}/papers/${encodeURIComponent(paper.id)}/fulltext-markdown`,
       ...(processing ? { processing } : {}),
     };
   }
@@ -289,6 +292,7 @@ export class PaperImportService {
       updatedRecords: 0,
       errors: [],
       importedPaperIds: [paper.id],
+      fullTextMarkdownUrl: `/api/projects/${encodeURIComponent(projectId)}/papers/${encodeURIComponent(paper.id)}/fulltext-markdown`,
       ...(processing ? { processing } : {}),
     };
   }

@@ -146,7 +146,7 @@ router.post(
       return res.status(201).json({
         isSuccess: true,
         data: result,
-        message: 'PDF finalized and paper imported successfully',
+        message: 'PDF imported; GROBID full-text extraction is queued. Refresh paper details for the completed Markdown URL.',
         errors: null,
       });
     } catch (error) {
@@ -182,7 +182,7 @@ router.post(
       return res.status(201).json({
         isSuccess: true,
         data: result,
-        message: 'PDF uploaded and imported successfully',
+        message: 'PDF imported; GROBID full-text extraction is queued. Refresh paper details for the completed Markdown URL.',
         errors: null,
       });
     } catch (error) {
