@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 
@@ -43,8 +43,16 @@ import publicPaperImportRoutes from '../src/modules/paper-import/public-paper-im
 import { env } from '../src/config/env.js';
 import { errorHandler } from '../src/middleware/error.middleware.js';
 
+const TEST_API_KEY = 'test-public-upload-api-key-12345';
+
 describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
   let app: express.Express;
+
+  beforeAll(() => {
+    // Explicitly configure API key for CI environments without .env
+    (env as any).PUBLIC_UPLOAD_API_KEY = TEST_API_KEY;
+    process.env.PUBLIC_UPLOAD_API_KEY = TEST_API_KEY;
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -80,10 +88,9 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
   });
 
   it('rejects missing projectId with 400', async () => {
-    const validKey = env.PUBLIC_UPLOAD_API_KEY || 'slr-public-upload-api-key-2026-secret';
     const res = await request(app)
       .post('/api/public/papers/upload-pdf')
-      .set('X-API-Key', validKey)
+      .set('X-API-Key', TEST_API_KEY)
       .attach('file', Buffer.from('%PDF-1.4 test'), 'test.pdf');
 
     expect(res.status).toBe(400);
@@ -91,10 +98,9 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
   });
 
   it('rejects non-pdf file with 400', async () => {
-    const validKey = env.PUBLIC_UPLOAD_API_KEY || 'slr-public-upload-api-key-2026-secret';
     const res = await request(app)
       .post('/api/public/papers/upload-pdf')
-      .set('X-API-Key', validKey)
+      .set('X-API-Key', TEST_API_KEY)
       .field('projectId', 'proj-1')
       .attach('file', Buffer.from('hello world'), 'notes.txt');
 
@@ -103,10 +109,9 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
   });
 
   it('successfully uploads PDF and paired MD with [projectId][name][date] naming to Cloudinary', async () => {
-    const validKey = env.PUBLIC_UPLOAD_API_KEY || 'slr-public-upload-api-key-2026-secret';
     const res = await request(app)
       .post('/api/public/papers/upload-pdf')
-      .set('X-API-Key', validKey)
+      .set('X-API-Key', TEST_API_KEY)
       .field('projectId', 'proj-test')
       .attach('file', Buffer.from('%PDF-1.4 mock paper content'), 'Machine_Learning_2026.pdf');
 

@@ -48,6 +48,7 @@ jobs:
           FIREBASE_PROJECT_ID: slr-system-dev
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:18080
           FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+          PUBLIC_UPLOAD_API_KEY: slr-public-upload-api-key-2026-secret
 
       - name: Build TypeScript
         run: npm run build
