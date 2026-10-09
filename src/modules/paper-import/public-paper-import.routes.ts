@@ -3,9 +3,41 @@ import { BadRequestError } from '../../shared/errors/app-error.js';
 import { paperImportUpload } from '../../middleware/upload.middleware.js';
 import { requirePublicApiKey } from '../../middleware/public-api-key.middleware.js';
 import { PaperImportService } from './paper-import.service.js';
+import { db } from '../../config/firebase.js';
 
 const router = Router();
 const paperImportService = new PaperImportService();
+
+
+router.get(
+  '/projects',
+  requirePublicApiKey,
+  async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const snapshot = await db.collection('projects').get();
+      const projects = snapshot.docs
+        .map((doc) => {
+          const data = doc.data() as Record<string, any>;
+          return {
+            id: doc.id,
+            name: data.name || data.title || doc.id,
+            description: data.description || '',
+            status: data.status || 'ACTIVE',
+            createdAt: data.createdAt || null,
+          };
+        })
+        .filter((p) => p.status !== 'ARCHIVED');
+
+      return res.status(200).json({
+        isSuccess: true,
+        data: projects,
+        message: 'Active projects retrieved successfully',
+      });
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
 
 router.post(
   '/upload-pdf',

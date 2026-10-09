@@ -1,3 +1,4 @@
+import { logger } from '../../config/logger.js';
 import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { db } from '../../config/firebase.js';
 import { FieldValue } from 'firebase-admin/firestore';
@@ -570,11 +571,8 @@ export class PapersService {
   }
 
   async deletePaper(projectId: string, paperId: string): Promise<void> {
-    const paperRef = db
-      .collection('projects')
-      .doc(projectId)
-      .collection('papers')
-      .doc(paperId);
+    const projectRef = db.collection('projects').doc(projectId);
+    const paperRef = projectRef.collection('papers').doc(paperId);
 
     const doc = await paperRef.get();
     if (!doc.exists) {
@@ -582,7 +580,44 @@ export class PapersService {
     }
 
     const paper = doc.data() as Paper;
+
+    // 1. Delete paper document
     await paperRef.delete();
+
+    // 2. Cascade delete from reviewProcessPapers (assignments)
+    try {
+      const assignmentsRef = projectRef.collection('reviewProcessPapers');
+      const [directAssignment, assignedByField] = await Promise.all([
+        assignmentsRef.doc(paperId).get(),
+        assignmentsRef.where('paperId', '==', paperId).get(),
+      ]);
+
+      const batch = db.batch();
+      if (directAssignment.exists) {
+        batch.delete(directAssignment.ref);
+      }
+      assignedByField.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    } catch (err) {
+      logger.warn('Failed to cascade delete reviewProcessPapers for paper', { projectId, paperId, err });
+    }
+
+    // 3. Cascade delete from duplicatePairs
+    try {
+      const duplicatePairsRef = projectRef.collection('duplicatePairs');
+      const [primaryDocs, secondaryDocs] = await Promise.all([
+        duplicatePairsRef.where('primaryPaperId', '==', paperId).get(),
+        duplicatePairsRef.where('secondaryPaperId', '==', paperId).get(),
+      ]);
+      const dupBatch = db.batch();
+      primaryDocs.docs.forEach((d) => dupBatch.delete(d.ref));
+      secondaryDocs.docs.forEach((d) => dupBatch.delete(d.ref));
+      await dupBatch.commit();
+    } catch (err) {
+      logger.warn('Failed to cascade delete duplicatePairs for paper', { projectId, paperId, err });
+    }
+
+    // 4. Clean up Cloudinary assets
     await Promise.all([
       removePaperAsset(paper.metadataFile),
       paper.pdf?.storagePath
