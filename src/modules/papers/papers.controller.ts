@@ -134,7 +134,21 @@ export class PapersController {
     try {
       const { projectId, paperId } = req.params;
       await this.papersService.deletePaper(projectId, paperId);
-      res.status(200).json({ success: true, message: 'Paper deleted successfully' });
+      res.status(200).json({ success: true, isSuccess: true, data: null, message: 'Paper deleted successfully', errors: null });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteGlobal = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { paperId } = req.params;
+      await this.papersService.deletePaperByIdGlobal(
+        paperId,
+        req.user!.uid,
+        req.user!.roles?.includes('ADMIN') ?? false,
+      );
+      res.status(200).json({ success: true, isSuccess: true, data: null, message: 'Paper deleted successfully', errors: null });
     } catch (error) {
       next(error);
     }

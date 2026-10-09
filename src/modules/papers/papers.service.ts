@@ -585,9 +585,31 @@ export class PapersService {
     await paperRef.delete();
     await Promise.all([
       removePaperAsset(paper.metadataFile),
-      paper.metadataFile && paper.pdf?.storagePath
+      paper.pdf?.storagePath
         ? removePaperAsset({ publicId: paper.pdf.storagePath, url: paper.pdf.url || '', fileName: paper.pdfFileName || '' })
         : Promise.resolve(),
     ]);
+  }
+
+  async deletePaperByIdGlobal(paperId: string, userId: string, isGlobalAdmin = false): Promise<void> {
+    const snapshot = await db.collectionGroup('papers').get();
+    const paperDoc = snapshot.docs.find((doc: QueryDocumentSnapshot) => doc.id === paperId || doc.data().id === paperId);
+    const projectId = paperDoc?.ref.parent.parent?.id;
+    if (!paperDoc || !projectId) {
+      throw new NotFoundError('Paper not found');
+    }
+
+    if (!isGlobalAdmin) {
+      const projectDoc = await db.collection('projects').doc(projectId).get();
+      const memberDoc = await db.collection('projects').doc(projectId).collection('members').doc(userId).get();
+      const isOwner = projectDoc.exists && projectDoc.data()?.ownerId === userId;
+      const memberRole = memberDoc.exists ? memberDoc.data()?.role : null;
+      const isLead = memberRole === 'LEADER' || memberRole === 'OWNER' || memberRole === 'LECTURER';
+      if (!isOwner && !isLead) {
+        throw new ForbiddenError('You do not have permission to delete this paper');
+      }
+    }
+
+    await this.deletePaper(projectId, paperDoc.id);
   }
 }

@@ -17,12 +17,13 @@ export class GrobidService {
       const formData = new FormData();
       const blob = new Blob([pdfBuffer], { type: 'application/pdf' });
       formData.append('input', blob, 'paper.pdf');
+      formData.append('consolidateHeader', '0');
 
       const response = await axios.post(`${this.baseUrl}/api/processHeaderDocument`, formData, {
         headers: {
           'Content-Type': 'multipart/form-data',
         },
-        timeout: 30000,
+        timeout: env.GROBID_TIMEOUT_MS || 8000,
       });
 
       const teiXml = response.data as string;
