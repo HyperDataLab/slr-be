@@ -1,7 +1,48 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { CoreGovernanceService } from '../src/modules/core-governance/core-governance.service.js';
+
+const inMemoryDocs: any[] = [];
+
+const reviewNeedsCollection = {
+  doc: (id?: string) => {
+    const docId = id || 'need-mock-123';
+    return {
+      id: docId,
+      set: vi.fn().mockImplementation((data: any) => {
+        inMemoryDocs.push({ ...data, needId: docId });
+        return Promise.resolve();
+      }),
+    };
+  },
+  get: vi.fn().mockImplementation(() =>
+    Promise.resolve({
+      empty: inMemoryDocs.length === 0,
+      docs: inMemoryDocs.map((d) => ({
+        id: d.needId,
+        data: () => d,
+      })),
+    })
+  ),
+  where: vi.fn().mockReturnThis(),
+  orderBy: vi.fn().mockReturnThis(),
+};
+
+vi.mock('../src/config/firebase.js', () => ({
+  db: {
+    collection: vi.fn().mockImplementation((name: string) => {
+      if (name === 'reviewNeeds') return reviewNeedsCollection;
+      return {
+        doc: vi.fn().mockImplementation((_docId: string) => ({
+          collection: vi.fn().mockReturnValue(reviewNeedsCollection),
+        })),
+        where: vi.fn().mockReturnThis(),
+        get: vi.fn().mockResolvedValue({ empty: true, docs: [] }),
+      };
+    }),
+  },
+}));
 
 describe('core governance review needs', () => {
   it('returns the review need shape consumed by the project overview', async () => {

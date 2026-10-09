@@ -67,4 +67,48 @@ export async function deleteFromCloudinary(
   }
 }
 
+export interface UploadSignatureResult {
+  signature: string;
+  timestamp: number;
+  apiKey: string;
+  cloudName: string;
+  folder: string;
+  publicId: string;
+  uploadUrl: string;
+}
+
+/**
+ * Generate a signed upload signature for direct client-to-Cloudinary upload
+ */
+export function createUploadSignature(options: {
+  folder: string;
+  publicId: string;
+  resourceType?: 'raw' | 'image' | 'auto';
+}): UploadSignatureResult {
+  if (!env.CLOUDINARY_API_SECRET || !env.CLOUDINARY_API_KEY || !env.CLOUDINARY_CLOUD_NAME) {
+    throw new Error('Cloudinary credentials missing in environment variables');
+  }
+
+  const timestamp = Math.round(Date.now() / 1000);
+  const paramsToSign: Record<string, any> = {
+    folder: options.folder,
+    public_id: options.publicId,
+    timestamp,
+  };
+
+  const signature = cloudinary.utils.api_sign_request(paramsToSign, env.CLOUDINARY_API_SECRET);
+  const resourceType = options.resourceType || 'raw';
+  const uploadUrl = `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`;
+
+  return {
+    signature,
+    timestamp,
+    apiKey: env.CLOUDINARY_API_KEY,
+    cloudName: env.CLOUDINARY_CLOUD_NAME,
+    folder: options.folder,
+    publicId: options.publicId,
+    uploadUrl,
+  };
+}
+
 export { cloudinary };

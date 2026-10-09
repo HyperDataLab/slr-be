@@ -113,6 +113,8 @@ router.use('/', paperPoolTopLevelRoutes);
 // Fulltext upload endpoint (matches Frontend studySelectionService)
 router.post('/paper-fulltext/upload', requireAuth, upload.single('File'), requireLecturerForFulltext, paperFulltextController.uploadPdf);
 router.post('/paper-fulltext/upload-pdf', requireAuth, upload.single('file'), requireLecturerForFulltext, paperFulltextController.uploadPdf);
+router.post('/paper-fulltext/upload-signature', requireAuth, requireLecturerForFulltext, paperFulltextController.getUploadSignature);
+router.post('/paper-fulltext/finalize-upload', requireAuth, requireLecturerForFulltext, paperFulltextController.finalizeUpload);
 
 // Core Govern routes
 router.use('/core-govern', coreGovernanceRoutes);

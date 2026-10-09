@@ -224,6 +224,88 @@ export class PaperImportService {
     };
   }
 
+  async finalizeDirectPdfImport(
+    projectId: string,
+    asset: {
+      publicId: string;
+      secureUrl: string;
+      fileName: string;
+      sizeBytes: number;
+      baseName: string;
+    },
+    metadataOverride?: {
+      title?: string;
+      abstract?: string;
+      doi?: string;
+      authors?: Array<{ name: string }>;
+      year?: number;
+      journal?: string;
+    },
+    searchSourceId?: string,
+  ): Promise<PaperImportResult> {
+    let metadata = metadataOverride;
+    let grobidExtracted = false;
+
+    if (!metadata?.title) {
+      try {
+        const resp = await axios.get(asset.secureUrl, { responseType: 'arraybuffer', timeout: 15000 });
+        const grobidHeader = await new GrobidService().processHeader(Buffer.from(resp.data));
+        if (grobidHeader) {
+          grobidExtracted = true;
+          metadata = {
+            title: grobidHeader.title || metadata?.title,
+            abstract: grobidHeader.abstract || metadata?.abstract,
+            doi: grobidHeader.doi || metadata?.doi,
+            authors: grobidHeader.authors?.map((name) => ({ name })) || metadata?.authors,
+            year: metadata?.year,
+            journal: metadata?.journal,
+          };
+        }
+      } catch (err) {
+        logger.warn({ err }, 'Could not extract GROBID metadata from direct upload asset');
+      }
+    }
+
+    const title = metadata?.title?.trim() || asset.fileName.replace(/\.pdf$/i, '').trim();
+    if (!title) {
+      throw new BadRequestError('The PDF does not contain importable metadata', 'NO_IMPORTABLE_PAPERS');
+    }
+
+    const paper = await this.papersService.createPaper(
+      projectId,
+      {
+        title,
+        abstract: metadata?.abstract,
+        doi: metadata?.doi,
+        authors: metadata?.authors,
+        year: metadata?.year,
+        journal: metadata?.journal,
+        source: 'PDF',
+        sourceId: searchSourceId,
+      },
+      undefined,
+      {
+        publicId: asset.publicId,
+        secureUrl: asset.secureUrl,
+        originalName: asset.fileName,
+        sizeBytes: asset.sizeBytes,
+        baseName: asset.baseName,
+        grobidExtracted,
+      },
+    );
+
+    return {
+      importBatchId: null,
+      totalRecords: 1,
+      importedRecords: 1,
+      duplicateRecords: 0,
+      skippedRecords: 0,
+      updatedRecords: 0,
+      errors: [],
+      importedPaperIds: [paper.id],
+    };
+  }
+
   async importBibliographyFile(
     projectId: string,
     content: string,

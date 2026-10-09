@@ -3732,6 +3732,36 @@
         }
       }
     },
+    "/paper-fulltext/finalize-upload": {
+      "post": {
+        "tags": [
+          "API"
+        ],
+        "summary": "POST /paper-fulltext/finalize-upload",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/paper-fulltext/upload": {
       "post": {
         "tags": [
@@ -3768,6 +3798,36 @@
           "API"
         ],
         "summary": "POST /paper-fulltext/upload-pdf",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/paper-fulltext/upload-signature": {
+      "post": {
+        "tags": [
+          "API"
+        ],
+        "summary": "POST /paper-fulltext/upload-signature",
         "security": [
           {
             "bearerAuth": []
@@ -7672,6 +7732,36 @@
         }
       }
     },
+    "/public/papers/finalize-upload": {
+      "post": {
+        "tags": [
+          "API"
+        ],
+        "summary": "POST /public/papers/finalize-upload",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/public/papers/projects": {
       "get": {
         "tags": [
@@ -7708,6 +7798,36 @@
           "API"
         ],
         "summary": "POST /public/papers/upload-pdf",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/papers/upload-signature": {
+      "post": {
+        "tags": [
+          "API"
+        ],
+        "summary": "POST /public/papers/upload-signature",
         "security": [
           {
             "publicApiKey": []
