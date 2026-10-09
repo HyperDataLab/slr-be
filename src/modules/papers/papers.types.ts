@@ -1,4 +1,5 @@
 import type { PaperAsset } from './paper-assets.js';
+import type { FullTextInfo } from './paper-markdown.js';
 
 export type PaperStatus =
   | 'IMPORTED'
@@ -21,6 +22,12 @@ export interface PaperPdfMetadata {
   processingStatus: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
   grobidExtracted?: boolean;
   url?: string;
+  processingJobId?: string;
+  processingError?: { code: string; message: string } | null;
+  /** Summary of the GROBID full-text result; the text itself lives in the companion Markdown. */
+  fullText?: FullTextInfo | null;
+  /** The title came from the file name; GROBID may replace it. */
+  provisionalTitle?: boolean;
 }
 
 export interface Paper {

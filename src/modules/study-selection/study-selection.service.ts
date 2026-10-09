@@ -3,6 +3,7 @@ import { hydratePapers } from '../papers/paper-assets.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import type { Paper } from '../papers/papers.types.js';
 import { isPaperPoolVisible } from '../papers/papers.service.js';
+import { toExtractionStatus } from '../pdf-processing/extraction-status.js';
 import type { ScreeningDecision, ScreeningStage } from '../screening/screening.types.js';
 import { AIService } from '../ai/ai.service.js';
 import type { DocumentSnapshot, QueryDocumentSnapshot } from 'firebase-admin/firestore';
@@ -420,7 +421,7 @@ export class StudySelectionService {
             resolvedAt: paper.updatedAt,
           }
         : null,
-      extraction: null,
+      extraction: toExtractionStatus(paper.pdf),
       metadataSources: null,
       extractionResult: null,
       assignedReviewers: assignedReviewersList,

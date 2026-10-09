@@ -66,7 +66,7 @@ const requireLecturerForFulltext = (
   res: Response,
   next: NextFunction,
 ) => {
-  req.params.projectId = String(req.body?.ProjectId || req.body?.projectId || '');
+  req.params.projectId = String(req.body?.ProjectId || req.body?.projectId || req.query?.projectId || '');
   return requireProjectRole('LECTURER')(req, res, next);
 };
 
@@ -115,6 +115,7 @@ router.post('/paper-fulltext/upload', requireAuth, upload.single('File'), requir
 router.post('/paper-fulltext/upload-pdf', requireAuth, upload.single('file'), requireLecturerForFulltext, paperFulltextController.uploadPdf);
 router.post('/paper-fulltext/upload-signature', requireAuth, requireLecturerForFulltext, paperFulltextController.getUploadSignature);
 router.post('/paper-fulltext/finalize-upload', requireAuth, requireLecturerForFulltext, paperFulltextController.finalizeUpload);
+router.post('/paper-fulltext/:paperId/extract-metadata', requireAuth, requireLecturerForFulltext, paperFulltextController.extractMetadata);
 
 // Core Govern routes
 router.use('/core-govern', coreGovernanceRoutes);

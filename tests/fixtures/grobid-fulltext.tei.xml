@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xml:space="preserve" xmlns="http://www.tei-c.org/ns/1.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.tei-c.org/ns/1.0 https://raw.githubusercontent.com/kermitt2/grobid/master/grobid-home/schemas/xsd/Grobid.xsd" xmlns:xlink="http://www.w3.org/1999/xlink">
+	<teiHeader xml:lang="en">
+		<fileDesc>
+			<titleStmt>
+				<title level="a" type="main">Automating Systematic Literature Reviews with Machine Learning</title>
+				<funder>
+					<orgName type="full">Example Research Council</orgName>
+				</funder>
+			</titleStmt>
+			<publicationStmt>
+				<publisher/>
+				<availability status="unknown"><licence/></availability>
+			</publicationStmt>
+			<sourceDesc>
+				<biblStruct>
+					<analytic>
+						<author>
+							<persName><forename type="first">Alice</forename><forename type="middle">B</forename><surname>Nguyen</surname></persName>
+							<email>alice@example.edu</email>
+							<affiliation key="aff0">
+								<orgName type="department">Department of Computer Science</orgName>
+								<orgName type="institution">Example University</orgName>
+								<address><settlement>Hanoi</settlement><country key="VN">Vietnam</country></address>
+							</affiliation>
+						</author>
+						<author>
+							<persName><forename type="first">Bob</forename><surname>Tran</surname></persName>
+							<affiliation key="aff1">
+								<orgName type="institution">Another Institute</orgName>
+							</affiliation>
+						</author>
+						<title level="a" type="main">Automating Systematic Literature Reviews with Machine Learning</title>
+					</analytic>
+					<monogr>
+						<title level="j">Journal of Evidence Synthesis</title>
+						<imprint>
+							<date type="published" when="2023-05-12">May 12, 2023</date>
+						</imprint>
+					</monogr>
+					<idno type="DOI">10.1234/jes.2023.001</idno>
+				</biblStruct>
+			</sourceDesc>
+		</fileDesc>
+		<profileDesc>
+			<textClass>
+				<keywords>
+					<term>systematic review</term>
+					<term>machine learning</term>
+					<term>screening</term>
+				</keywords>
+			</textClass>
+			<abstract>
+				<div><head/><p>Systematic literature reviews are labour intensive. We study # automation with <hi rend="italic">transformer</hi> models.</p><p>Results show a 40% reduction in screening time.</p></div>
+			</abstract>
+		</profileDesc>
+	</teiHeader>
+	<text xml:lang="en">
+		<body>
+			<div xmlns="http://www.tei-c.org/ns/1.0">
+				<head n="1">Introduction</head>
+				<p>Reviews are central to evidence-based practice <ref type="bibr" target="#b0">[1]</ref>, yet they are slow <ref type="bibr" target="#b1">[2]</ref>. See <ref type="figure" target="#fig_0">Figure 1</ref> and <ref type="table" target="#tab_0">Table 1</ref>.</p>
+				<p>We propose a pipeline.<lb/>It has three stages.</p>
+			</div>
+			<div xmlns="http://www.tei-c.org/ns/1.0">
+				<head n="2">Methods</head>
+				<p>The method has two parts.</p>
+				<div>
+					<head n="2.1">Data collection</head>
+					<p>We collected 1,200 abstracts. Triple ``` backticks must not break the document.</p>
+					<formula xml:id="formula_0">score = a + b<label>(1)</label></formula>
+				</div>
+				<div>
+					<head n="2.1.1.">Annotation</head>
+					<p>Two annotators labelled the data.</p>
+				</div>
+			</div>
+			<figure xml:id="fig_0">
+				<head>Figure 1</head>
+				<label>1</label>
+				<figDesc>Overview of the screening pipeline.</figDesc>
+			</figure>
+			<figure xml:id="tab_0" type="table">
+				<head>Table 1</head>
+				<label>1</label>
+				<figDesc>Model accuracy by dataset.</figDesc>
+				<table>
+					<row><cell>Dataset</cell><cell>Accuracy | F1</cell></row>
+					<row><cell>A</cell><cell>0.91</cell></row>
+					<row><cell>B</cell><cell>0.87</cell></row>
+				</table>
+			</figure>
+		</body>
+		<back>
+			<div type="acknowledgement">
+				<div><head>Acknowledgements</head><p>We thank the annotators.</p></div>
+			</div>
+			<div type="annex">
+				<div><head>Appendix A</head><p>Extra details.</p></div>
+			</div>
+			<div type="references">
+				<listBibl>
+					<biblStruct xml:id="b0">
+						<analytic>
+							<title level="a" type="main">Evidence-based medicine: how to practice</title>
+							<author><persName><forename>David</forename><surname>Sackett</surname></persName></author>
+						</analytic>
+						<monogr>
+							<title level="j">BMJ</title>
+							<imprint><date type="published" when="1996">1996</date></imprint>
+						</monogr>
+						<idno type="DOI">10.1136/bmj.312.7023.71</idno>
+						<note type="raw_reference">D. Sackett, Evidence-based medicine: how to practice, BMJ 312 (1996) 71-72.</note>
+					</biblStruct>
+					<biblStruct xml:id="b1">
+						<analytic>
+							<title level="a" type="main">Time to review</title>
+							<author><persName><forename>Eve</forename><surname>Smith</surname></persName></author>
+							<author><persName><forename>Frank</forename><surname>Lee</surname></persName></author>
+						</analytic>
+						<monogr>
+							<title level="j">Research Synthesis Methods</title>
+							<imprint><date type="published" when="2019-03-01">2019</date></imprint>
+						</monogr>
+					</biblStruct>
+					<biblStruct xml:id="b2">
+						<monogr>
+							<title level="m">The Systematic Review Handbook</title>
+							<author><persName><forename>Grace</forename><surname>Hopper</surname></persName></author>
+							<imprint><date type="published" when="2011">2011</date></imprint>
+						</monogr>
+						<note type="raw_reference">G. Hopper, The Systematic Review Handbook, 2011.</note>
+					</biblStruct>
+				</listBibl>
+			</div>
+		</back>
+	</text>
+</TEI>

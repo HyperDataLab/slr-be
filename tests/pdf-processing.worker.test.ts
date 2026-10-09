@@ -1,0 +1,346 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const mocks = vi.hoisted(() => ({
+  store: new Map<string, Record<string, any>>(),
+  upload: vi.fn(),
+  remove: vi.fn(),
+  fulltext: vi.fn(),
+  axiosGet: vi.fn(),
+}));
+
+const DELETE = vi.hoisted(() => Symbol('delete'));
+
+vi.mock('firebase-admin/firestore', () => ({ FieldValue: { delete: () => DELETE } }));
+
+vi.mock('../src/config/firebase.js', () => {
+  const clone = <T,>(value: T): T => structuredClone(value);
+  const snapshot = (path: string) => {
+    const value = mocks.store.get(path);
+    return { exists: value !== undefined, id: path.split('/').pop(), data: () => (value === undefined ? undefined : clone(value)) };
+  };
+  const applyUpdate = (path: string, updates: Record<string, unknown>) => {
+    const target = mocks.store.get(path);
+    if (!target) throw new Error(`No document to update: ${path}`);
+    for (const [key, value] of Object.entries(updates)) {
+      const parts = key.split('.');
+      let node: Record<string, any> = target;
+      for (const part of parts.slice(0, -1)) {
+        node[part] = node[part] && typeof node[part] === 'object' ? node[part] : {};
+        node = node[part];
+      }
+      const last = parts[parts.length - 1];
+      if (value === DELETE) delete node[last];
+      else node[last] = clone(value);
+    }
+  };
+  const docRef = (path: string): any => ({
+    path,
+    id: path.split('/').pop(),
+    get: async () => snapshot(path),
+    set: async (data: Record<string, unknown>) => { mocks.store.set(path, clone(data)); },
+    update: async (updates: Record<string, unknown>) => applyUpdate(path, updates),
+    collection: (name: string) => collectionRef(`${path}/${name}`),
+  });
+  const collectionRef = (path: string): any => ({
+    doc: (id: string) => docRef(`${path}/${id}`),
+    where: (field: string, _op: string, values: unknown[]) => ({
+      get: async () => ({
+        docs: [...mocks.store.entries()]
+          .filter(([key, value]) => key.startsWith(`${path}/`) && !key.slice(path.length + 1).includes('/') && values.includes(value[field]))
+          .map(([key]) => snapshot(key)),
+      }),
+    }),
+  });
+  return {
+    db: {
+      collection: (name: string) => collectionRef(name),
+      runTransaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({
+        get: (ref: { get: () => Promise<unknown> }) => ref.get(),
+        update: (ref: { update: (u: Record<string, unknown>) => Promise<void> }, updates: Record<string, unknown>) => ref.update(updates),
+      }),
+    },
+  };
+});
+
+vi.mock('../src/config/cloudinary.js', () => ({
+  cloudinary: { url: (publicId: string) => `https://res.cloudinary.com/test/raw/upload/${publicId}` },
+  uploadToCloudinary: mocks.upload,
+  deleteFromCloudinary: mocks.remove,
+}));
+
+vi.mock('axios', () => ({ default: { get: mocks.axiosGet, post: vi.fn(), head: vi.fn() } }));
+
+vi.mock('../src/modules/grobid/grobid.service.js', () => ({
+  GrobidService: class {
+    processFulltext = mocks.fulltext;
+    isAlive = async () => true;
+  },
+}));
+
+import { PdfProcessingWorker } from '../src/modules/pdf-processing/pdf-processing.worker.js';
+import { PdfProcessingError } from '../src/modules/grobid/grobid.errors.js';
+import { parsePaperMetadata, serializePaperMetadata } from '../src/modules/papers/paper-assets.js';
+import { parsePaperFullTextInfo } from '../src/modules/papers/paper-markdown.js';
+
+const tei = fs.readFileSync(
+  path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'grobid-fulltext.tei.xml'),
+  'utf8',
+);
+
+const projectId = 'proj-1';
+const paperId = 'paper-1';
+const jobId = `${projectId}__${paperId}`;
+const folder = `slr-system/projects/${projectId}/papers`;
+// Unique asset ids per test avoid hits in the in-process metadata cache.
+let pdfId = '';
+let mdId = '';
+const paperPath = `projects/${projectId}/papers/${paperId}`;
+const jobPath = `pdfProcessingJobs/${jobId}`;
+
+const bibliography = {
+  title: 'file',
+  normalizedTitle: 'file',
+  abstract: '',
+  authors: [],
+  doi: undefined,
+  normalizedDoi: undefined,
+  year: undefined,
+  journal: '',
+  source: 'PDF',
+};
+
+let seedCount = 0;
+
+function seed(overrides: { job?: Record<string, unknown>; pdf?: Record<string, unknown> } = {}) {
+  seedCount += 1;
+  pdfId = `${folder}/[proj-1][file][${seedCount}].pdf`;
+  mdId = `${folder}/[proj-1][file][${seedCount}].md`;
+  mocks.store.clear();
+  mocks.store.set(paperPath, {
+    id: paperId,
+    projectId,
+    status: 'IMPORTED',
+    metadataFile: { publicId: mdId, url: 'https://res.cloudinary.com/old.md', fileName: 'x.md' },
+    pdf: {
+      storagePath: pdfId,
+      fileName: 'file.pdf',
+      sizeBytes: 100,
+      uploadedAt: '2026-10-09T00:00:00.000Z',
+      processingStatus: 'PENDING',
+      processingJobId: jobId,
+      provisionalTitle: true,
+      ...overrides.pdf,
+    },
+    createdAt: '',
+    updatedAt: '',
+  });
+  mocks.store.set(jobPath, {
+    id: jobId,
+    projectId,
+    paperId,
+    pdfPublicId: pdfId,
+    status: 'PENDING',
+    attempts: 0,
+    maxAttempts: 3,
+    nextAttemptAt: new Date(Date.now() - 1000).toISOString(),
+    createdAt: '',
+    updatedAt: '',
+    ...overrides.job,
+  });
+}
+
+describe('PdfProcessingWorker', () => {
+  let worker: PdfProcessingWorker;
+  let counter = 0;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    counter += 1;
+    worker = new PdfProcessingWorker();
+    mocks.upload.mockImplementation(async (_buffer: Buffer, options: { public_id: string }) => ({
+      public_id: options.public_id,
+      secure_url: `https://res.cloudinary.com/new/${options.public_id}`,
+    }));
+    // The metadata md is read back by hydratePaper; the pdf is downloaded as bytes.
+    // Unique ids per test avoid the in-process metadata cache.
+    mocks.axiosGet.mockImplementation(async (url: string) =>
+      url.endsWith('.md')
+        ? { data: serializePaperMetadata({ ...bibliography, title: `file ${counter}` }) }
+        : { data: Buffer.from('%PDF-1.7 fake') });
+  });
+
+  it('processes a job: publishes immutable Markdown, merges metadata and marks everything COMPLETED', async () => {
+    seed();
+    mocks.fulltext.mockResolvedValue(tei);
+
+    await worker.processJob(jobId);
+
+    // PDF downloaded from a server-built URL
+    expect(mocks.axiosGet.mock.calls.some(([url]) => url === `https://res.cloudinary.com/test/raw/upload/${pdfId}`)).toBe(true);
+    expect(mocks.fulltext).toHaveBeenCalledTimes(1);
+
+    // The new asset is published before the paper pointer is changed.
+    expect(mocks.upload).toHaveBeenCalledTimes(1);
+    const [buffer, options] = mocks.upload.mock.calls[0];
+    expect(options).toMatchObject({ resource_type: 'raw', overwrite: false });
+    expect(options.public_id.startsWith(`${mdId.slice(0, -3)}__fulltext_`)).toBe(true);
+    expect(options.public_id.endsWith('.md')).toBe(true);
+    expect(options.folder).toBeUndefined();
+    const markdown = (buffer as Buffer).toString('utf8');
+    const merged = parsePaperMetadata(markdown);
+    expect(merged.title).toBe('Automating Systematic Literature Reviews with Machine Learning');
+    expect(merged.doi).toBe('10.1234/jes.2023.001');
+    expect(merged.normalizedDoi).toBe('10.1234/jes.2023.001');
+    expect(merged.year).toBe(2023);
+    expect(merged.authors.map((a) => (typeof a === 'string' ? a : a.name))).toEqual(['Alice B Nguyen', 'Bob Tran']);
+    expect(markdown).toContain('## Full Text');
+    expect(parsePaperFullTextInfo(markdown)?.status).toBe('COMPLETED');
+
+    const paper = mocks.store.get(paperPath)!;
+    expect(paper.pdf).toMatchObject({
+      processingStatus: 'COMPLETED',
+      grobidExtracted: true,
+      processingError: null,
+      provisionalTitle: false,
+      fullText: { status: 'COMPLETED', provider: 'GROBID', endpoint: 'processFulltextDocument' },
+    });
+    expect(paper.metadataFile.publicId).toBe(options.public_id);
+    expect(mocks.remove).toHaveBeenCalledWith(mdId, { resource_type: 'raw' });
+    // Bibliography never lands in Firestore
+    for (const field of ['title', 'abstract', 'authors', 'doi', 'year', 'journal']) {
+      expect(paper).not.toHaveProperty(field);
+    }
+
+    const job = mocks.store.get(jobPath)!;
+    expect(job).toMatchObject({ status: 'COMPLETED', attempts: 1 });
+    expect(job.leaseUntil).toBeUndefined();
+    expect(job.finishedAt).toBeTruthy();
+  });
+
+  it('keeps an explicit title when it was not provisional (fill-only merge)', async () => {
+    seed({ pdf: { provisionalTitle: false } });
+    mocks.fulltext.mockResolvedValue(tei);
+
+    await worker.processJob(jobId);
+
+    const merged = parsePaperMetadata((mocks.upload.mock.calls[0][0] as Buffer).toString('utf8'));
+    expect(merged.title).toBe(`file ${counter}`);
+    expect(merged.doi).toBe('10.1234/jes.2023.001');
+  });
+
+  it('marks a superseded job completed without touching the paper', async () => {
+    seed({ pdf: { storagePath: `${folder}/another.pdf` } });
+    const before = JSON.stringify(mocks.store.get(paperPath));
+
+    await worker.processJob(jobId);
+
+    expect(mocks.fulltext).not.toHaveBeenCalled();
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(JSON.stringify(mocks.store.get(paperPath))).toBe(before);
+    expect(mocks.store.get(jobPath)).toMatchObject({ status: 'COMPLETED', lastError: { code: 'SUPERSEDED' } });
+  });
+
+  it('reschedules a retryable failure with backoff and keeps the paper PENDING', async () => {
+    seed();
+    mocks.fulltext.mockRejectedValue(new PdfProcessingError('GROBID_BUSY', 'busy', true));
+
+    const startedAt = Date.now();
+    await worker.processJob(jobId);
+
+    const job = mocks.store.get(jobPath)!;
+    expect(job).toMatchObject({ status: 'PENDING', attempts: 1, lastError: { code: 'GROBID_BUSY', retryable: true } });
+    expect(Date.parse(job.nextAttemptAt)).toBeGreaterThanOrEqual(startedAt + 29_000);
+    expect(mocks.store.get(paperPath)!.pdf).toMatchObject({
+      processingStatus: 'PENDING',
+      processingError: { code: 'GROBID_BUSY' },
+    });
+    expect(mocks.upload).not.toHaveBeenCalled();
+
+    // Not due yet: another attempt right now is a no-op
+    mocks.fulltext.mockClear();
+    await worker.processJob(jobId);
+    expect(mocks.fulltext).not.toHaveBeenCalled();
+  });
+
+  it('fails permanently on a terminal error', async () => {
+    seed();
+    mocks.fulltext.mockResolvedValue('<html>not tei</html>');
+
+    await worker.processJob(jobId);
+
+    expect(mocks.store.get(jobPath)).toMatchObject({ status: 'FAILED', lastError: { code: 'MALFORMED_TEI', retryable: false } });
+    expect(mocks.store.get(paperPath)!.pdf).toMatchObject({
+      processingStatus: 'FAILED',
+      processingError: { code: 'MALFORMED_TEI' },
+    });
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it('fails permanently when retries are exhausted', async () => {
+    seed({ job: { attempts: 2 } });
+    mocks.fulltext.mockRejectedValue(new PdfProcessingError('GROBID_TIMEOUT', 'timeout', true));
+
+    await worker.processJob(jobId);
+
+    expect(mocks.store.get(jobPath)).toMatchObject({ status: 'FAILED', attempts: 3 });
+    expect(mocks.store.get(paperPath)!.pdf).toMatchObject({ processingStatus: 'FAILED', processingError: { code: 'GROBID_TIMEOUT' } });
+  });
+
+  it('treats a missing PDF in storage as terminal and unexpected errors as retryable', async () => {
+    seed();
+    mocks.axiosGet.mockImplementation(async (url: string) => {
+      if (url.endsWith('.md')) return { data: serializePaperMetadata(bibliography) };
+      throw Object.assign(new Error('Not found'), { response: { status: 404 } });
+    });
+    await worker.processJob(jobId);
+    expect(mocks.store.get(jobPath)).toMatchObject({ status: 'FAILED', lastError: { code: 'PDF_NOT_FOUND' } });
+
+    seed();
+    mocks.axiosGet.mockImplementation(async (url: string) =>
+      url.endsWith('.md') ? { data: serializePaperMetadata(bibliography) } : { data: Buffer.from('%PDF-1.7 fake') });
+    mocks.fulltext.mockRejectedValue(new Error('kaboom'));
+    await worker.processJob(jobId);
+    expect(mocks.store.get(jobPath)).toMatchObject({ status: 'PENDING', lastError: { code: 'INTERNAL', retryable: true } });
+  });
+
+  it('takes over a job whose lease expired but not one still leased', async () => {
+    seed({ job: { status: 'PROCESSING', attempts: 1, leaseUntil: new Date(Date.now() + 60_000).toISOString() } });
+    mocks.fulltext.mockResolvedValue(tei);
+    await worker.processJob(jobId);
+    expect(mocks.fulltext).not.toHaveBeenCalled();
+
+    seed({ job: { status: 'PROCESSING', attempts: 1, leaseUntil: new Date(Date.now() - 1000).toISOString() } });
+    await worker.processJob(jobId);
+    expect(mocks.fulltext).toHaveBeenCalledTimes(1);
+    expect(mocks.store.get(jobPath)).toMatchObject({ status: 'COMPLETED', attempts: 2 });
+  });
+
+  it('does not publish a stale result after the same PDF is queued again', async () => {
+    seed();
+    let release!: (value: string) => void;
+    mocks.fulltext.mockReturnValue(new Promise<string>((resolve) => { release = resolve; }));
+    const processing = worker.processJob(jobId);
+    await vi.waitFor(() => expect(mocks.fulltext).toHaveBeenCalledTimes(1));
+
+    // A retry replaces the deterministic job id while the first GROBID call is in flight.
+    Object.assign(mocks.store.get(jobPath)!, { status: 'PENDING', claimToken: undefined, attempts: 0 });
+    mocks.store.get(paperPath)!.pdf.processingStatus = 'PENDING';
+    release(tei);
+    await processing;
+
+    const outputPublicId = mocks.upload.mock.calls[0][1].public_id;
+    expect(mocks.remove).toHaveBeenCalledWith(outputPublicId, { resource_type: 'raw' });
+    expect(mocks.store.get(paperPath)!.metadataFile.publicId).toBe(mdId);
+    expect(mocks.store.get(paperPath)!.pdf.processingStatus).toBe('PENDING');
+    expect(mocks.store.get(jobPath)!.status).toBe('PENDING');
+  });
+
+  it('does not start in the test environment', () => {
+    worker.start();
+    worker.kick(jobId);
+    expect(mocks.fulltext).not.toHaveBeenCalled();
+  });
+});

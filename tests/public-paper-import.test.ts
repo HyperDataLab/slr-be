@@ -6,6 +6,10 @@ const mocks = vi.hoisted(() => ({
   upload: vi.fn(),
   destroy: vi.fn(),
   set: vi.fn(),
+  verify: vi.fn(),
+  enqueue: vi.fn(),
+  processHeader: vi.fn(),
+  processFulltext: vi.fn(),
 }));
 
 vi.mock('../src/config/firebase.js', () => ({
@@ -50,20 +54,24 @@ vi.mock('../src/config/cloudinary.js', () => ({
 
 vi.mock('../src/modules/grobid/grobid.service.js', () => ({
   GrobidService: class {
-    async processHeader() {
-      return {
-        title: 'Extracted Title from GROBID',
-        abstract: 'Sample Abstract',
-        authors: ['Author One'],
-        doi: '10.1000/182',
-      };
-    }
+    processHeader = mocks.processHeader;
+    processFulltext = mocks.processFulltext;
   },
+}));
+
+vi.mock('../src/modules/papers/paper-assets.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/modules/papers/paper-assets.js')>()),
+  verifyPaperPdfAsset: mocks.verify,
+}));
+
+vi.mock('../src/modules/pdf-processing/pdf-processing.service.js', () => ({
+  tryEnqueuePdfProcessing: mocks.enqueue,
 }));
 
 import publicPaperImportRoutes from '../src/modules/paper-import/public-paper-import.routes.js';
 import { env } from '../src/config/env.js';
 import { errorHandler } from '../src/middleware/error.middleware.js';
+import * as paperAssets from '../src/modules/papers/paper-assets.js';
 
 const TEST_API_KEY = 'test-public-upload-api-key-12345';
 
@@ -80,6 +88,12 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
     vi.clearAllMocks();
     mocks.set.mockResolvedValue(undefined);
     mocks.destroy.mockResolvedValue({ result: 'ok' });
+    mocks.verify.mockImplementation(async (_projectId: string, _baseName: string, publicId: string) => ({
+      publicId,
+      url: `https://res.cloudinary.com/test/raw/upload/${publicId}`,
+      bytes: 2048,
+    }));
+    mocks.enqueue.mockResolvedValue({ jobId: 'proj__paper', status: 'PENDING' });
     mocks.upload
       .mockResolvedValueOnce({ public_id: 'slr-system/projects/proj-test/papers/[proj-test][test][20261009].pdf', secure_url: 'https://res.cloudinary.com/test.pdf' })
       .mockResolvedValueOnce({ public_id: 'slr-system/projects/proj-test/papers/[proj-test][test][20261009].md', secure_url: 'https://res.cloudinary.com/test.md' });
@@ -163,6 +177,9 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
     expect(res.body.isSuccess).toBe(true);
     expect(res.body.data.importedRecords).toBe(1);
     expect(res.body.data.importedPaperIds).toEqual(['paper-pub-1']);
+    expect(res.body.data.processing).toEqual({ jobId: 'proj__paper', status: 'PENDING' });
+    expect(mocks.enqueue).toHaveBeenCalledTimes(1);
+    expect(mocks.processHeader).not.toHaveBeenCalled();
 
     // Check Cloudinary uploads
     expect(mocks.upload).toHaveBeenCalledTimes(2);
@@ -193,11 +210,12 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
     expect(res.body.data.uploadUrl).toBe('https://api.cloudinary.com/v1_1/mock-cloud/raw/upload');
   });
 
-  it('finalizes direct upload and imports paper with /finalize-upload', async () => {
+  it('finalizes direct upload, verifies the asset and queues background processing', async () => {
     mocks.upload.mockResolvedValueOnce({
       public_id: 'slr-system/projects/proj-1/papers/[proj-1][test][20261009].md',
       secure_url: 'https://res.cloudinary.com/test.md',
     });
+    const publicId = 'slr-system/projects/proj-1/papers/[proj-1][Deep_Learning][20261009].pdf';
 
     const res = await request(app)
       .post('/api/public/papers/finalize-upload')
@@ -205,8 +223,8 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
       .send({
         projectId: 'proj-1',
         baseName: '[proj-1][Deep_Learning][20261009]',
-        publicId: 'slr-system/projects/proj-1/papers/[proj-1][Deep_Learning][20261009].pdf',
-        secureUrl: 'https://res.cloudinary.com/test.pdf',
+        publicId,
+        secureUrl: 'https://evil.example/not-cloudinary.pdf',
         fileName: 'Deep_Learning.pdf',
         bytes: 1048576,
         metadata: {
@@ -221,5 +239,71 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
     expect(res.body.isSuccess).toBe(true);
     expect(res.body.data.importedRecords).toBe(1);
     expect(res.body.data.importedPaperIds).toEqual(['paper-pub-1']);
+    expect(res.body.data.processing).toEqual({ jobId: 'proj__paper', status: 'PENDING' });
+
+    expect(mocks.verify).toHaveBeenCalledWith('proj-1', '[proj-1][Deep_Learning][20261009]', publicId);
+    expect(mocks.enqueue).toHaveBeenCalledWith('proj-1', 'paper-pub-1', publicId);
+    // The client supplied URL is never stored; the server computed one is.
+    const stored = mocks.set.mock.calls[0][0];
+    expect(stored.pdf.url).toBe(`https://res.cloudinary.com/test/raw/upload/${publicId}`);
+    expect(stored.pdf.processingStatus).toBe('PENDING');
+    expect(stored.pdfUrl).not.toContain('evil.example');
+    expect(mocks.processHeader).not.toHaveBeenCalled();
+    expect(mocks.processFulltext).not.toHaveBeenCalled();
+  });
+
+  it('marks the title provisional when finalize has no metadata title', async () => {
+    mocks.upload.mockReset();
+    mocks.upload.mockResolvedValueOnce({
+      public_id: 'slr-system/projects/proj-1/papers/[proj-1][test][20261009].md',
+      secure_url: 'https://res.cloudinary.com/test.md',
+    });
+    const res = await request(app)
+      .post('/api/public/papers/finalize-upload')
+      .set('X-API-Key', TEST_API_KEY)
+      .send({
+        projectId: 'proj-1',
+        baseName: '[proj-1][Deep_Learning][20261009]',
+        publicId: 'slr-system/projects/proj-1/papers/[proj-1][Deep_Learning][20261009].pdf',
+        secureUrl: 'https://res.cloudinary.com/test.pdf',
+        fileName: 'Deep_Learning.pdf',
+      });
+
+    expect(res.status).toBe(201);
+    expect(mocks.set.mock.calls[0][0].pdf.provisionalTitle).toBe(true);
+  });
+
+  it('rejects finalize when the publicId does not match the signed upload target', async () => {
+    mocks.verify.mockImplementation((...args: Parameters<typeof paperAssets.verifyPaperPdfAsset>) =>
+      vi.importActual<typeof import('../src/modules/papers/paper-assets.js')>('../src/modules/papers/paper-assets.js')
+        .then((actual) => actual.verifyPaperPdfAsset(...args)));
+
+    const res = await request(app)
+      .post('/api/public/papers/finalize-upload')
+      .set('X-API-Key', TEST_API_KEY)
+      .send({
+        projectId: 'proj-1',
+        baseName: '[proj-1][Deep_Learning][20261009]',
+        publicId: 'slr-system/projects/other-project/papers/[proj-1][Deep_Learning][20261009].pdf',
+        secureUrl: 'https://res.cloudinary.com/test.pdf',
+        fileName: 'Deep_Learning.pdf',
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('INVALID_ASSET');
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('rejects a proxy upload whose content is not a PDF', async () => {
+    const res = await request(app)
+      .post('/api/public/papers/upload-pdf')
+      .set('X-API-Key', TEST_API_KEY)
+      .field('projectId', 'proj-test')
+      .attach('file', Buffer.from('this is not a pdf'), 'fake.pdf');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('INVALID_PDF');
+    expect(mocks.upload).not.toHaveBeenCalled();
   });
 });

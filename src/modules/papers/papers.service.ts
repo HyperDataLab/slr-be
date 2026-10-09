@@ -6,6 +6,10 @@ export interface DirectPdfAssetInput {
   sizeBytes: number;
   baseName: string;
   grobidExtracted?: boolean;
+  /** The title came from the file name; background GROBID processing may replace it. */
+  provisionalTitle?: boolean;
+  /** Defaults to PENDING: attached PDFs are processed in the background. */
+  processingStatus?: 'PENDING' | 'COMPLETED';
 }
 
 import { logger } from '../../config/logger.js';
@@ -173,7 +177,7 @@ export class PapersService {
       source?: string;
       sourceId?: string;
     },
-    pdfFile?: { buffer: Buffer; originalName: string; size: number; grobidExtracted?: boolean },
+    pdfFile?: { buffer: Buffer; originalName: string; size: number; grobidExtracted?: boolean; provisionalTitle?: boolean },
     directPdfAsset?: DirectPdfAssetInput,
   ): Promise<Paper> {
     const papersRef = db.collection('projects').doc(projectId).collection('papers');
@@ -216,8 +220,9 @@ export class PapersService {
         fileName: directPdfAsset ? directPdfAsset.originalName : pdfFile!.originalName,
         sizeBytes: directPdfAsset ? directPdfAsset.sizeBytes : pdfFile!.size,
         uploadedAt: now,
-        processingStatus: 'COMPLETED',
+        processingStatus: directPdfAsset?.processingStatus ?? 'PENDING',
         grobidExtracted: Boolean(directPdfAsset?.grobidExtracted ?? pdfFile?.grobidExtracted),
+        ...((directPdfAsset?.provisionalTitle ?? pdfFile?.provisionalTitle) ? { provisionalTitle: true } : {}),
       };
       paper.pdfUrl = assets.pdf.url;
       paper.pdfFileName = assets.pdf.fileName;
@@ -273,8 +278,9 @@ export class PapersService {
       fileName: directAsset.originalName,
       sizeBytes: directAsset.sizeBytes,
       uploadedAt: uploadTime.toISOString(),
-      processingStatus: 'COMPLETED' as const,
+      processingStatus: directAsset.processingStatus ?? 'PENDING' as const,
       grobidExtracted: Boolean(extracted || directAsset.grobidExtracted),
+      ...(directAsset.provisionalTitle ? { provisionalTitle: true } : {}),
     };
 
     try {
@@ -631,7 +637,7 @@ export class PapersService {
       fileName,
       sizeBytes: fileSize,
       uploadedAt: uploadTime.toISOString(),
-      processingStatus: 'COMPLETED' as const,
+      processingStatus: 'PENDING' as const,
       grobidExtracted: Boolean(extracted),
     };
 
@@ -708,8 +714,9 @@ export class PapersService {
       fileName: directAsset.originalName,
       sizeBytes: directAsset.sizeBytes,
       uploadedAt: now,
-      processingStatus: 'COMPLETED' as const,
+      processingStatus: directAsset.processingStatus ?? 'PENDING' as const,
       grobidExtracted: Boolean(extracted || directAsset.grobidExtracted),
+      ...(directAsset.provisionalTitle ? { provisionalTitle: true } : {}),
     };
 
     try {

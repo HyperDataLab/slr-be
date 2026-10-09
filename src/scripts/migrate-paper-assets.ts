@@ -6,6 +6,7 @@ import {
   uploadPaperMetadata, uploadPaperPair,
 } from '../modules/papers/paper-assets.js';
 import type { Paper } from '../modules/papers/papers.types.js';
+import { enqueuePdfProcessing } from '../modules/pdf-processing/pdf-processing.service.js';
 
 /** Migrates legacy Firestore bibliography and PDF files to Cloudinary assets. */
 async function readLegacyPdf(paper: Paper): Promise<Buffer> {
@@ -28,6 +29,7 @@ async function readLegacyPdf(paper: Paper): Promise<Buffer> {
 
 async function main(): Promise<void> {
   const apply = process.argv.includes('--apply');
+  const backfillFullText = process.argv.includes('--backfill-fulltext');
   let inspected = 0;
   let migrated = 0;
   let failed = 0;
@@ -37,7 +39,22 @@ async function main(): Promise<void> {
     const papers = await project.ref.collection('papers').get();
     for (const doc of papers.docs) {
       const paper = doc.data() as Paper;
-      if (paper.metadataFile) continue;
+      if (paper.metadataFile) {
+        if (!backfillFullText || !paper.pdf?.storagePath?.startsWith(`slr-system/projects/${project.id}/papers/`)
+          || paper.pdf.fullText?.status === 'COMPLETED'
+          || paper.pdf.processingStatus === 'PROCESSING') continue;
+        inspected++;
+        if (!apply) continue;
+        try {
+          await enqueuePdfProcessing(project.id, doc.id, paper.pdf.storagePath);
+          migrated++;
+          console.log(`Queued full-text extraction for ${project.id}/${doc.id}`);
+        } catch (error) {
+          failed++;
+          console.error(`Failed to queue ${project.id}/${doc.id}:`, error);
+        }
+        continue;
+      }
       inspected++;
       if (!paper.title) {
         console.error(`Skipped ${project.id}/${doc.id}: missing title`);
@@ -49,6 +66,7 @@ async function main(): Promise<void> {
       let markdown: Awaited<ReturnType<typeof uploadPaperMetadata>> | undefined;
       let pdf: Awaited<ReturnType<typeof uploadPaperPair>>['pdf'] | undefined;
       let pdfSize = 0;
+      let persisted = false;
       try {
         const originalName = paper.pdfFileName || paper.pdf?.fileName || paper.title;
         const baseName = paperAssetBaseName(project.id, originalName);
@@ -72,7 +90,7 @@ async function main(): Promise<void> {
               fileName: originalName,
               sizeBytes: pdfSize,
               uploadedAt: new Date().toISOString(),
-              processingStatus: 'COMPLETED',
+              processingStatus: 'PENDING',
               grobidExtracted: paper.pdf?.grobidExtracted || false,
             },
           } : {}),
@@ -87,16 +105,18 @@ async function main(): Promise<void> {
           source: FieldValue.delete(),
           updatedAt: new Date().toISOString(),
         });
+        persisted = true;
+        if (pdf) await enqueuePdfProcessing(project.id, doc.id, pdf.publicId);
         migrated++;
         console.log(`Migrated ${project.id}/${doc.id}`);
       } catch (error) {
         failed++;
-        await Promise.all([removePaperAsset(markdown), removePaperAsset(pdf)]);
+        if (!persisted) await Promise.all([removePaperAsset(markdown), removePaperAsset(pdf)]);
         console.error(`Failed ${project.id}/${doc.id}:`, error);
       }
     }
   }
-  console.log(JSON.stringify({ mode: apply ? 'apply' : 'dry-run', inspected, migrated, failed }));
+  console.log(JSON.stringify({ mode: apply ? 'apply' : 'dry-run', backfillFullText, inspected, migrated, failed }));
   if (failed) process.exitCode = 1;
 }
 

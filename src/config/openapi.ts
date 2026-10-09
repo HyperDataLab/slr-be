@@ -7,7 +7,7 @@ const authenticatedPdfUpload = (
 ): OpenAPIV3.OperationObject => ({
   tags: ['API'],
   summary: 'Upload a PDF file',
-  description: 'Uploads a PDF and matching Markdown metadata file to Cloudinary, then updates the paper asset references. Use Authorize to provide a Firebase bearer token before trying the request.',
+  description: 'Uploads a PDF and matching Markdown metadata file to Cloudinary, then updates the paper asset references. GROBID full-text extraction runs afterwards as a background job; the paper pdf.processingStatus moves from PENDING to COMPLETED or FAILED and the Markdown file is replaced with the structured full text. Use Authorize to provide a Firebase bearer token before trying the request.',
   security: [{ bearerAuth: [] }],
   requestBody: {
     required: true,
@@ -29,7 +29,7 @@ const authenticatedPdfUpload = (
     },
   },
   responses: {
-    '200': { description: 'PDF uploaded successfully' },
+    '200': { description: 'PDF uploaded successfully; full-text extraction queued (response includes processing.jobId)' },
     '400': { description: 'Missing PDF file or required form fields' },
     '401': { description: 'Missing or invalid Firebase bearer token' },
     '404': { description: 'Paper not found' },
@@ -77,6 +77,26 @@ export const openApiDocument: OpenAPIV3.Document = {
           updatedRecords: { type: 'integer', example: 0 },
           errors: { type: 'array', items: { type: 'string' } },
           importedPaperIds: { type: 'array', items: { type: 'string' } },
+          processing: { $ref: '#/components/schemas/PdfProcessingTicket' },
+        },
+      },
+      PdfProcessingTicket: {
+        type: 'object',
+        description: 'Background GROBID full-text job queued for an uploaded PDF',
+        properties: {
+          jobId: { type: 'string', example: 'projectId__paperId' },
+          status: { type: 'string', enum: ['PENDING'] },
+        },
+      },
+      ExtractionStatus: {
+        type: 'object',
+        nullable: true,
+        properties: {
+          requested: { type: 'boolean' },
+          provider: { type: 'string', enum: ['GROBID'] },
+          status: { type: 'string', enum: ['not_requested', 'pending', 'succeeded', 'failed', 'partial'] },
+          message: { type: 'string', nullable: true },
+          retryToken: { type: 'string', nullable: true },
         },
       },
     },
@@ -138,6 +158,61 @@ export const openApiDocument: OpenAPIV3.Document = {
         },
       }),
     },
+    '/paper-fulltext/{paperId}/extract-metadata': {
+      post: {
+        tags: ['API'],
+        summary: 'Retry full-text extraction for an uploaded PDF',
+        description: 'Queues GROBID full-text extraction again for the current PDF of the paper. The work runs in a background job; poll the paper to see pdf.processingStatus and the extraction object.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'paperId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['projectId'],
+                properties: {
+                  projectId: { type: 'string', description: 'Project that owns the paper (may also be sent as a query parameter)' },
+                  provider: { type: 'string', enum: ['GROBID'], default: 'GROBID' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '202': {
+            description: 'Extraction queued',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean', example: true },
+                    isSuccess: { type: 'boolean', example: true },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        paperId: { type: 'string' },
+                        extraction: { $ref: '#/components/schemas/ExtractionStatus' },
+                        processing: { $ref: '#/components/schemas/PdfProcessingTicket' },
+                      },
+                    },
+                    message: { type: 'string', example: 'Full-text extraction queued' },
+                  },
+                },
+              },
+            },
+          },
+          '400': { description: 'Missing projectId or the paper has no PDF' },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+          '404': { description: 'Paper not found' },
+          '409': { description: 'Extraction is already in progress' },
+        },
+      },
+    },
     '/projects/{projectId}/papers/{paperId}/pdf': {
       post: {
         ...authenticatedPdfUpload('file', {}),
@@ -180,7 +255,7 @@ export const openApiDocument: OpenAPIV3.Document = {
       post: {
         tags: ['Public Paper Import'],
         summary: 'Upload and import a PDF paper',
-        description: 'Creates a paper in the requested project, extracts metadata with GROBID when available, and stores paired PDF and Markdown files on Cloudinary.',
+        description: 'Creates a paper in the requested project and stores paired PDF and Markdown files on Cloudinary. GROBID full-text extraction then runs as a background job (see data.processing) and rewrites the Markdown file with the structured full text.',
         security: [{ publicApiKey: [] }],
         requestBody: {
           required: true,

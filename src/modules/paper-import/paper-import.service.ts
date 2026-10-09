@@ -7,8 +7,10 @@ import { DeduplicationService } from '../deduplication/deduplication.service.js'
 import { PapersService } from '../papers/papers.service.js';
 import type { Paper } from '../papers/papers.types.js';
 import { parseBibTex, parseRis, type ParsedPaper } from './paper-parser.util.js';
-import { GrobidService } from '../grobid/grobid.service.js';
-import { hydratePapers } from '../papers/paper-assets.js';
+import { assertUploadablePdf } from '../grobid/pdf-validation.js';
+import { hydratePapers, verifyPaperPdfAsset } from '../papers/paper-assets.js';
+import { tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.service.js';
+import type { PdfProcessingTicket } from '../pdf-processing/pdf-processing.types.js';
 
 export interface CrossrefAuthor {
   given?: string;
@@ -89,6 +91,8 @@ export interface PaperImportResult {
   updatedRecords: number;
   errors: string[];
   importedPaperIds: string[];
+  /** Present for PDF imports: background full-text processing that was queued. */
+  processing?: PdfProcessingTicket;
 }
 
 export interface CrossrefQuery {
@@ -197,20 +201,19 @@ export class PaperImportService {
     file: { buffer: Buffer; originalname: string; size: number },
     searchSourceId?: string,
   ): Promise<PaperImportResult> {
-    const metadata = await new GrobidService().processHeader(file.buffer);
-    const title = metadata?.title?.trim() || file.originalname.replace(/\.pdf$/i, '').trim();
+    assertUploadablePdf(file.buffer);
+    // The title is provisional: background GROBID full-text processing replaces it.
+    const title = file.originalname.replace(/\.pdf$/i, '').trim();
     if (!title) {
       throw new BadRequestError('The PDF does not contain importable metadata', 'NO_IMPORTABLE_PAPERS');
     }
 
     const paper = await this.papersService.createPaper(projectId, {
       title,
-      abstract: metadata?.abstract,
-      doi: metadata?.doi,
-      authors: metadata?.authors?.map((name) => ({ name })),
       source: 'PDF',
       sourceId: searchSourceId,
-    }, { buffer: file.buffer, originalName: file.originalname, size: file.size, grobidExtracted: Boolean(metadata) });
+    }, { buffer: file.buffer, originalName: file.originalname, size: file.size, provisionalTitle: true });
+    const processing = await tryEnqueuePdfProcessing(projectId, paper.id, paper.pdf?.storagePath);
 
     return {
       importBatchId: null,
@@ -221,6 +224,7 @@ export class PaperImportService {
       updatedRecords: 0,
       errors: [],
       importedPaperIds: [paper.id],
+      ...(processing ? { processing } : {}),
     };
   }
 
@@ -228,6 +232,7 @@ export class PaperImportService {
     projectId: string,
     asset: {
       publicId: string;
+      /** Client supplied and never fetched or stored; the URL is recomputed server-side. */
       secureUrl: string;
       fileName: string;
       sizeBytes: number;
@@ -243,29 +248,9 @@ export class PaperImportService {
     },
     searchSourceId?: string,
   ): Promise<PaperImportResult> {
-    let metadata = metadataOverride;
-    let grobidExtracted = false;
-
-    if (!metadata?.title) {
-      try {
-        const resp = await axios.get(asset.secureUrl, { responseType: 'arraybuffer', timeout: 15000 });
-        const grobidHeader = await new GrobidService().processHeader(Buffer.from(resp.data));
-        if (grobidHeader) {
-          grobidExtracted = true;
-          metadata = {
-            title: grobidHeader.title || metadata?.title,
-            abstract: grobidHeader.abstract || metadata?.abstract,
-            doi: grobidHeader.doi || metadata?.doi,
-            authors: grobidHeader.authors?.map((name) => ({ name })) || metadata?.authors,
-            year: metadata?.year,
-            journal: metadata?.journal,
-          };
-        }
-      } catch (err) {
-        logger.warn({ err }, 'Could not extract GROBID metadata from direct upload asset');
-      }
-    }
-
+    const verified = await verifyPaperPdfAsset(projectId, asset.baseName, asset.publicId);
+    const metadata = metadataOverride;
+    const hasTitle = Boolean(metadata?.title?.trim());
     const title = metadata?.title?.trim() || asset.fileName.replace(/\.pdf$/i, '').trim();
     if (!title) {
       throw new BadRequestError('The PDF does not contain importable metadata', 'NO_IMPORTABLE_PAPERS');
@@ -285,14 +270,15 @@ export class PaperImportService {
       },
       undefined,
       {
-        publicId: asset.publicId,
-        secureUrl: asset.secureUrl,
+        publicId: verified.publicId,
+        secureUrl: verified.url,
         originalName: asset.fileName,
-        sizeBytes: asset.sizeBytes,
+        sizeBytes: verified.bytes || asset.sizeBytes,
         baseName: asset.baseName,
-        grobidExtracted,
+        provisionalTitle: !hasTitle,
       },
     );
+    const processing = await tryEnqueuePdfProcessing(projectId, paper.id, paper.pdf?.storagePath);
 
     return {
       importBatchId: null,
@@ -303,6 +289,7 @@ export class PaperImportService {
       updatedRecords: 0,
       errors: [],
       importedPaperIds: [paper.id],
+      ...(processing ? { processing } : {}),
     };
   }
 

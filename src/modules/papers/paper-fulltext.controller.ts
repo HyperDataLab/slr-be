@@ -1,13 +1,45 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
-import { GrobidService } from '../grobid/grobid.service.js';
 import { PapersService } from './papers.service.js';
 import { createUploadSignature } from '../../config/cloudinary.js';
-import { paperAssetBaseName } from './paper-assets.js';
+import { paperAssetBaseName, verifyPaperPdfAsset } from './paper-assets.js';
 import { db } from '../../config/firebase.js';
-import axios from 'axios';
-import { logger } from '../../config/logger.js';
+import { assertUploadablePdf } from '../grobid/pdf-validation.js';
+import { retryPdfProcessing, tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.service.js';
+import { toExtractionStatus, type ExtractionStatus } from '../pdf-processing/extraction-status.js';
+import type { PdfProcessingTicket } from '../pdf-processing/pdf-processing.types.js';
+import type { Paper } from './papers.types.js';
+
+const pendingExtraction = (ticket: PdfProcessingTicket | null): ExtractionStatus | null =>
+  ticket
+    ? { requested: true, provider: 'GROBID', status: 'pending', message: 'Full-text extraction queued', retryToken: null }
+    : null;
+
+function uploadResponseData(paperId: string, paper: Paper, ticket: PdfProcessingTicket | null) {
+  return {
+    paperId,
+    title: paper.title || '',
+    doi: paper.doi || null,
+    authors: paper.authors.map((author) => typeof author === 'string' ? author : author.name).join(', ') || null,
+    publicationYear: paper.year || null,
+    abstract: paper.abstract || null,
+    pdfUrl: paper.pdfUrl,
+    pdfFileName: paper.pdfFileName,
+    metadataFile: paper.metadataFile || null,
+    metadataUrl: paper.metadataFile?.url || null,
+    status: paper.status || 'IMPORTED',
+    statusText: paper.status || 'Imported',
+    fullTextRetrievalStatus: 2,
+    fullTextRetrievalStatusText: 'Retrieved',
+    decisions: [],
+    resolution: null,
+    extraction: pendingExtraction(ticket) ?? toExtractionStatus(paper.pdf),
+    metadataSources: null,
+    extractionResult: null,
+    ...(ticket ? { processing: ticket } : {}),
+  };
+}
 
 export class PaperFulltextController {
   private papersService = new PapersService();
@@ -69,61 +101,54 @@ export class PaperFulltextController {
       const fileName = String(req.body.fileName || req.body.FileName || '').trim();
       const baseName = String(req.body.baseName || req.body.BaseName || '').trim();
       const sizeBytes = Number(req.body.bytes || req.body.sizeBytes || req.body.size || 0);
-      const extractWithGrobid = req.body.extractWithGrobid === true || req.body.extractWithGrobid === 'true' || req.body.ExtractWithGrobid === true || req.body.ExtractWithGrobid === 'true';
 
       if (!projectId || !paperId || !publicId || !secureUrl || !fileName || !baseName) {
         throw new BadRequestError('projectId, paperId, publicId, secureUrl, fileName, and baseName are required');
       }
 
-      let extracted = null;
-      if (extractWithGrobid) {
-        try {
-          const resp = await axios.get(secureUrl, { responseType: 'arraybuffer', timeout: 15000 });
-          extracted = await new GrobidService().processHeader(Buffer.from(resp.data));
-        } catch (err) {
-          logger.warn({ err }, 'Could not extract GROBID metadata from direct upload asset');
-        }
-      }
+      // `extractWithGrobid` is still accepted for compatibility, but full-text processing
+      // now always runs in the background for every uploaded PDF.
+      // The client supplied secureUrl is never fetched or stored; the asset is verified instead.
+      const verified = await verifyPaperPdfAsset(projectId, baseName, publicId);
 
       const paper = await this.papersService.finalizeDirectPaperPdfUpload(
         projectId,
         paperId,
         {
-          publicId,
-          secureUrl,
+          publicId: verified.publicId,
+          secureUrl: verified.url,
           originalName: fileName,
-          sizeBytes,
+          sizeBytes: verified.bytes || sizeBytes,
           baseName,
-          grobidExtracted: Boolean(extracted),
         },
-        extracted,
       );
+      const ticket = await tryEnqueuePdfProcessing(projectId, paperId, paper.pdf?.storagePath);
 
       return res.status(200).json({
         success: true,
         isSuccess: true,
-        data: {
-          paperId,
-          title: paper.title || '',
-          doi: paper.doi || null,
-          authors: paper.authors.map((author) => typeof author === 'string' ? author : author.name).join(', ') || null,
-          publicationYear: paper.year || null,
-          abstract: paper.abstract || null,
-          pdfUrl: paper.pdfUrl,
-          pdfFileName: paper.pdfFileName,
-          metadataFile: paper.metadataFile || null,
-          metadataUrl: paper.metadataFile?.url || null,
-          status: paper.status || 'IMPORTED',
-          statusText: paper.status || 'Imported',
-          fullTextRetrievalStatus: 2,
-          fullTextRetrievalStatusText: 'Retrieved',
-          decisions: [],
-          resolution: null,
-          extraction: null,
-          metadataSources: null,
-          extractionResult: null,
-        },
+        data: uploadResponseData(paperId, paper, ticket),
         message: 'PDF finalized and metadata uploaded successfully to Cloudinary',
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** Queues a new full-text extraction run for the paper's current PDF. */
+  extractMetadata = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const projectId = String(req.body?.projectId || req.body?.ProjectId || req.query.projectId || '').trim();
+      const paperId = String(req.params.paperId || '').trim();
+      if (!projectId) throw new BadRequestError('ProjectId is required', 'PROJECT_ID_REQUIRED');
+      if (!paperId) throw new BadRequestError('PaperId is required', 'PAPER_ID_REQUIRED');
+
+      const ticket = await retryPdfProcessing(projectId, paperId);
+      return res.status(202).json({
+        success: true,
+        isSuccess: true,
+        data: { paperId, extraction: pendingExtraction(ticket), processing: ticket },
+        message: 'Full-text extraction queued',
       });
     } catch (error) {
       next(error);
@@ -133,46 +158,25 @@ export class PaperFulltextController {
   uploadPdf = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const file = req.file;
-      const { ProjectId: projectId, PaperId: paperId, ExtractWithGrobid } = req.body;
+      const { ProjectId: projectId, PaperId: paperId } = req.body;
       if (!file) throw new BadRequestError('No PDF file uploaded');
       if (!projectId || !paperId) throw new BadRequestError('ProjectId and PaperId are required in FormData');
+      assertUploadablePdf(file.buffer);
 
-      const header = ExtractWithGrobid === 'true' || ExtractWithGrobid === true
-        ? await new GrobidService().processHeader(file.buffer)
-        : null;
+      // `ExtractWithGrobid` is still accepted for compatibility; full-text processing always runs.
       const paper = await this.papersService.uploadPaperPdf(
         projectId,
         paperId,
         file.buffer,
         file.originalname,
         file.size,
-        header,
       );
+      const ticket = await tryEnqueuePdfProcessing(projectId, paperId, paper.pdf?.storagePath);
 
       res.status(200).json({
         success: true,
         isSuccess: true,
-        data: {
-          paperId,
-          title: paper.title || '',
-          doi: paper.doi || null,
-          authors: paper.authors.map((author) => typeof author === 'string' ? author : author.name).join(', ') || null,
-          publicationYear: paper.year || null,
-          abstract: paper.abstract || null,
-          pdfUrl: paper.pdfUrl,
-          pdfFileName: paper.pdfFileName,
-          metadataFile: paper.metadataFile || null,
-          metadataUrl: paper.metadataFile?.url || null,
-          status: paper.status || 'IMPORTED',
-          statusText: paper.status || 'Imported',
-          fullTextRetrievalStatus: 2,
-          fullTextRetrievalStatusText: 'Retrieved',
-          decisions: [],
-          resolution: null,
-          extraction: null,
-          metadataSources: null,
-          extractionResult: null,
-        },
+        data: uploadResponseData(paperId, paper, ticket),
         message: 'PDF and metadata uploaded successfully to Cloudinary',
       });
     } catch (error) {
