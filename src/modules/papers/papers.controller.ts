@@ -2,6 +2,8 @@ import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { PapersService } from './papers.service.js';
 import { PaperStatus } from './papers.types.js';
+import { assertUploadablePdf } from '../grobid/pdf-validation.js';
+import { tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.service.js';
 
 export class PapersController {
   private papersService = new PapersService();
@@ -117,6 +119,7 @@ export class PapersController {
         res.status(400).json({ success: false, message: 'No PDF file uploaded' });
         return;
       }
+      assertUploadablePdf(file.buffer);
       const updatedPaper = await this.papersService.uploadPaperPdf(
         projectId,
         paperId,
@@ -124,7 +127,8 @@ export class PapersController {
         file.originalname,
         file.size
       );
-      res.status(200).json({ success: true, isSuccess: true, data: updatedPaper, message: 'PDF and metadata uploaded successfully to Cloudinary' });
+      const processing = await tryEnqueuePdfProcessing(projectId, paperId, updatedPaper.pdf?.storagePath);
+      res.status(200).json({ success: true, isSuccess: true, data: processing ? { ...updatedPaper, processing } : updatedPaper, message: 'PDF and metadata uploaded successfully to Cloudinary' });
     } catch (error) {
       next(error);
     }

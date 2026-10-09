@@ -5,6 +5,8 @@ import { z } from 'zod';
 
 const booleanEnv = z.enum(['true', 'false']).default('false').transform((value) => value === 'true');
 
+const booleanEnvDefaultTrue = z.enum(['true', 'false']).default('true').transform((value) => value === 'true');
+
 const envSchema = z.object({
   // Missing deployment configuration must never enable development auth.
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
@@ -33,6 +35,14 @@ const envSchema = z.object({
   // External APIs
   GROBID_URL: z.string().url().default('http://localhost:8070'),
   GROBID_TIMEOUT_MS: z.coerce.number().default(8000),
+  GROBID_FULLTEXT_TIMEOUT_MS: z.coerce.number().default(180000),
+  GROBID_CONSOLIDATE_HEADER: z.enum(['0', '1', '2']).default('1'),
+  GROBID_CONSOLIDATE_CITATIONS: z.enum(['0', '1', '2']).default('0'),
+  // Background PDF full-text processing (in-process, Firestore-backed job queue)
+  PDF_PROCESSING_ENABLED: booleanEnvDefaultTrue,
+  PDF_PROCESSING_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
+  PDF_PROCESSING_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
+  PDF_PROCESSING_MAX_BYTES: z.coerce.number().default(50 * 1024 * 1024),
   CROSSREF_BASE_URL: z.string().url().default('https://api.crossref.org'),
   CROSSREF_MAILTO: z.string().email().optional(),
   OPENALEX_BASE_URL: z.string().url().default('https://api.openalex.org'),

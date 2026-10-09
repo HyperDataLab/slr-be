@@ -1,7 +1,10 @@
 import axios from 'axios';
 import type { UploadApiResponse } from 'cloudinary';
 import { cloudinary, deleteFromCloudinary, uploadToCloudinary } from '../../config/cloudinary.js';
+import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
+import { AppError, BadRequestError } from '../../shared/errors/app-error.js';
+import { renderPaperMarkdown } from './paper-markdown.js';
 import type { Paper } from './papers.types.js';
 
 export type PaperBibliography = Pick<
@@ -69,25 +72,7 @@ export function paperRecord(paper: Paper): Omit<Paper, keyof PaperBibliography> 
 }
 
 export function serializePaperMetadata(metadata: PaperBibliography): string {
-  const title = metadata.title.replace(/[\r\n]+/g, ' ').trim();
-  const authors = metadata.authors.map((author) => typeof author === 'string' ? author : author.name).join(', ');
-  return [
-    '```json',
-    JSON.stringify({ schema: 'slr-paper-metadata-v1', ...metadata }, null, 2),
-    '```',
-    '',
-    `# ${title}`,
-    '',
-    `Authors: ${authors}`,
-    `DOI: ${metadata.doi || ''}`,
-    `Year: ${metadata.year || ''}`,
-    `Journal: ${metadata.journal || ''}`,
-    '',
-    '## Abstract',
-    '',
-    metadata.abstract || '',
-    '',
-  ].join('\n');
+  return renderPaperMarkdown(metadata);
 }
 
 export function parsePaperMetadata(markdown: string): PaperBibliography {
@@ -132,6 +117,68 @@ export async function uploadPaperMetadata(
   return asset(result, fileName);
 }
 
+/** Publish an immutable full-text asset; the paper pointer changes only after processing succeeds. */
+export async function uploadProcessedPaperMarkdown(
+  publicId: string,
+  fileName: string,
+  markdown: string,
+  metadata: PaperBibliography,
+): Promise<PaperAsset> {
+  const result = await uploadToCloudinary(Buffer.from(markdown, 'utf8'), {
+    public_id: publicId,
+    resource_type: 'raw',
+    overwrite: false,
+  });
+  metadataCache.set(result.public_id, { expiresAt: Date.now() + CACHE_TTL_MS, value: Promise.resolve(metadata) });
+  return asset(result, fileName);
+}
+
+export function paperPdfPublicId(projectId: string, baseName: string): string {
+  return `slr-system/projects/${projectId}/papers/${baseName}.pdf`;
+}
+
+/** Delivery URL computed server-side from a public id; never from client input. */
+export function paperPdfDeliveryUrl(publicId: string): string {
+  return cloudinary.url(publicId, { resource_type: 'raw', secure: true });
+}
+
+/**
+ * Verifies a direct-to-Cloudinary upload: the public id must be exactly the one we signed for
+ * and the asset must exist. The client supplied secureUrl is never trusted or fetched.
+ */
+export async function verifyPaperPdfAsset(
+  projectId: string,
+  baseName: string,
+  publicId: string,
+): Promise<{ publicId: string; url: string; bytes: number }> {
+  if (!baseName || /[\\/]/.test(baseName) || publicId !== paperPdfPublicId(projectId, baseName)) {
+    throw new BadRequestError('The uploaded asset does not match the expected upload target', 'INVALID_ASSET');
+  }
+  const url = paperPdfDeliveryUrl(publicId);
+  if (!env.CLOUDINARY_CLOUD_NAME || !env.CLOUDINARY_API_KEY || !env.CLOUDINARY_API_SECRET) {
+    logger.warn({ publicId }, 'Cloudinary is not configured; skipping upload verification');
+    return { publicId, url, bytes: 0 };
+  }
+  let response;
+  try {
+    response = await axios.head(url, { timeout: 10000, maxRedirects: 0, validateStatus: () => true });
+  } catch (error) {
+    logger.warn({ err: error, publicId }, 'Could not verify uploaded PDF asset');
+    throw new AppError('Could not verify the uploaded PDF', 502, 'ASSET_VERIFICATION_FAILED');
+  }
+  if (response.status === 404) {
+    throw new BadRequestError('The uploaded PDF was not found in storage', 'ASSET_NOT_FOUND');
+  }
+  if (response.status !== 200) {
+    throw new AppError(`Could not verify the uploaded PDF (HTTP ${response.status})`, 502, 'ASSET_VERIFICATION_FAILED');
+  }
+  const bytes = Number(response.headers['content-length'] || 0);
+  if (bytes > env.PDF_PROCESSING_MAX_BYTES) {
+    throw new BadRequestError('The uploaded PDF exceeds the size limit', 'INVALID_ASSET');
+  }
+  return { publicId, url, bytes };
+}
+
 export async function uploadPaperPair(
   projectId: string,
   baseName: string,
@@ -171,8 +218,8 @@ async function loadPaperMetadata(file: PaperAsset): Promise<PaperBibliography> {
   const url = cloudinary.url(file.publicId, { resource_type: 'raw', secure: true });
   const value = axios.get<string>(url, {
     responseType: 'text',
-    timeout: 10000,
-    maxContentLength: 2 * 1024 * 1024,
+    timeout: 20000,
+    maxContentLength: 15 * 1024 * 1024,
   }).then((response) => parsePaperMetadata(response.data));
   metadataCache.set(file.publicId, { expiresAt: Date.now() + CACHE_TTL_MS, value });
   if (metadataCache.size > CACHE_MAX_ENTRIES) metadataCache.delete(metadataCache.keys().next().value!);

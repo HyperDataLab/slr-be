@@ -1,0 +1,374 @@
+import axios from 'axios';
+import { randomUUID } from 'node:crypto';
+import { FieldValue } from 'firebase-admin/firestore';
+import { db } from '../../config/firebase.js';
+import { env } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
+import { DeduplicationService } from '../deduplication/deduplication.service.js';
+import { PdfProcessingError } from '../grobid/grobid.errors.js';
+import { GrobidService } from '../grobid/grobid.service.js';
+import { assertPdfBuffer } from '../grobid/pdf-validation.js';
+import { parseTei, type TeiDocument } from '../grobid/tei-parser.js';
+import {
+  hydratePaper, paperBibliography, paperPdfDeliveryUrl, removePaperAsset, uploadProcessedPaperMarkdown,
+  type PaperAsset, type PaperBibliography,
+} from '../papers/paper-assets.js';
+import { buildFullTextInfo, renderPaperMarkdown } from '../papers/paper-markdown.js';
+import type { Paper } from '../papers/papers.types.js';
+import {
+  PDF_JOBS_COLLECTION,
+  type PdfJobError,
+  type PdfProcessingJob,
+} from './pdf-processing.types.js';
+
+const RETRY_BASE_DELAY_MS = 30_000;
+const LEASE_GRACE_MS = 180_000;
+const POLL_INTERVAL_MS = 60_000;
+const SHUTDOWN_WAIT_MS = 10_000;
+const DOWNLOAD_TIMEOUT_MS = 60_000;
+
+const deduplicationService = new DeduplicationService();
+
+const jobsCollection = () => db.collection(PDF_JOBS_COLLECTION);
+const paperDocRef = (projectId: string, paperId: string) =>
+  db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+
+const isoNow = () => new Date().toISOString();
+
+function toProcessingError(error: unknown): PdfProcessingError {
+  if (error instanceof PdfProcessingError) return error;
+  const message = error instanceof Error ? error.message : 'Unexpected error while processing the PDF';
+  return new PdfProcessingError('INTERNAL', message, true, { cause: error });
+}
+
+function splitPublicId(publicId: string): { folder: string; baseName: string } {
+  const slash = publicId.lastIndexOf('/');
+  const file = slash >= 0 ? publicId.slice(slash + 1) : publicId;
+  return { folder: slash >= 0 ? publicId.slice(0, slash) : '', baseName: file.replace(/\.pdf$/i, '') };
+}
+
+/** Fill-only merge of GROBID metadata into the existing bibliography. */
+export function mergeBibliography(
+  current: PaperBibliography,
+  doc: TeiDocument,
+  provisionalTitle: boolean,
+): PaperBibliography {
+  const merged: PaperBibliography = { ...current };
+  if (doc.title && (provisionalTitle || !merged.title?.trim())) merged.title = doc.title;
+  if (!merged.abstract && doc.abstract) merged.abstract = doc.abstract;
+  if (!merged.doi && doc.doi) merged.doi = doc.doi;
+  if (!merged.year && doc.year) merged.year = doc.year;
+  if (!merged.journal && doc.journal) merged.journal = doc.journal;
+  if (!merged.authors.length && doc.authors.length) {
+    merged.authors = doc.authors.map((author) => ({
+      name: author.name,
+      ...(author.affiliation ? { affiliation: author.affiliation } : {}),
+    }));
+  }
+  merged.normalizedTitle = deduplicationService.normalizeTitle(merged.title);
+  merged.normalizedDoi = deduplicationService.normalizeDoi(merged.doi);
+  return merged;
+}
+
+type ClaimResult =
+  | { kind: 'claimed'; job: PdfProcessingJob }
+  | { kind: 'exhausted'; job: PdfProcessingJob }
+  | { kind: 'skipped' };
+
+export class PdfProcessingWorker {
+  private running = false;
+  private queue: string[] = [];
+  private queued = new Set<string>();
+  private active = new Map<string, Promise<void>>();
+  private timers = new Set<NodeJS.Timeout>();
+  private pollTimer?: NodeJS.Timeout;
+  private grobid = new GrobidService();
+
+  start(): void {
+    if (this.running) return;
+    if (!env.PDF_PROCESSING_ENABLED || env.NODE_ENV === 'test') {
+      logger.info('PDF processing worker is disabled');
+      return;
+    }
+    this.running = true;
+    this.grobid.isAlive()
+      .then((alive) => logger.info({ alive, url: env.GROBID_URL }, 'GROBID health check'))
+      .catch(() => undefined);
+    void this.scan();
+    this.pollTimer = setInterval(() => void this.scan(), POLL_INTERVAL_MS);
+    this.pollTimer.unref();
+    logger.info({ concurrency: env.PDF_PROCESSING_CONCURRENCY }, 'PDF processing worker started');
+  }
+
+  async stop(): Promise<void> {
+    this.running = false;
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = undefined;
+    for (const timer of this.timers) clearTimeout(timer);
+    this.timers.clear();
+    this.queue = [];
+    this.queued.clear();
+    if (!this.active.size) return;
+    let timeout: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.allSettled([...this.active.values()]),
+      new Promise<void>((resolve) => { timeout = setTimeout(resolve, SHUTDOWN_WAIT_MS); }),
+    ]);
+    if (timeout) clearTimeout(timeout);
+  }
+
+  /** Never awaited by HTTP handlers. */
+  kick(jobId: string): void {
+    if (!this.running || this.queued.has(jobId) || this.active.has(jobId)) return;
+    this.queued.add(jobId);
+    this.queue.push(jobId);
+    this.pump();
+  }
+
+  private scheduleKick(jobId: string, delayMs: number): void {
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      this.kick(jobId);
+    }, delayMs);
+    timer.unref();
+    this.timers.add(timer);
+  }
+
+  private pump(): void {
+    while (this.running && this.active.size < env.PDF_PROCESSING_CONCURRENCY && this.queue.length) {
+      const jobId = this.queue.shift()!;
+      this.queued.delete(jobId);
+      const promise = this.processJob(jobId)
+        .catch((error) => logger.error({ err: error, jobId }, 'PDF processing job crashed'))
+        .finally(() => {
+          this.active.delete(jobId);
+          this.pump();
+        });
+      this.active.set(jobId, promise);
+    }
+  }
+
+  /** Recovers jobs left behind by a restart and picks up due retries. */
+  async scan(): Promise<void> {
+    try {
+      const snapshot = await jobsCollection().where('status', 'in', ['PENDING', 'PROCESSING']).get();
+      const now = Date.now();
+      for (const doc of snapshot.docs) {
+        const job = doc.data() as PdfProcessingJob;
+        const due = job.status === 'PENDING' && Date.parse(job.nextAttemptAt) <= now;
+        const expired = job.status === 'PROCESSING' && (!job.leaseUntil || Date.parse(job.leaseUntil) < now);
+        if (due || expired) this.kick(doc.id);
+      }
+    } catch (error) {
+      logger.error({ err: error }, 'PDF processing job scan failed');
+    }
+  }
+
+  private async claim(jobId: string): Promise<ClaimResult> {
+    const ref = jobsCollection().doc(jobId);
+    return db.runTransaction(async (transaction): Promise<ClaimResult> => {
+      const snapshot = await transaction.get(ref);
+      if (!snapshot.exists) return { kind: 'skipped' };
+      const job = snapshot.data() as PdfProcessingJob;
+      const nowMs = Date.now();
+      const due = job.status === 'PENDING' && Date.parse(job.nextAttemptAt) <= nowMs;
+      const expired = job.status === 'PROCESSING' && (!job.leaseUntil || Date.parse(job.leaseUntil) < nowMs);
+      if (!due && !expired) return { kind: 'skipped' };
+
+      const now = new Date(nowMs).toISOString();
+      if (expired && job.attempts >= job.maxAttempts) {
+        const lastError: PdfJobError = {
+          code: 'LEASE_EXPIRED',
+          message: 'Processing did not finish before the lease expired',
+          retryable: false,
+        };
+        const failed = { ...job, status: 'FAILED' as const, lastError, finishedAt: now, updatedAt: now };
+        transaction.update(ref, { status: 'FAILED', lastError, finishedAt: now, updatedAt: now, leaseUntil: FieldValue.delete() });
+        return { kind: 'exhausted', job: failed };
+      }
+
+      const leaseUntil = new Date(nowMs + DOWNLOAD_TIMEOUT_MS + env.GROBID_FULLTEXT_TIMEOUT_MS + LEASE_GRACE_MS).toISOString();
+      const claimed: PdfProcessingJob = {
+        ...job,
+        status: 'PROCESSING',
+        attempts: job.attempts + 1,
+        claimToken: randomUUID(),
+        startedAt: now,
+        leaseUntil,
+        updatedAt: now,
+      };
+      transaction.update(ref, {
+        status: 'PROCESSING',
+        attempts: claimed.attempts,
+        claimToken: claimed.claimToken,
+        startedAt: now,
+        leaseUntil,
+        updatedAt: now,
+      });
+      return { kind: 'claimed', job: claimed };
+    });
+  }
+
+  /** A worker may write only while its own claim still owns the job. */
+  private async updateJob(job: PdfProcessingJob, patch: Record<string, unknown>): Promise<boolean> {
+    const ref = jobsCollection().doc(job.id);
+    return db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      const current = snapshot.exists ? snapshot.data() as PdfProcessingJob : undefined;
+      if (!current || current.pdfPublicId !== job.pdfPublicId || current.claimToken !== job.claimToken) return false;
+      transaction.update(ref, { ...patch, updatedAt: isoNow() });
+      return true;
+    });
+  }
+
+  private async updatePaperIfCurrent(job: PdfProcessingJob, patch: Record<string, unknown>): Promise<boolean> {
+    const ref = paperDocRef(job.projectId, job.paperId);
+    return db.runTransaction(async (transaction) => {
+      const jobSnapshot = await transaction.get(jobsCollection().doc(job.id));
+      const snapshot = await transaction.get(ref);
+      const currentJob = jobSnapshot.exists ? jobSnapshot.data() as PdfProcessingJob : undefined;
+      if (!currentJob || currentJob.pdfPublicId !== job.pdfPublicId || currentJob.claimToken !== job.claimToken
+        || !snapshot.exists || (snapshot.data() as Paper).pdf?.storagePath !== job.pdfPublicId) return false;
+      transaction.update(ref, { ...patch, updatedAt: isoNow() });
+      return true;
+    });
+  }
+
+  private async downloadPdf(publicId: string): Promise<Buffer> {
+    try {
+      const response = await axios.get<ArrayBuffer>(paperPdfDeliveryUrl(publicId), {
+        responseType: 'arraybuffer',
+        timeout: DOWNLOAD_TIMEOUT_MS,
+        maxContentLength: env.PDF_PROCESSING_MAX_BYTES,
+        maxRedirects: 3,
+      });
+      return Buffer.from(response.data);
+    } catch (error) {
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      const code = (error as { code?: string })?.code;
+      if (status === 404) {
+        throw new PdfProcessingError('PDF_NOT_FOUND', 'The uploaded PDF could not be found in storage', false, { cause: error });
+      }
+      if (code === 'ERR_FR_MAX_BODY_LENGTH_EXCEEDED' || /maxContentLength/i.test((error as Error)?.message || '')) {
+        throw new PdfProcessingError('INVALID_PDF', 'The PDF file exceeds the size limit', false, { cause: error });
+      }
+      throw new PdfProcessingError('PDF_DOWNLOAD_FAILED', 'Could not download the PDF from storage', true, { cause: error });
+    }
+  }
+
+  async processJob(jobId: string): Promise<void> {
+    const claim = await this.claim(jobId);
+    if (claim.kind === 'skipped') return;
+    if (claim.kind === 'exhausted') {
+      await this.updatePaperIfCurrent(claim.job, {
+        'pdf.processingStatus': 'FAILED',
+        'pdf.processingError': { code: claim.job.lastError!.code, message: claim.job.lastError!.message },
+      });
+      return;
+    }
+
+    const job = claim.job;
+    const startedAt = Date.now();
+    try {
+      const paperSnapshot = await paperDocRef(job.projectId, job.paperId).get();
+      const paper = paperSnapshot.exists ? (paperSnapshot.data() as Paper) : undefined;
+      if (!paper || paper.pdf?.storagePath !== job.pdfPublicId) {
+        await this.updateJob(job, {
+          status: 'COMPLETED',
+          lastError: { code: 'SUPERSEDED', message: 'The PDF was replaced or the paper was deleted', retryable: false },
+          finishedAt: isoNow(),
+          leaseUntil: FieldValue.delete(),
+        });
+        return;
+      }
+      if (!await this.updatePaperIfCurrent(job, { 'pdf.processingStatus': 'PROCESSING' })) return;
+
+      const hydrated = await hydratePaper(paper);
+      const current = paperBibliography(hydrated);
+
+      const pdfBuffer = await this.downloadPdf(job.pdfPublicId);
+      assertPdfBuffer(pdfBuffer);
+      const tei = await this.grobid.processFulltext(pdfBuffer);
+      const doc = parseTei(tei);
+
+      const merged = mergeBibliography(current, doc, Boolean(paper.pdf?.provisionalTitle));
+      const info = buildFullTextInfo(doc);
+      const markdown = renderPaperMarkdown(merged, doc, info);
+
+      const { folder, baseName } = splitPublicId(job.pdfPublicId);
+      const existing: PaperAsset = paper.metadataFile ?? {
+        publicId: `${folder ? `${folder}/` : ''}${baseName}.md`,
+        url: '',
+        fileName: `${baseName}.md`,
+      };
+      // Publish to a new asset so an expired worker cannot overwrite the current Markdown.
+      const outputPublicId = `${folder ? `${folder}/` : ''}${baseName}__fulltext_${job.claimToken}.md`;
+      const metadataFile = await uploadProcessedPaperMarkdown(outputPublicId, existing.fileName, markdown, merged);
+      let updated = false;
+      try {
+        updated = await this.updatePaperIfCurrent(job, {
+          metadataFile,
+          'pdf.processingStatus': 'COMPLETED',
+          'pdf.grobidExtracted': true,
+          'pdf.fullText': info,
+          'pdf.processingError': null,
+          'pdf.provisionalTitle': false,
+        });
+      } finally {
+        if (!updated) await removePaperAsset(metadataFile);
+      }
+      if (updated) await removePaperAsset(existing);
+      await this.updateJob(job, {
+        status: 'COMPLETED',
+        finishedAt: isoNow(),
+        leaseUntil: FieldValue.delete(),
+        ...(updated ? {} : { lastError: { code: 'SUPERSEDED', message: 'The PDF was replaced during processing', retryable: false } }),
+      });
+      logger.info(
+        { jobId, projectId: job.projectId, paperId: job.paperId, durationMs: Date.now() - startedAt, status: info.status },
+        'PDF full-text processing completed',
+      );
+    } catch (error) {
+      await this.handleFailure(job, toProcessingError(error));
+    }
+  }
+
+  private async handleFailure(job: PdfProcessingJob, error: PdfProcessingError): Promise<void> {
+    const lastError: PdfJobError = { code: error.code, message: error.message, retryable: error.retryable };
+    logger.warn(
+      { err: error, jobId: job.id, attempts: job.attempts, maxAttempts: job.maxAttempts, code: error.code },
+      'PDF full-text processing failed',
+    );
+    try {
+      if (error.retryable && job.attempts < job.maxAttempts) {
+        const delay = RETRY_BASE_DELAY_MS * 2 ** (job.attempts - 1);
+        await this.updateJob(job, {
+          status: 'PENDING',
+          nextAttemptAt: new Date(Date.now() + delay).toISOString(),
+          lastError,
+          leaseUntil: FieldValue.delete(),
+        });
+        await this.updatePaperIfCurrent(job, {
+          'pdf.processingStatus': 'PENDING',
+          'pdf.processingError': { code: error.code, message: error.message },
+        });
+        this.scheduleKick(job.id, delay);
+        return;
+      }
+      await this.updateJob(job, {
+        status: 'FAILED',
+        lastError,
+        finishedAt: isoNow(),
+        leaseUntil: FieldValue.delete(),
+      });
+      await this.updatePaperIfCurrent(job, {
+        'pdf.processingStatus': 'FAILED',
+        'pdf.processingError': { code: error.code, message: error.message },
+      });
+    } catch (persistError) {
+      logger.error({ err: persistError, jobId: job.id }, 'Could not persist PDF processing failure');
+    }
+  }
+}
+
+export const pdfProcessingWorker = new PdfProcessingWorker();
