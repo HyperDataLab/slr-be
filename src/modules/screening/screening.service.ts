@@ -21,9 +21,11 @@ export class ScreeningService {
       .where('stage', '==', data.stage);
     
     return db.runTransaction(async (transaction: Transaction) => {
-      const [paperDoc, decisionsSnapshot] = await Promise.all([
+      const aiAnalysisRef = paperRef.collection('aiAnalysis').doc(data.stage === 'FULL_TEXT' ? '1' : '0');
+      const [paperDoc, decisionsSnapshot, aiAnalysisDoc] = await Promise.all([
         transaction.get(paperRef),
         transaction.get(decisionsQuery),
+        transaction.get(aiAnalysisRef),
       ]);
       if (!paperDoc.exists) {
         throw new NotFoundError('Paper not found');
@@ -52,16 +54,22 @@ export class ScreeningService {
         .map((d: QueryDocumentSnapshot) => d.data() as ScreeningDecision);
       
       const allStageDecisions = [...existingDecisions, decision];
+      const aiDecision = aiAnalysisDoc.exists
+        ? this.aiDecisionValue(aiAnalysisDoc.data()?.recommendation)
+        : null;
+      const votes = [
+        ...allStageDecisions.map((item) => item.decision),
+        ...(aiDecision ? [aiDecision] : []),
+      ];
 
       let nextStatus = paper.status;
       let isConflict = false;
 
-      // If we have at least 2 reviewer votes for double-blind:
-      if (allStageDecisions.length >= 2) {
-        const decisions = allStageDecisions.map((d) => d.decision);
-        const hasUncertain = decisions.includes('UNCERTAIN');
-        const allInclude = decisions.every((d) => d === 'INCLUDE');
-        const allExclude = decisions.every((d) => d === 'EXCLUDE');
+      // Two votes complete screening, regardless of whether a vote came from a person or AI.
+      if (votes.length >= 2) {
+        const hasUncertain = votes.includes('UNCERTAIN');
+        const allInclude = votes.every((vote) => vote === 'INCLUDE');
+        const allExclude = votes.every((vote) => vote === 'EXCLUDE');
 
         if (allInclude) {
           nextStatus = data.stage === 'TITLE_ABSTRACT' ? 'SCREENING_FULL_TEXT' : 'INCLUDED';
@@ -69,7 +77,7 @@ export class ScreeningService {
         } else if (allExclude) {
           nextStatus = 'EXCLUDED';
           isConflict = false;
-        } else if (hasUncertain || (decisions.includes('INCLUDE') && decisions.includes('EXCLUDE'))) {
+        } else if (hasUncertain || (votes.includes('INCLUDE') && votes.includes('EXCLUDE'))) {
           // Disagreement exists -> flag conflict for Lead Reviewer
           isConflict = true;
         }
@@ -91,6 +99,67 @@ export class ScreeningService {
 
       return decision;
     });
+  }
+
+  async reconcileAiDecision(
+    projectId: string,
+    paperId: string,
+    stage: ScreeningStage,
+  ): Promise<void> {
+    const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+    const aiAnalysisRef = paperRef.collection('aiAnalysis').doc(stage === 'FULL_TEXT' ? '1' : '0');
+    const decisionsQuery = paperRef.collection('screeningDecisions').where('stage', '==', stage);
+
+    await db.runTransaction(async (transaction: Transaction) => {
+      const [paperDoc, decisionsSnapshot, aiAnalysisDoc] = await Promise.all([
+        transaction.get(paperRef),
+        transaction.get(decisionsQuery),
+        transaction.get(aiAnalysisRef),
+      ]);
+      if (!paperDoc.exists || !aiAnalysisDoc.exists) return;
+
+      const paper = paperDoc.data() as Paper;
+      const aiDecision = this.aiDecisionValue(aiAnalysisDoc.data()?.recommendation);
+      if (!aiDecision) return;
+
+      const votes = [
+        ...decisionsSnapshot.docs.map((doc: QueryDocumentSnapshot) =>
+          (doc.data() as ScreeningDecision).decision,
+        ),
+        aiDecision,
+      ];
+      let nextStatus = paper.status;
+      let isConflict = false;
+
+      if (votes.length >= 2) {
+        if (votes.every((vote) => vote === 'INCLUDE')) {
+          nextStatus = stage === 'TITLE_ABSTRACT' ? 'SCREENING_FULL_TEXT' : 'INCLUDED';
+        } else if (votes.every((vote) => vote === 'EXCLUDE')) {
+          nextStatus = 'EXCLUDED';
+        } else if (
+          votes.includes('UNCERTAIN') ||
+          (votes.includes('INCLUDE') && votes.includes('EXCLUDE'))
+        ) {
+          isConflict = true;
+        }
+      } else if (stage === 'TITLE_ABSTRACT' && paper.status === 'IMPORTED') {
+        nextStatus = 'SCREENING_TITLE_ABSTRACT';
+      }
+
+      transaction.update(paperRef, {
+        status: nextStatus,
+        isConflict,
+        screeningStage: stage,
+        updatedAt: new Date().toISOString(),
+      });
+    });
+  }
+
+  private aiDecisionValue(value: unknown): ScreeningDecisionValue | null {
+    if (value === 0 || value === '0') return 'INCLUDE';
+    if (value === 1 || value === '1') return 'EXCLUDE';
+    if (value === 2 || value === '2') return 'UNCERTAIN';
+    return null;
   }
 
   async resolveConflict(
