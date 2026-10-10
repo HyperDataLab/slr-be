@@ -6,6 +6,7 @@ import { isPaperPoolVisible } from '../papers/papers.service.js';
 import { toExtractionStatus } from '../pdf-processing/extraction-status.js';
 import type { ScreeningDecision, ScreeningStage } from '../screening/screening.types.js';
 import { AIService } from '../ai/ai.service.js';
+import { ScreeningService } from '../screening/screening.service.js';
 import type { DocumentSnapshot, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
 const STUDY_SELECTION_PREFIX = 'sp_';
@@ -158,6 +159,7 @@ const isAdministratorReviewer = (projectRole: unknown, globalRole: unknown): boo
 };
 
 export class StudySelectionService {
+  private screeningService = new ScreeningService();
   private exclusionReasonsCollection(projectId: string) {
     return db.collection('projects').doc(projectId).collection('studySelectionExclusionReasons');
   }
@@ -1003,6 +1005,12 @@ export class StudySelectionService {
       .collection('aiAnalysis')
       .doc(String(phase))
       .set(aiAnalysisData, { merge: true });
+
+    await this.screeningService.reconcileAiDecision(
+      context.projectId,
+      paperId,
+      phase === 1 ? 'FULL_TEXT' : 'TITLE_ABSTRACT',
+    );
 
     return aiAnalysisData;
   }
