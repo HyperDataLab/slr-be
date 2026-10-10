@@ -1,5 +1,5 @@
 import { Response, NextFunction } from 'express';
-import { auth } from '../config/firebase.js';
+import { auth, db } from '../config/firebase.js';
 import { UnauthorizedError } from '../shared/errors/app-error.js';
 import { AuthenticatedRequest } from '../shared/types/common.types.js';
 import { logger } from '../config/logger.js';
@@ -27,7 +27,18 @@ const createDevUser = (uid?: string) => {
   };
 };
 
-export const requireAuth = async (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
+export const getStoredGlobalRole = async (uid: string): Promise<'ADMIN' | 'USER'> => {
+  try {
+    const snapshot = await db.collection('users').doc(uid).get();
+    const data = snapshot.data() || {};
+    return String(data.globalRole || data.role || '').toUpperCase() === 'ADMIN' ? 'ADMIN' : 'USER';
+  } catch (err) {
+    logger.warn({ err, uid }, 'Failed to load global role from Firestore');
+    return 'USER';
+  }
+};
+
+export const requireAuth =async (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
   try {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -52,11 +63,20 @@ export const requireAuth = async (req: AuthenticatedRequest, _res: Response, nex
     }
 
     const decodedToken = await auth.verifyIdToken(token);
+    const roles = Array.isArray(decodedToken.roles) ? [...(decodedToken.roles as string[])] : [];
+
+    // The Firestore profile is the source of truth for the global role;
+    // custom claims are honored too but are usually not set.
+    if (!roles.includes('ADMIN')) {
+      const globalRole = decodedToken.globalRole === 'ADMIN' ? 'ADMIN' : await getStoredGlobalRole(decodedToken.uid);
+      if (globalRole === 'ADMIN') roles.push('ADMIN');
+    }
+
     req.user = {
       uid: decodedToken.uid,
       email: decodedToken.email,
       displayName: decodedToken.name,
-      roles: (decodedToken.roles as string[]) || [],
+      roles,
     };
 
     return next();
