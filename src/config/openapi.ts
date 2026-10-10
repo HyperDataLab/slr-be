@@ -5,7 +5,7 @@ const authenticatedPdfUpload = (
   fileField: string,
   fields: Record<string, OpenAPIV3.SchemaObject>,
 ): OpenAPIV3.OperationObject => ({
-  tags: ['API'],
+  tags: ['Papers & Full Text'],
   summary: 'Upload a PDF file',
   description: 'Uploads a PDF and matching Markdown metadata file to Cloudinary, then updates the paper asset references. GROBID full-text extraction runs afterwards as a background job; the paper pdf.processingStatus moves from PENDING to COMPLETED or FAILED and the Markdown file is replaced with the structured full text. Use Authorize to provide a Firebase bearer token before trying the request.',
   security: [{ bearerAuth: [] }],
@@ -47,8 +47,19 @@ export const openApiDocument: OpenAPIV3.Document = {
     { url: '/api', description: 'Current server' },
   ],
   tags: [
-    { name: 'Public Paper Import', description: 'Integrations for third-party systems' },
-    { name: 'API', description: 'Application API endpoints' },
+    { name: 'Accounts & Access', description: 'Authentication, users, invitations, and notifications' },
+    { name: 'Projects & Members', description: 'Projects, memberships, project settings, and exports' },
+    { name: 'Protocol & Criteria', description: 'Research questions, protocol, and review criteria' },
+    { name: 'Literature Search', description: 'Search providers, search sources, and search filters' },
+    { name: 'Papers & Full Text', description: 'Paper records, imports, PDFs, and GROBID full-text processing' },
+    { name: 'AI Agents', description: 'Agent catalog, project-scoped credentials, review tasks, and results' },
+    { name: 'Study Selection', description: 'Title/abstract and full-text screening workflows' },
+    { name: 'Screening & Review', description: 'Review decisions, exclusions, and screening operations' },
+    { name: 'Data Extraction', description: 'Data-extraction setup, assignments, and results' },
+    { name: 'Quality Assessment', description: 'Quality-assessment workflows and results' },
+    { name: 'Synthesis', description: 'Synthesis plans, themes, and execution' },
+    { name: 'Audit Logs', description: 'Project and administrative audit history' },
+    { name: 'System', description: 'Health checks and other utility endpoints' },
   ],
   components: {
     securitySchemes: {
@@ -62,6 +73,11 @@ export const openApiDocument: OpenAPIV3.Document = {
         type: 'http',
         scheme: 'bearer',
         bearerFormat: 'Firebase ID token',
+      },
+      agentToken: {
+        type: 'http',
+        scheme: 'bearer',
+        description: 'Project-scoped token generated when a project owner connects an AI agent.',
       },
     },
     schemas: {
@@ -105,7 +121,7 @@ export const openApiDocument: OpenAPIV3.Document = {
     ...generatedRoutes.paths,
     '/projects/from-osf-file': {
       post: {
-        tags: ['API'],
+        tags: ['Projects & Members'],
         summary: 'Create a project from an OSF registration file',
         description: 'Reads GSRRF-1 Title, GSRRF-3 Subjects, and GSRRF-10 Background from a Markdown or text OSF registration file and creates a project.',
         security: [{ bearerAuth: [] }],
@@ -160,7 +176,7 @@ export const openApiDocument: OpenAPIV3.Document = {
     },
     '/paper-fulltext/{paperId}/extract-metadata': {
       post: {
-        tags: ['API'],
+        tags: ['Papers & Full Text'],
         summary: 'Retry full-text extraction for an uploaded PDF',
         description: 'Queues GROBID full-text extraction again for the current PDF of the paper. The work runs in a background job; poll the paper to see pdf.processingStatus and the extraction object.',
         security: [{ bearerAuth: [] }],
@@ -253,7 +269,7 @@ export const openApiDocument: OpenAPIV3.Document = {
     },
     '/public/papers/upload-pdf': {
       post: {
-        tags: ['Public Paper Import'],
+        tags: ['Papers & Full Text'],
         summary: 'Upload and import a PDF paper',
         description: 'Creates a paper in the requested project and stores paired PDF and Markdown files on Cloudinary. GROBID full-text extraction then runs as a background job (see data.processing) and rewrites the Markdown file with the structured full text.',
         security: [{ publicApiKey: [] }],
