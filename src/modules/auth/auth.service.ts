@@ -103,12 +103,15 @@ export class AuthService {
     }
 
     const roles = Array.isArray(decoded.roles) ? decoded.roles : [];
-    const role = roles.includes('ADMIN') || decoded.globalRole === 'ADMIN' ? 'ADMIN' : 'USER';
+    const claimRole = roles.includes('ADMIN') || decoded.globalRole === 'ADMIN' ? 'ADMIN' : 'USER';
     const email = decoded.email || '';
     const displayName = decoded.name || email.split('@')[0] || decoded.uid;
     const userRef = db.collection('users').doc(decoded.uid);
     const userSnapshot = await userRef.get();
     const existingUser = userSnapshot.data() || {};
+    const storedRole = String(existingUser.globalRole || existingUser.role || '').toUpperCase();
+    // Firestore profile is the source of truth; an ADMIN claim can still elevate.
+    const role = claimRole === 'ADMIN' || storedRole === 'ADMIN' ? 'ADMIN' : 'USER';
     const now = new Date().toISOString();
 
     // A successful Google sign-in must also create the Firestore profile
@@ -118,7 +121,7 @@ export class AuthService {
       displayName: displayName || existingUser.displayName || '',
       photoURL: decoded.picture || existingUser.photoURL || '',
       username: existingUser.username || email.split('@')[0] || decoded.uid,
-      globalRole: existingUser.globalRole || existingUser.role || role,
+      globalRole: role,
       createdAt: existingUser.createdAt || now,
       updatedAt: now,
     }, { merge: true });
