@@ -30,6 +30,30 @@ export class PaperImportController {
     }
   };
 
+  importPdfFiles = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const files = Array.isArray(req.files) ? req.files : [];
+      if (files.length === 0) throw new BadRequestError('At least one PDF file is required', 'FILE_REQUIRED');
+
+      const result = await this.paperImportService.importPdfBatch(
+        String(req.body.projectId),
+        files,
+        typeof req.body.searchSourceId === 'string' && req.body.searchSourceId ? req.body.searchSourceId : undefined,
+      );
+      const failed = result.totalRecords - result.importedRecords;
+      res.status(result.importedRecords > 0 ? 201 : 400).json({
+        isSuccess: result.importedRecords > 0,
+        data: result,
+        message: failed > 0
+          ? `Imported ${result.importedRecords}/${result.totalRecords} PDF files (${failed} failed)`
+          : `Imported ${result.importedRecords} paper${result.importedRecords === 1 ? '' : 's'} from PDF`,
+        errors: result.errors.length > 0 ? result.errors : null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   importRisFile = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const file = req.file;

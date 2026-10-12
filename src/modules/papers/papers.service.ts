@@ -176,6 +176,7 @@ export class PapersService {
       journal?: string;
       source?: string;
       sourceId?: string;
+      importBatchId?: string;
     },
     pdfFile?: { buffer: Buffer; originalName: string; size: number; grobidExtracted?: boolean; provisionalTitle?: boolean },
     directPdfAsset?: DirectPdfAssetInput,
@@ -200,6 +201,7 @@ export class PapersService {
       journal: data.journal || '',
       source: data.source || 'MANUAL',
       sourceId: data.sourceId,
+      ...(data.importBatchId ? { importBatchId: data.importBatchId } : {}),
       status: 'IMPORTED',
       isDuplicate: false,
       createdAt: now,
