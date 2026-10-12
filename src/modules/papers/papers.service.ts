@@ -526,6 +526,9 @@ export class PapersService {
       metadataUrl: paper.metadataFile?.url,
       fullTextRetrievalStatus: null,
       fullTextRetrievalStatusText: null,
+      pdfProcessingStatus: paper.pdf?.processingStatus ?? null,
+      pdfFullTextStatus: paper.pdf?.fullText?.status ?? null,
+      pdfProcessingError: paper.pdf?.processingError?.message ?? null,
       keywords: '',
     }));
 
