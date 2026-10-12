@@ -406,6 +406,7 @@ export class StudySelectionService {
         exclusionReasonCode: null,
         exclusionReasonName: null,
         reason: decision.comment || null,
+        comment: decision.comment || null,
         decidedAt: decision.updatedAt || decision.createdAt,
       })),
       resolution: paper.conflictResolvedBy
@@ -927,13 +928,20 @@ export class StudySelectionService {
 
     const projectDoc = await db.collection('projects').doc(context.projectId).get();
     const projectData = (projectDoc.data() || {}) as Record<string, any>;
-    const researchQuestions = (projectData.researchQuestions || []).map((q: any) => ({
+    const protocolDoc = await db
+      .collection('projects')
+      .doc(context.projectId)
+      .collection('protocol')
+      .doc('main')
+      .get();
+    const protocolData = (protocolDoc.data() || {}) as Record<string, any>;
+    const researchQuestions = (protocolData.researchQuestions || projectData.researchQuestions || []).map((q: any) => ({
       question: typeof q === 'string' ? q : q.question || '',
     }));
-    const inclusionCriteria = (projectData.inclusionCriteria || projectData.criteria?.inclusion || []).map((c: any) => ({
+    const inclusionCriteria = (protocolData.inclusionCriteria || projectData.inclusionCriteria || projectData.criteria?.inclusion || []).map((c: any) => ({
       description: typeof c === 'string' ? c : c.description || c.text || '',
     }));
-    const exclusionCriteria = (projectData.exclusionCriteria || projectData.criteria?.exclusion || []).map((c: any) => ({
+    const exclusionCriteria = (protocolData.exclusionCriteria || projectData.exclusionCriteria || projectData.criteria?.exclusion || []).map((c: any) => ({
       description: typeof c === 'string' ? c : c.description || c.text || '',
     }));
 
