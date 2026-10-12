@@ -9291,12 +9291,72 @@
         }
       }
     },
+    "/selection-criteria/generate-ai/{processId}": {
+      "post": {
+        "tags": [
+          "Protocol & Criteria"
+        ],
+        "summary": "POST /selection-criteria/generate-ai/{processId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/selection-criteria/process/{processId}": {
       "get": {
         "tags": [
           "Protocol & Criteria"
         ],
         "summary": "GET /selection-criteria/process/{processId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/selection-criteria/save-ai-result": {
+      "post": {
+        "tags": [
+          "Protocol & Criteria"
+        ],
+        "summary": "POST /selection-criteria/save-ai-result",
         "security": [
           {
             "bearerAuth": []
