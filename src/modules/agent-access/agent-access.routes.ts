@@ -331,7 +331,7 @@ export const requireAgentToken = async (req: AgentRequest, _res: Response, next:
         ? accessIdForReviewer(access.projectId, access.reviewerId) !== access.id
         : accessIdForProject(access.projectId) !== access.id)
       || expected.length !== candidate.length || !timingSafeEqual(expected, candidate)) {
-      throw new UnauthorizedError('Invalid or inactive agent token');
+      throw new UnauthorizedError('Agent token is invalid or no longer active. Copy the current token from the reviewer AI workspace and update the MCP connection.');
     }
     req.agent = agent;
     req.projectAccess = access;

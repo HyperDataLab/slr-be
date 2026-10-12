@@ -143,7 +143,7 @@ Response shape:
 }
 ```
 
-`project` contains current review context once per page. Each item contains its task-time `protocolSnapshot`, instructions, and a bibliographic summary so the agent does not need one metadata request per task. The snapshot is authoritative if the protocol changes after assignment. A `markdownPath` is included for `FULL_TEXT` tasks (and legacy tasks without a stage); `TITLE_ABSTRACT` tasks use the title and abstract only. `paper.authors` may contain strings or objects with a `name` field. `paper.fullTextStatus` reflects the current extraction status; it may be `PENDING`, `PROCESSING`, `COMPLETED`, `PARTIAL`, `FAILED`, or `UNAVAILABLE` depending on the paper record.
+`project` contains current review context once per page. Each item contains its task-time `protocolSnapshot`, instructions, and a bibliographic summary so the agent does not need one metadata request per task. The snapshot is authoritative if the protocol changes after assignment. A `markdownPath` is included for `FULL_TEXT` tasks (and legacy tasks without a stage); `TITLE_ABSTRACT` tasks use the title and abstract only. **Only request Markdown when the task has `stage: "FULL_TEXT"` and includes `markdownPath`.** For title/abstract tasks, do not construct or call the Markdown URL; a `409 FULLTEXT_STAGE_REQUIRED` is an expected stage restriction and should not be retried. `paper.authors` may contain strings or objects with a `name` field. `paper.fullTextStatus` reflects the current extraction status; it may be `PENDING`, `PROCESSING`, `COMPLETED`, `PARTIAL`, `FAILED`, or `UNAVAILABLE` depending on the paper record.
 
 Task `status` is `ASSIGNED` until a result is accepted, then `COMPLETED`. A completed task may also contain `completedAt` and `result`.
 
@@ -205,7 +205,7 @@ Successful submission returns HTTP `200`, the updated task, and sets its status 
 | HTTP status | Typical cause |
 | --- | --- |
 | `400` | Invalid `limit`, cursor, or result body |
-| `401` | Missing, malformed, rotated, or inactive token |
+| `401` | Missing, malformed, rotated, or inactive token. Copy the current reviewer workspace token and update the MCP connection. |
 | `404` | Task does not exist or is outside the token's agent/project scope |
 | `409` | Task already completed or full-text content unavailable |
 | `500` | Unexpected backend error; retry with backoff |
