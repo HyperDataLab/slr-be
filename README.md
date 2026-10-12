@@ -11,6 +11,10 @@ Replaces the old C#/ASP.NET Core/EF Core monolithic architecture with a lightwei
 - **Live PRISMA Calculation:** Instant PRISMA flowchart calculation using native Firestore `count()` aggregations.
 - **AI & PDF Processing Ready:** Integrated providers for Semantic Scholar, GROBID, and AI (Gemini).
 
+## Open-Science MCP
+
+The local SLR MCP adapter and `/slr` Open-Science skill are maintained in the sibling folder [slr_skill_open_science](../slr_skill_open_science/README.md). The adapter exposes the project-scoped agent API through exactly four tools and requires final user confirmation before recording a review result.
+
 ## Project Structure
 \`\`\`
 backend/
