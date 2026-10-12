@@ -559,7 +559,7 @@ reviewerAgentRoutes.post('/agents/:agentId/tasks', wrap(async (req: Authenticate
     },
     projectName: project.data()?.name || project.data()?.title || projectId,
     paperTitle: paper.data()?.title || paper.data()?.pdfFileName || input.paperId,
-    instructions: input.instructions, status: 'ASSIGNED', createdAt: capturedAt, createdBy: reviewerId,
+    instructions: input.instructions ?? '', status: 'ASSIGNED', createdAt: capturedAt, createdBy: reviewerId,
   };
   await ref.create(task);
   send(res, task, 201);
