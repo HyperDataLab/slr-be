@@ -10,6 +10,14 @@ export const submitDecisionSchema = z.object({
     decision: z.enum(['INCLUDE', 'EXCLUDE', 'UNCERTAIN']),
     exclusionReasonId: z.string().optional(),
     comment: z.string().optional(),
+  }).superRefine((value, context) => {
+    if (value.decision === 'EXCLUDE' && !value.comment?.trim()) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['comment'],
+        message: 'A reason/comment is required when excluding a paper',
+      });
+    }
   }),
 });
 

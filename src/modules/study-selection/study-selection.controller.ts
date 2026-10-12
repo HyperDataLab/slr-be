@@ -398,7 +398,7 @@ export class StudySelectionController {
           stage: phase as ScreeningStage,
           decision: decision as ScreeningDecisionValue,
           exclusionReasonId: req.body.exclusionReasonId || undefined,
-          comment: req.body.reason || undefined,
+          comment: (req.body.comment ?? req.body.reason)?.trim() || undefined,
         },
       );
 

@@ -406,6 +406,7 @@ export class StudySelectionService {
         exclusionReasonCode: null,
         exclusionReasonName: null,
         reason: decision.comment || null,
+        comment: decision.comment || null,
         decidedAt: decision.updatedAt || decision.createdAt,
       })),
       resolution: paper.conflictResolvedBy

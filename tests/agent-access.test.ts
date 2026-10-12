@@ -130,9 +130,10 @@ describe('project-scoped agent access', () => {
     expect((await request(app).get(`/api/agent/v1/tasks/${task1.body.data.id}/markdown`).set(bearer(secondToken))).status).toBe(404);
     expect((await request(app).post(`/api/agent/v1/tasks/${task2.body.data.id}/result`).set(bearer(firstToken)).send({ decision: 'INCLUDE', reasoning: 'No access' })).status).toBe(404);
     expect((await request(app).get('/api/agent/v1/tasks').set(bearer(secondToken))).body.data.items.map((task: any) => task.paperId)).toEqual(['paper-2']);
-    const completed = await request(app).post(`/api/agent/v1/tasks/${task1.body.data.id}/result`).set(bearer(firstToken)).send({ decision: 'INCLUDE', reasoning: 'Matches project criteria' });
+    const completed = await request(app).post(`/api/agent/v1/tasks/${task1.body.data.id}/result`).set(bearer(firstToken)).send({ decision: 'INCLUDE', reasoning: 'Keep this study for the final synthesis.' });
     expect(completed.status).toBe(200);
     expect(completed.body.data.status).toBe('COMPLETED');
+    expect(completed.body.data.result.reasoning).toBe('Keep this study for the final synthesis.');
     expect((await request(app).post(`/api/agent/v1/tasks/${task1.body.data.id}/result`).set(bearer(firstToken)).send({ decision: 'EXCLUDE', reasoning: 'Changed' })).status).toBe(409);
 
     const rotated = await request(app).post(`${projectBase}/rotate-token`);
