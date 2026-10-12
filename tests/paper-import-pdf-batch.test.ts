@@ -46,6 +46,7 @@ vi.mock('../src/modules/pdf-processing/pdf-processing.service.js', () => ({
 
 import paperImportRoutes from '../src/modules/paper-import/paper-import.routes.js';
 import { errorHandler } from '../src/middleware/error.middleware.js';
+import { env } from '../src/config/env.js';
 
 const pdf = (label: string) => Buffer.from(`%PDF-1.4 ${label}`);
 
@@ -132,8 +133,21 @@ describe('PDF batch import (/api/papers/import/pdf/batch)', () => {
     expect(mocks.createPaper).not.toHaveBeenCalled();
   });
 
-  it('rejects a file larger than 10MB with 400', async () => {
-    const big = Buffer.alloc(10 * 1024 * 1024 + 1, 0x20);
+  it('accepts a PDF larger than the old 10MB limit', async () => {
+    const big = Buffer.alloc(11 * 1024 * 1024, 0x20);
+    big.write('%PDF-1.4', 0);
+
+    const res = await request(app)
+      .post('/api/papers/import/pdf/batch')
+      .field('projectId', 'proj-1')
+      .attach('files', big, 'big.pdf');
+
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ importedRecords: 1 });
+  });
+
+  it('rejects a file over the server-wide PDF limit with 400', async () => {
+    const big = Buffer.alloc(env.PDF_PROCESSING_MAX_BYTES + 1, 0x20);
     big.write('%PDF-1.4', 0);
 
     const res = await request(app)
