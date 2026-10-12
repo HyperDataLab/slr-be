@@ -5,7 +5,9 @@ import { validate } from '../../middleware/validation.middleware.js';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { BadRequestError } from '../../shared/errors/app-error.js';
 import { paperImportUpload } from '../../middleware/upload.middleware.js';
+import multer from 'multer';
 import { PaperImportController } from './paper-import.controller.js';
+import { MAX_PDF_BATCH_FILES } from './paper-import.service.js';
 import { crossrefImportSchema, crossrefSearchSchema, doiImportSchema } from './paper-import.schemas.js';
 
 const router = Router();
@@ -24,10 +26,28 @@ const requireBodyProjectRole = (requiredRole: 'LECTURER') => {
   };
 };
 
+// Wraps multer so upload limit violations surface as 400s instead of generic 500s.
+const pdfBatchUpload = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  paperImportUpload.array('files', MAX_PDF_BATCH_FILES)(req, res, (error: unknown) => {
+    if (error instanceof multer.MulterError) {
+      // multer reports exceeding the array maxCount as LIMIT_UNEXPECTED_FILE on the same field.
+      if (error.code === 'LIMIT_FILE_COUNT' || (error.code === 'LIMIT_UNEXPECTED_FILE' && error.field === 'files')) {
+        return next(new BadRequestError(`You can import at most ${MAX_PDF_BATCH_FILES} PDF files at once`, 'TOO_MANY_FILES'));
+      }
+      if (error.code === 'LIMIT_FILE_SIZE') {
+        return next(new BadRequestError('Each PDF file must be 10MB or smaller', 'FILE_TOO_LARGE'));
+      }
+      return next(new BadRequestError(error.message, 'INVALID_UPLOAD'));
+    }
+    return next(error as Error | undefined);
+  });
+};
+
 router.use(requireAuth);
 router.post('/import/ris', paperImportUpload.single('file'), requireBodyProjectRole('LECTURER'), controller.importRisFile);
 router.post('/import/bibtex', paperImportUpload.single('file'), requireBodyProjectRole('LECTURER'), controller.importBibTexFile);
 router.post('/import/pdf', paperImportUpload.single('file'), requireBodyProjectRole('LECTURER'), controller.importPdfFile);
+router.post('/import/pdf/batch', pdfBatchUpload, requireBodyProjectRole('LECTURER'), controller.importPdfFiles);
 router.post('/import/doi', validate(doiImportSchema), requireBodyProjectRole('LECTURER'), controller.importByDoi);
 router.post('/import/cross-ref', validate(crossrefImportSchema), requireBodyProjectRole('LECTURER'), controller.importFromCrossref);
 

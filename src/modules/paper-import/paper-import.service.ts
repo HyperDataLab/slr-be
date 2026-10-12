@@ -97,6 +97,23 @@ export interface PaperImportResult {
   fullTextMarkdownUrl?: string;
 }
 
+export const MAX_PDF_BATCH_FILES = 10;
+const PDF_BATCH_CONCURRENCY = 3;
+
+export interface PdfBatchImportItem {
+  fileName: string;
+  status: 'IMPORTED' | 'FAILED';
+  paperId?: string;
+  error?: string;
+  errorCode?: string;
+  processing?: PdfProcessingTicket;
+  fullTextMarkdownUrl?: string;
+}
+
+export interface PdfBatchImportResult extends PaperImportResult {
+  items: PdfBatchImportItem[];
+}
+
 export interface CrossrefQuery {
   query?: string;
   queryAuthor?: string;
@@ -202,6 +219,7 @@ export class PaperImportService {
     projectId: string,
     file: { buffer: Buffer; originalname: string; size: number },
     searchSourceId?: string,
+    importBatchId?: string,
   ): Promise<PaperImportResult> {
     assertUploadablePdf(file.buffer);
     // The title is provisional: background GROBID full-text processing replaces it.
@@ -214,6 +232,7 @@ export class PaperImportService {
       title,
       source: 'PDF',
       sourceId: searchSourceId,
+      importBatchId,
     }, { buffer: file.buffer, originalName: file.originalname, size: file.size, provisionalTitle: true });
     const processing = await tryEnqueuePdfProcessing(projectId, paper.id, paper.pdf?.storagePath);
 
@@ -228,6 +247,82 @@ export class PaperImportService {
       importedPaperIds: [paper.id],
       fullTextMarkdownUrl: `/api/projects/${encodeURIComponent(projectId)}/papers/${encodeURIComponent(paper.id)}/fulltext-markdown`,
       ...(processing ? { processing } : {}),
+    };
+  }
+
+  /**
+   * Imports up to MAX_PDF_BATCH_FILES PDFs in one request. Each file is imported independently:
+   * a failing file is reported in `items`/`errors` and does not roll back the others.
+   * Successful papers share one import batch so they can be filtered together in the paper pool.
+   */
+  async importPdfBatch(
+    projectId: string,
+    files: Array<{ buffer: Buffer; originalname: string; size: number }>,
+    searchSourceId?: string,
+  ): Promise<PdfBatchImportResult> {
+    if (files.length === 0) {
+      throw new BadRequestError('At least one PDF file is required', 'FILE_REQUIRED');
+    }
+    if (files.length > MAX_PDF_BATCH_FILES) {
+      throw new BadRequestError(`You can import at most ${MAX_PDF_BATCH_FILES} PDF files at once`, 'TOO_MANY_FILES');
+    }
+
+    const batchRef = db.collection('projects').doc(projectId).collection('importBatches').doc();
+    const items: PdfBatchImportItem[] = new Array(files.length);
+
+    let next = 0;
+    const worker = async () => {
+      while (next < files.length) {
+        const index = next++;
+        const file = files[index];
+        try {
+          if (!file.originalname.toLowerCase().endsWith('.pdf')) {
+            throw new BadRequestError('Only .pdf files are supported', 'INVALID_FILE_TYPE');
+          }
+          const result = await this.importPdf(projectId, file, searchSourceId, batchRef.id);
+          items[index] = {
+            fileName: file.originalname,
+            status: 'IMPORTED',
+            paperId: result.importedPaperIds[0],
+            fullTextMarkdownUrl: result.fullTextMarkdownUrl,
+            ...(result.processing ? { processing: result.processing } : {}),
+          };
+        } catch (error) {
+          const known = error instanceof BadRequestError;
+          if (!known) logger.error({ err: error, projectId, fileName: file.originalname }, 'PDF batch import failed for file');
+          items[index] = {
+            fileName: file.originalname,
+            status: 'FAILED',
+            error: known ? error.message : 'Failed to import PDF',
+            errorCode: known ? error.code : 'IMPORT_FAILED',
+          };
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PDF_BATCH_CONCURRENCY, files.length) }, worker));
+
+    const imported = items.filter((item) => item.status === 'IMPORTED');
+    let importBatchId: string | null = null;
+    if (imported.length > 0) {
+      try {
+        await batchRef.set({ id: batchRef.id, source: 'PDF', count: imported.length, createdAt: new Date().toISOString() });
+        importBatchId = batchRef.id;
+      } catch (error) {
+        // Papers are already stored; a missing batch record only affects the pool's batch filter.
+        logger.warn({ err: error, projectId, importBatchId: batchRef.id }, 'Failed to record PDF import batch');
+      }
+    }
+
+    return {
+      importBatchId,
+      totalRecords: files.length,
+      importedRecords: imported.length,
+      duplicateRecords: 0,
+      skippedRecords: files.length - imported.length,
+      updatedRecords: 0,
+      errors: items.filter((item) => item.status === 'FAILED').map((item) => `${item.fileName}: ${item.error}`),
+      importedPaperIds: imported.map((item) => item.paperId!),
+      items,
     };
   }
 
