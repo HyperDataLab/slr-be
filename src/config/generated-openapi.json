@@ -2155,1082 +2155,6 @@
         }
       }
     },
-    "/data-extraction-processes/{processId}": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "summary": "GET /data-extraction-processes/{processId}",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/{processId}/ask-ai-field": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "POST /data-extraction-processes/{processId}/ask-ai-field",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/{processId}/audit-logs": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "summary": "GET /data-extraction-processes/{processId}/audit-logs",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/{processId}/complete": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "POST /data-extraction-processes/{processId}/complete",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/{processId}/dashboard": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "summary": "GET /data-extraction-processes/{processId}/dashboard",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/{processId}/export-preview": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "summary": "GET /data-extraction-processes/{processId}/export-preview",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/{processId}/papers/{paperId}/assign": {
-      "put": {
-        "tags": [
-          "System"
-        ],
-        "summary": "PUT /data-extraction-processes/{processId}/papers/{paperId}/assign",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/{processId}/papers/{paperId}/auto-extract": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "POST /data-extraction-processes/{processId}/papers/{paperId}/auto-extract",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/{processId}/papers/{paperId}/consensus/submit": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "POST /data-extraction-processes/{processId}/papers/{paperId}/consensus/submit",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/{processId}/papers/{paperId}/fields/{fieldId}/comments": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "POST /data-extraction-processes/{processId}/papers/{paperId}/fields/{fieldId}/comments",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/{processId}/papers/{paperId}/reopen": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "POST /data-extraction-processes/{processId}/papers/{paperId}/reopen",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/{processId}/start": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "POST /data-extraction-processes/{processId}/start",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/{processId}/unique-papers": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "summary": "GET /data-extraction-processes/{processId}/unique-papers",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/{processId}/workload-summary": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "summary": "GET /data-extraction-processes/{processId}/workload-summary",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/process/{processId}/templates": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "summary": "GET /data-extraction-processes/process/{processId}/templates",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/templates/{templateId}": {
-      "get": {
-        "tags": [
-          "System"
-        ],
-        "summary": "GET /data-extraction-processes/templates/{templateId}",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "System"
-        ],
-        "summary": "DELETE /data-extraction-processes/templates/{templateId}",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction-processes/templates/upsert": {
-      "post": {
-        "tags": [
-          "System"
-        ],
-        "summary": "POST /data-extraction-processes/templates/upsert",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}": {
-      "get": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "GET /data-extraction/{processId}",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}/ask-ai-field": {
-      "post": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "POST /data-extraction/{processId}/ask-ai-field",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}/audit-logs": {
-      "get": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "GET /data-extraction/{processId}/audit-logs",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}/complete": {
-      "post": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "POST /data-extraction/{processId}/complete",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}/dashboard": {
-      "get": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "GET /data-extraction/{processId}/dashboard",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}/export-preview": {
-      "get": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "GET /data-extraction/{processId}/export-preview",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}/papers/{paperId}/assign": {
-      "put": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "PUT /data-extraction/{processId}/papers/{paperId}/assign",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}/papers/{paperId}/auto-extract": {
-      "post": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "POST /data-extraction/{processId}/papers/{paperId}/auto-extract",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}/papers/{paperId}/consensus/submit": {
-      "post": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "POST /data-extraction/{processId}/papers/{paperId}/consensus/submit",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}/papers/{paperId}/fields/{fieldId}/comments": {
-      "post": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "POST /data-extraction/{processId}/papers/{paperId}/fields/{fieldId}/comments",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}/papers/{paperId}/reopen": {
-      "post": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "POST /data-extraction/{processId}/papers/{paperId}/reopen",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}/start": {
-      "post": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "POST /data-extraction/{processId}/start",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}/unique-papers": {
-      "get": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "GET /data-extraction/{processId}/unique-papers",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/{processId}/workload-summary": {
-      "get": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "GET /data-extraction/{processId}/workload-summary",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/process/{processId}/templates": {
-      "get": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "GET /data-extraction/process/{processId}/templates",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/templates/{templateId}": {
-      "get": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "GET /data-extraction/templates/{templateId}",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "DELETE /data-extraction/templates/{templateId}",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/data-extraction/templates/upsert": {
-      "post": {
-        "tags": [
-          "Data Extraction"
-        ],
-        "summary": "POST /data-extraction/templates/upsert",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
     "/exclusion-reason-libraries": {
       "get": {
         "tags": [
@@ -4545,6 +3469,36 @@
           "Papers & Full Text"
         ],
         "summary": "POST /papers/import/pdf",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/papers/import/pdf/batch": {
+      "post": {
+        "tags": [
+          "Papers & Full Text"
+        ],
+        "summary": "POST /papers/import/pdf/batch",
         "security": [
           {
             "bearerAuth": []
@@ -6116,12 +5070,432 @@
         }
       }
     },
-    "/projects/{projectId}/extraction/papers/{paperId}": {
+    "/projects/{projectId}/extraction/audit-logs": {
       "get": {
         "tags": [
           "Data Extraction"
         ],
-        "summary": "GET /projects/{projectId}/extraction/papers/{paperId}",
+        "summary": "GET /projects/{projectId}/extraction/audit-logs",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/dashboard": {
+      "get": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "GET /projects/{projectId}/extraction/dashboard",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/export": {
+      "get": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "GET /projects/{projectId}/extraction/export",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/export/preview": {
+      "get": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "GET /projects/{projectId}/extraction/export/preview",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/grid": {
+      "get": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "GET /projects/{projectId}/extraction/grid",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/grid/cells": {
+      "put": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "PUT /projects/{projectId}/extraction/grid/cells",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers": {
+      "get": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "GET /projects/{projectId}/extraction/papers",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers/{paperId}/ai-draft": {
+      "post": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "POST /projects/{projectId}/extraction/papers/{paperId}/ai-draft",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers/{paperId}/assignment": {
+      "put": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "PUT /projects/{projectId}/extraction/papers/{paperId}/assignment",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers/{paperId}/consensus": {
+      "get": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "GET /projects/{projectId}/extraction/papers/{paperId}/consensus",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers/{paperId}/consensus/check": {
+      "post": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "POST /projects/{projectId}/extraction/papers/{paperId}/consensus/check",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers/{paperId}/consensus/draft": {
+      "put": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "PUT /projects/{projectId}/extraction/papers/{paperId}/consensus/draft",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers/{paperId}/consensus/finalize": {
+      "post": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "POST /projects/{projectId}/extraction/papers/{paperId}/consensus/finalize",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers/{paperId}/fields/{fieldId}/ai-draft": {
+      "post": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "POST /projects/{projectId}/extraction/papers/{paperId}/fields/{fieldId}/ai-draft",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers/{paperId}/fields/{fieldId}/comments": {
+      "get": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "GET /projects/{projectId}/extraction/papers/{paperId}/fields/{fieldId}/comments",
         "security": [
           {
             "bearerAuth": []
@@ -6149,7 +5523,187 @@
         "tags": [
           "Data Extraction"
         ],
-        "summary": "POST /projects/{projectId}/extraction/papers/{paperId}",
+        "summary": "POST /projects/{projectId}/extraction/papers/{paperId}/fields/{fieldId}/comments",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers/{paperId}/reopen": {
+      "post": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "POST /projects/{projectId}/extraction/papers/{paperId}/reopen",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers/{paperId}/reviewer": {
+      "get": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "GET /projects/{projectId}/extraction/papers/{paperId}/reviewer",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers/{paperId}/reviewer/draft": {
+      "put": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "PUT /projects/{projectId}/extraction/papers/{paperId}/reviewer/draft",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers/{paperId}/reviewer/submit": {
+      "post": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "POST /projects/{projectId}/extraction/papers/{paperId}/reviewer/submit",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/phase/complete": {
+      "post": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "POST /projects/{projectId}/extraction/phase/complete",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/phase/start": {
+      "post": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "POST /projects/{projectId}/extraction/phase/start",
         "security": [
           {
             "bearerAuth": []
@@ -6208,6 +5762,124 @@
           "Data Extraction"
         ],
         "summary": "POST /projects/{projectId}/extraction/templates",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/templates/{templateId}": {
+      "put": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "PUT /projects/{projectId}/extraction/templates/{templateId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "DELETE /projects/{projectId}/extraction/templates/{templateId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/templates/{templateId}/clone": {
+      "post": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "POST /projects/{projectId}/extraction/templates/{templateId}/clone",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/workload": {
+      "get": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "GET /projects/{projectId}/extraction/workload",
         "security": [
           {
             "bearerAuth": []
@@ -10971,6 +10643,36 @@
           "Literature Search"
         ],
         "summary": "POST /works/import/pdf",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/works/import/pdf/batch": {
+      "post": {
+        "tags": [
+          "Literature Search"
+        ],
+        "summary": "POST /works/import/pdf/batch",
         "security": [
           {
             "bearerAuth": []

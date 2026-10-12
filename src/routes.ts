@@ -30,10 +30,6 @@ import paperDiscoveryRoutes from './modules/papers/paper-discovery.routes.js';
 import candidatePapersRoutes, { paperCandidateRouter } from './modules/papers/candidate-papers.routes.js';
 import paperPoolRoutes, { paperPoolTopLevelRoutes } from './modules/paper-pool/paper-pool.routes.js';
 import phaseCompatibilityRoutes from './modules/compatibility/phase-compatibility.routes.js';
-import {
-  dataExtractionTemplateRouter,
-  dataExtractionProcessesRouter,
-} from './modules/data-extraction/data-extraction-conducting.routes.js';
 import { PaperFulltextController } from './modules/papers/paper-fulltext.controller.js';
 import { ScreeningController } from './modules/screening/screening.controller.js';
 import { PapersController } from './modules/papers/papers.controller.js';
@@ -96,8 +92,6 @@ router.use('/users', usersRoutes);
 router.use('/notifications', notificationsRoutes);
 router.use('/upload', uploadRoutes);
 router.use('/invitations', invitationsRoutes);
-router.use('/data-extraction', dataExtractionTemplateRouter);
-router.use('/data-extraction-processes', dataExtractionProcessesRouter);
 router.use(phaseCompatibilityRoutes);
 // Legacy paper import/search contract used by the current frontend.
 router.post('/papers/assign', requireAuth, validate(assignPapersSchema), papersController.assign);

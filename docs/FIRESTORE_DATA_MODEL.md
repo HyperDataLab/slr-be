@@ -68,12 +68,55 @@ Instead of multiple collections for Research Questions, PICO, and Criteria, if t
 - **Fields:** `reviewerId`, `answers` (Map of criterionId -> score/comment), `overallScore`, `createdAt`.
 
 ### `extractionRecords`
-**Path:** `/projects/{projectId}/papers/{paperId}/extractionRecords/{recordId}`
-- **Fields:** `reviewerId`, `data` (Map of fieldId -> extracted value), `createdAt`, `updatedAt`.
+**Path:** `/projects/{projectId}/papers/{paperId}/extractionRecords/{reviewerUid}`
+- **Purpose:** One independent record per assigned reviewer and included paper.
+- **Fields:** `projectId`, `paperId`, `reviewerId`, `templateId`, `templateVersion`, `citation` (paper snapshot), `draftValues`, submitted `values` when present, `status` (`DRAFT`, `SUBMITTED`, `REOPENED`), `version`, `createdAt`, `updatedAt`, and `submittedAt` when submitted.
+- **Value shape:** Values are keyed by field ID; typed values may include `stringValue`, `numericValue`, `booleanValue`, `optionId` or `optionIds`, with optional `isNotReported` and `evidenceCoordinates`. Matrix fields store values with their column and row identity. Existing values/evidence are preserved when a reviewer saves updated fields.
+
+
+### `extractionRecords/consensus` (Leader workflow)
+**Path:** `/projects/{projectId}/papers/{paperId}/extractionRecords/consensus`
+- **Purpose:** The leader's consensus draft and current final record for the assigned paper.
+- **Fields:** `projectId`, `paperId`, `templateId`, `templateVersion`, `reviewerIds`, `citation`, `values`, `findings`, `status` (`DRAFT`, `COMPLETED`, `REOPENED`), `version`, `createdAt`, `updatedAt`, optional `completedAt`.
+- Consensus reads and writes require both assigned reviewer records to be submitted. Finalization validates required fields; explicit `{isNotReported: true}` satisfies a required value, while blank required values are rejected. Findings must have no `PENDING` status to finalize.
+
+### Consensus version archive
+**Path:** `/projects/{projectId}/papers/{paperId}/extractionRecords/consensus/versions/{version}`
+- **Purpose:** Stores the completed consensus snapshot when leaders reopen it.
+- **Fields:** Archived consensus record, including the completed values, findings, template version and record version.
+
+### `extractionCommentThreads`
+**Path:** `/projects/{projectId}/papers/{paperId}/extractionCommentThreads/{base64url(reviewerUid:fieldId)}`
+- **Purpose:** Field-specific comment thread for one assigned reviewer.
+- **Fields:** `projectId`, `paperId`, `fieldId`, `reviewerId`, `comments` (array of `{ id, userId, text, version, createdAt, updatedAt }`), thread `version`, `updatedAt`.
+- REVIEWER reads their own thread and adds comments only while their record is `DRAFT` or `REOPENED`; OWNER/LECTURER can read threads after both submissions.
+
+### `extractionAuditLogs`
+**Path:** `/projects/{projectId}/papers/{paperId}/extractionAuditLogs/{auditId}`
+- **Purpose:** Per-paper audit trail for extraction workflow actions.
+- **Fields:** `id`, `projectId`, `paperId`, `actorId`, `action`, `fieldIds`, `version`, `createdAt`; reopen events may also include `reason`.
+- Reviewer audit queries are restricted to events whose `actorId` is that reviewer.
+
+### Project extraction phase metadata
+**Path:** `/projects/{projectId}.dataExtraction`
+- **Purpose:** Stores extraction phase state and concurrency version.
+- **Fields:** `status` (`1` in progress, `2` completed), `statusText`, `version`, `startedAt`, `updatedAt`, and `completedAt` when completed.
+- Completion is allowed only when every `INCLUDED` paper has an assignment, both assigned reviewer records are `SUBMITTED`, and a valid `COMPLETED` consensus record whose findings contain no `PENDING` entries.
+### `extractionAssignments`
+**Path:** `/projects/{projectId}/extractionAssignments/{paperId}`
+- **Purpose:** Canonical assignment for one Phase 1 `INCLUDED` paper.
+- **Fields:** `projectId`, `paperId`, exactly two distinct `reviewerIds`, `templateId`, `templateVersion`, assignment `version`, `assignedBy`, `assignedAt`, `updatedAt`.
+- **Invariant:** Both reviewer UIDs must have the project role `REVIEWER`; assignment cannot be changed after extraction records exist.
+
+### `extractionTemplates`
+**Path:** `/projects/{projectId}/extractionTemplates/{templateId}`
+- **Fields:** `projectId`, `templateId`, `dataExtractionProcessId` (historical metadata only; never used as a canonical URL/API identifier), `name`, `description`, FE-shaped `sections`/`fields`, `version`, `createdAt`, `updatedAt`.
+- **Version snapshots:** `/projects/{projectId}/extractionTemplates/{templateId}/versions/{version}` stores the immutable schema used by an assignment.
+- **Lifecycle:** Project-owned; delete is rejected while any extraction assignment references the template.
 
 ### `templates`
 **Path:** `/projects/{projectId}/templates/{templateId}`
-- **Fields:** `type` (QUALITY, EXTRACTION), `schema` (JSON definition of form fields).
+- **Fields:** `type` (`QUALITY`), `schema` (JSON definition of QA form fields).
 
 ### `prismaReports`
 **Path:** `/projects/{projectId}/prismaReports/{reportId}`
