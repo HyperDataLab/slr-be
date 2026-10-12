@@ -53,7 +53,7 @@ import {
 } from './modules/review-processes/review-processes.schemas.js';
 
 import { CandidatePapersController } from './modules/papers/candidate-papers.controller.js';
-import { adminAgentRoutes, externalAgentRoutes, projectAgentRoutes } from './modules/agent-access/agent-access.routes.js';
+import { adminAgentRoutes, externalAgentRoutes, projectAgentRoutes, reviewerAgentRoutes } from './modules/agent-access/agent-access.routes.js';
 
 const paperFulltextController = new PaperFulltextController();
 const screeningController = new ScreeningController();
@@ -76,6 +76,7 @@ router.use('/public/papers', publicPaperImportRoutes);
 router.use('/admin/agents', adminAgentRoutes);
 router.use('/agent/v1', externalAgentRoutes);
 router.use('/projects/:projectId/agents', projectAgentRoutes);
+router.use('/projects/:projectId/ai-review', reviewerAgentRoutes);
 
 // Root health check
 router.get('/health', (_req, res) => {
