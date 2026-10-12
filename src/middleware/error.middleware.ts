@@ -9,15 +9,12 @@ export const errorHandler = (
   res: Response,
   _next: NextFunction
 ) => {
-  logger.error(
-    {
-      err,
-      url: req.originalUrl,
-      method: req.method,
-      ip: req.ip,
-    },
-    'Request error occurred'
-  );
+  const errorContext = { err, url: req.originalUrl, method: req.method, ip: req.ip };
+  if (err instanceof AppError && err.statusCode < 500) {
+    logger.warn(errorContext, 'Client request rejected');
+  } else {
+    logger.error(errorContext, 'Request error occurred');
+  }
 
   if (err instanceof AppError) {
     return res.status(err.statusCode).json({

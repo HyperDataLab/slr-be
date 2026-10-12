@@ -443,8 +443,8 @@ export class ReviewProcessesService {
     const memberDoc = await projectRef.collection('members').doc(userId).get();
     const role = memberDoc.exists ? String(memberDoc.data()?.role || 'VIEWER') : project.ownerId === userId ? 'OWNER' : null;
 
-    if (!role || !['OWNER', 'ADMIN', 'LECTURER'].includes(role)) {
-      throw new ForbiddenError('Requires REVIEWER role to add papers to a review process');
+    if (!role || !['OWNER', 'ADMIN'].includes(role)) {
+      throw new ForbiddenError('Only project leaders can add papers to a review process');
     }
 
     return { projectId, projectRef, project };
@@ -632,8 +632,8 @@ export class ReviewProcessesService {
       const memberDoc = await projectRef.collection('members').doc(userId).get();
       const rawRole = memberDoc.exists ? memberDoc.data()?.role : (project.ownerId === userId ? 'OWNER' : null);
       const role = normalizeProjectRole(rawRole);
-      if (role !== 'OWNER' && role !== 'LECTURER') {
-        throw new ForbiddenError('Only project owners and lecturers can reopen review phases');
+      if (role !== 'OWNER') {
+        throw new ForbiddenError('Only project leaders can reopen review phases');
       }
     }
 

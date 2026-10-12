@@ -11,10 +11,15 @@ export const normalizeProjectRole = (role: unknown): ProjectRole | null => {
   switch (String(role || '').trim().toUpperCase()) {
     case 'OWNER':
     case 'ADMIN': // Legacy project admins become project owners.
+    case 'LEADER':
+    case '1':
       return 'OWNER';
     case 'LECTURER':
+    case 'MEMBER': // Legacy alias for the project lecturer role.
+    case '2':
       return 'LECTURER';
     case 'REVIEWER':
+    case '3':
       return 'REVIEWER';
     default:
       return null;

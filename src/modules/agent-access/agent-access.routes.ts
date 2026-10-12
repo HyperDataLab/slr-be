@@ -7,11 +7,12 @@ import { cloudinary } from '../../config/cloudinary.js';
 import { env } from '../../config/env.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireGlobalAdmin } from '../../middleware/global-admin.middleware.js';
-import { requireProjectRole } from '../../middleware/role.middleware.js';
-import { AppError, BadRequestError, ConflictError, NotFoundError, UnauthorizedError } from '../../shared/errors/app-error.js';
+import { normalizeProjectRole, requireProjectRole } from '../../middleware/role.middleware.js';
+import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../shared/errors/app-error.js';
 import type { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { hydratePaper } from '../papers/paper-assets.js';
 import type { Paper } from '../papers/papers.types.js';
+import type { Query } from 'firebase-admin/firestore';
 
 type Agent = {
   id: string;
@@ -30,6 +31,7 @@ type ProjectAccess = {
   id: string;
   agentId: string;
   projectId: string;
+  reviewerId?: string;
   projectName: string;
   isActive: boolean;
   tokenHash: string;
@@ -39,11 +41,27 @@ type ProjectAccess = {
   createdBy: string;
 };
 
+type ReviewerAgentWorkspace = {
+  reviewerId: string;
+  projectId: string;
+  selectedAgentId: string | null;
+  updatedAt: string;
+};
+
 type AgentTask = {
   id: string;
   agentId: string;
   projectId: string;
   paperId: string;
+  reviewerId?: string;
+  stage?: 'TITLE_ABSTRACT' | 'FULL_TEXT';
+  protocolSnapshot?: {
+    version: string;
+    capturedAt: string;
+    researchQuestions: unknown[];
+    inclusionCriteria: unknown[];
+    exclusionCriteria: unknown[];
+  };
   paperTitle?: string;
   projectName?: string;
   instructions: string;
@@ -62,6 +80,9 @@ const updateAgentSchema = z.object({ name: z.string().trim().min(1).max(120).opt
 const connectAgentSchema = z.object({ agentId: z.string().trim().min(1).max(160).refine(value => !value.includes('/')) }).strict();
 const updateAccessSchema = z.object({ isActive: z.boolean() }).strict();
 const createTaskSchema = z.object({ paperId: z.string().trim().min(1).max(160), instructions: z.string().trim().max(5000).default('') }).strict();
+const createReviewerTaskSchema = createTaskSchema.extend({
+  stage: z.enum(['TITLE_ABSTRACT', 'FULL_TEXT']).default('TITLE_ABSTRACT'),
+});
 const submitResultSchema = z.object({
   decision: z.string().trim().min(1).max(100),
   reasoning: z.string().trim().min(1).max(16000),
@@ -88,8 +109,20 @@ const publicAccess = (access: ProjectAccess) => ({
   updatedAt: access.updatedAt,
   createdBy: access.createdBy,
 });
+const leaderTaskProgress = (task: AgentTask, agentName: string) => ({
+  id: task.id,
+  agentId: task.agentId,
+  agentName,
+  projectId: task.projectId,
+  paperId: task.paperId,
+  paperTitle: task.paperTitle,
+  status: task.status,
+  createdAt: task.createdAt,
+  completedAt: task.completedAt,
+});
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 const accessIdForProject = (projectId: string) => hash(projectId);
+const accessIdForReviewer = (projectId: string, reviewerId: string) => hash(`${projectId}:${reviewerId}`);
 const issueToken = (agentId: string, accessId: string) => `slrp_${agentId}.${accessId}.${randomBytes(32).toString('base64url')}`;
 const encryptionKey = () => {
   const raw = env.AGENT_TOKEN_ENCRYPTION_KEY?.trim() || '';
@@ -136,18 +169,30 @@ const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
 const agentRef = (id: string) => agents.doc(id);
 const accessRef = (agentId: string, accessId: string) => agentRef(agentId).collection('projectAccess').doc(accessId);
 const projectAccessRef = (agentId: string, projectId: string) => accessRef(agentId, accessIdForProject(projectId));
+const reviewerAccessRef = (agentId: string, projectId: string, reviewerId: string) =>
+  accessRef(agentId, accessIdForReviewer(projectId, reviewerId));
+const reviewerWorkspaceRef = (projectId: string, reviewerId: string) =>
+  db.collection('projects').doc(projectId).collection('reviewerAiWorkspaces').doc(reviewerId);
 const taskRef = (agentId: string, taskId: string) => agentRef(agentId).collection('tasks').doc(taskId);
 
-async function listTasks(agentId: string, query: Request['query'], projectId?: string) {
+async function listTasks(agentId: string, query: Request['query'], projectId?: string, reviewerId?: string) {
   const limitValue = Number(query.limit || 50);
   if (!Number.isInteger(limitValue) || limitValue < 1 || limitValue > 100) throw new BadRequestError('limit must be between 1 and 100');
   const tasks = agentRef(agentId).collection('tasks');
   // An equality-only project query uses the automatic single-field index.
-  let itemsQuery = (projectId ? tasks.where('projectId', '==', projectId) : tasks.orderBy('createdAt', 'desc')).limit(limitValue + 1);
+  let itemsQuery: Query = projectId
+    ? tasks.where('projectId', '==', projectId)
+    : tasks.orderBy('createdAt', 'desc');
+  if (reviewerId) itemsQuery = itemsQuery.where('reviewerId', '==', reviewerId);
+  itemsQuery = itemsQuery.limit(limitValue + 1);
   if (query.cursor) {
     if (typeof query.cursor !== 'string') throw new BadRequestError('Invalid cursor');
     const cursor = await taskRef(agentId, query.cursor).get();
-    if (!cursor.exists || (projectId && cursor.data()?.projectId !== projectId)) throw new BadRequestError('Invalid cursor');
+    if (!cursor.exists
+      || (projectId && cursor.data()?.projectId !== projectId)
+      || (reviewerId && cursor.data()?.reviewerId !== reviewerId)) {
+      throw new BadRequestError('Invalid cursor');
+    }
     itemsQuery = itemsQuery.startAfter(cursor);
   }
   const snapshot = await itemsQuery.get();
@@ -201,7 +246,9 @@ async function hydrateTaskPage(projectId: string, tasks: AgentTask[]) {
       const paper = papersById.get(task.paperId);
       return {
         ...task,
-        markdownPath: `/api/agent/v1/tasks/${task.id}/markdown`,
+        ...(task.stage === 'FULL_TEXT' || !task.stage
+          ? { markdownPath: `/api/agent/v1/tasks/${task.id}/markdown` }
+          : {}),
         paper: {
           id: task.paperId,
           title: paper?.title || task.paperTitle || '',
@@ -236,9 +283,35 @@ async function getTask(agentId: string, taskId: string): Promise<AgentTask> {
   return snapshot.data() as AgentTask;
 }
 
+async function reviewerHasPaperAssignment(projectId: string, paperId: string, reviewerId: string): Promise<boolean> {
+  const projectRef = db.collection('projects').doc(projectId);
+  const [assignment, member] = await Promise.all([
+    projectRef.collection('reviewProcessPapers').doc(paperId).get(),
+    projectRef.collection('members').doc(reviewerId).get(),
+  ]);
+  const data = assignment.data() || {};
+  const reviewerIds = Array.isArray(data.reviewerIds)
+    ? data.reviewerIds
+    : Array.isArray(data.memberIds)
+      ? data.memberIds
+      : [];
+  return assignment.exists
+    && member.exists
+    && normalizeProjectRole(member.data()?.role) === 'REVIEWER'
+    && reviewerIds.some(id => String(id) === reviewerId);
+}
+
 async function getScopedTask(req: AgentRequest, taskId: string): Promise<AgentTask> {
   const task = await getTask(req.agent!.id, taskId);
-  if (task.projectId !== req.projectAccess!.projectId) throw new NotFoundError('Task not found');
+  if (task.projectId !== req.projectAccess!.projectId
+    || (req.projectAccess!.reviewerId
+      ? task.reviewerId !== req.projectAccess!.reviewerId
+      : Boolean(task.reviewerId))) {
+    throw new NotFoundError('Task not found');
+  }
+  if (task.reviewerId && !await reviewerHasPaperAssignment(task.projectId, task.paperId, task.reviewerId)) {
+    throw new NotFoundError('Task not found');
+  }
   return task;
 }
 
@@ -254,9 +327,11 @@ export const requireAgentToken = async (req: AgentRequest, _res: Response, next:
     const candidate = Buffer.from(hash(match[1]), 'hex');
     const expected = Buffer.from(access?.tokenHash || '0'.repeat(64), 'hex');
     if (!agent?.isActive || !access?.isActive || access.agentId !== agent.id || access.id !== match[3]
-      || accessIdForProject(access.projectId) !== access.id
+      || (access.reviewerId
+        ? accessIdForReviewer(access.projectId, access.reviewerId) !== access.id
+        : accessIdForProject(access.projectId) !== access.id)
       || expected.length !== candidate.length || !timingSafeEqual(expected, candidate)) {
-      throw new UnauthorizedError('Invalid or inactive agent token');
+      throw new UnauthorizedError('Agent token is invalid or no longer active. Copy the current token from the reviewer AI workspace and update the MCP connection.');
     }
     req.agent = agent;
     req.projectAccess = access;
@@ -296,6 +371,229 @@ adminAgentRoutes.patch('/:agentId', wrap(async (req, res) => {
 export const projectAgentRoutes = Router({ mergeParams: true });
 projectAgentRoutes.use(requireAuth, requireProjectRole('OWNER'));
 
+/** Reviewer-owned AI workspace. Agent access and tasks are isolated by project + reviewer. */
+export const reviewerAgentRoutes = Router({ mergeParams: true });
+reviewerAgentRoutes.use(requireAuth, requireProjectRole('REVIEWER'));
+
+const reviewerUid = (req: AuthenticatedRequest) => {
+  if (req.projectContext?.role !== 'REVIEWER' || !req.user?.uid) {
+    throw new ForbiddenError('The AI review workspace is available to project reviewers only');
+  }
+  return req.user.uid;
+};
+
+async function getReviewerAccess(agentId: string, projectId: string, reviewerId: string): Promise<ProjectAccess> {
+  const snapshot = await reviewerAccessRef(agentId, projectId, reviewerId).get();
+  if (!snapshot.exists) throw new NotFoundError('Agent is not connected to this reviewer workspace');
+  const workspace = await reviewerWorkspaceRef(projectId, reviewerId).get();
+  if (workspace.exists && workspace.data()?.selectedAgentId !== agentId) {
+    throw new NotFoundError('This agent is no longer selected for the reviewer workspace');
+  }
+  return snapshot.data() as ProjectAccess;
+}
+
+reviewerAgentRoutes.get('/agents', wrap(async (req: AuthenticatedRequest, res) => {
+  const reviewerId = reviewerUid(req);
+  const projectId = req.params.projectId;
+  const [catalog, workspaceSnapshot] = await Promise.all([
+    agents.get(),
+    reviewerWorkspaceRef(projectId, reviewerId).get(),
+  ]);
+  let entries = await Promise.all(catalog.docs.map(async doc => {
+    const agent = doc.data() as Agent;
+    const accessSnapshot = await reviewerAccessRef(agent.id, projectId, reviewerId).get();
+    return { agent: publicAgent(agent), access: accessSnapshot.exists ? publicAccess(accessSnapshot.data() as ProjectAccess) : null };
+  }));
+  const workspace = workspaceSnapshot.exists ? workspaceSnapshot.data() as ReviewerAgentWorkspace : null;
+  let selectedAgentId = workspace?.selectedAgentId || null;
+  if (!selectedAgentId || !entries.some(entry => entry.agent.id === selectedAgentId && entry.access)) {
+    const mostRecentlyUpdated = (candidates: typeof entries) => [...candidates]
+      .sort((a, b) => (b.access?.updatedAt || '').localeCompare(a.access?.updatedAt || ''))[0]?.agent.id || null;
+    selectedAgentId = mostRecentlyUpdated(entries.filter(entry => entry.access?.isActive))
+      || mostRecentlyUpdated(entries.filter(entry => entry.access));
+  }
+
+  const staleEntries = entries.filter(entry => entry.access?.isActive && entry.agent.id !== selectedAgentId);
+  if (staleEntries.length) {
+    const batch = db.batch();
+    const updatedAt = new Date().toISOString();
+    for (const entry of staleEntries) {
+      batch.update(reviewerAccessRef(entry.agent.id, projectId, reviewerId), { isActive: false, updatedAt });
+      entry.access = { ...entry.access!, isActive: false, updatedAt };
+    }
+    await batch.commit();
+  }
+  if (workspace?.selectedAgentId !== selectedAgentId) {
+    await reviewerWorkspaceRef(projectId, reviewerId).set({ reviewerId, projectId, selectedAgentId, updatedAt: new Date().toISOString() });
+  }
+  resSetNoStore(res);
+  send(res, { agents: entries, selectedAgentId });
+}));
+
+reviewerAgentRoutes.post('/agents', wrap(async (req: AuthenticatedRequest, res) => {
+  const reviewerId = reviewerUid(req);
+  const { agentId } = parse(connectAgentSchema, req.body);
+  const agent = await getAgent(agentId);
+  if (!agent.isActive) throw new ConflictError('This agent is disabled in the system catalog');
+  const projectId = req.params.projectId;
+  const project = await db.collection('projects').doc(projectId).get();
+  if (!project.exists) throw new NotFoundError('Project not found');
+  const ref = reviewerAccessRef(agentId, projectId, reviewerId);
+  const workspaceRef = reviewerWorkspaceRef(projectId, reviewerId);
+  const catalog = await agents.get();
+  const otherAccessRefs = catalog.docs
+    .filter(doc => doc.id !== agentId)
+    .map(doc => reviewerAccessRef(doc.id, projectId, reviewerId));
+  const now = new Date().toISOString();
+  const connected = await db.runTransaction(async transaction => {
+    const [workspaceSnapshot, targetAccessSnapshot, ...otherAccessSnapshots] = await Promise.all([
+      transaction.get(workspaceRef),
+      transaction.get(ref),
+      ...otherAccessRefs.map(accessRef => transaction.get(accessRef)),
+    ]);
+    const currentAgentId = workspaceSnapshot.exists
+      ? String(workspaceSnapshot.data()?.selectedAgentId || '')
+      : '';
+    otherAccessSnapshots.forEach((snapshot, index) => {
+      if (snapshot.exists && snapshot.data()?.isActive) {
+        transaction.update(otherAccessRefs[index], { isActive: false, updatedAt: now });
+      }
+    });
+
+    if (currentAgentId === agentId && targetAccessSnapshot.exists && targetAccessSnapshot.data()?.isActive) {
+      transaction.set(workspaceRef, { reviewerId, projectId, selectedAgentId: agentId, updatedAt: now });
+      return { access: targetAccessSnapshot.data() as ProjectAccess, accessToken: null as string | null, created: false };
+    }
+
+    const existingAccess = targetAccessSnapshot.exists ? targetAccessSnapshot.data() as ProjectAccess : null;
+    const issuedToken = issueToken(agentId, ref.id);
+    const access: ProjectAccess = {
+      id: ref.id, agentId, projectId, reviewerId,
+      projectName: project.data()?.name || project.data()?.title || projectId,
+      isActive: true,
+      tokenHash: hash(issuedToken),
+      tokenCiphertext: encryptToken(`${agentId}:${ref.id}`, issuedToken),
+      createdAt: existingAccess?.createdAt || now,
+      updatedAt: now,
+      createdBy: existingAccess?.createdBy || reviewerId,
+    };
+    transaction.set(ref, access);
+    transaction.set(workspaceRef, { reviewerId, projectId, selectedAgentId: agentId, updatedAt: now });
+    return { access, accessToken: issuedToken, created: true };
+  });
+  resSetNoStore(res);
+  send(res, {
+    access: publicAccess(connected.access),
+    accessToken: connected.accessToken || decryptToken(connected.access),
+  }, connected.created ? 201 : 200);
+}));
+
+reviewerAgentRoutes.get('/agents/:agentId/token', wrap(async (req: AuthenticatedRequest, res) => {
+  const access = await getReviewerAccess(req.params.agentId, req.params.projectId, reviewerUid(req));
+  resSetNoStore(res);
+  send(res, { accessToken: decryptToken(access) });
+}));
+
+reviewerAgentRoutes.post('/agents/:agentId/rotate-token', wrap(async (req: AuthenticatedRequest, res) => {
+  const access = await getReviewerAccess(req.params.agentId, req.params.projectId, reviewerUid(req));
+  const accessToken = issueToken(access.agentId, access.id);
+  await reviewerAccessRef(access.agentId, access.projectId, access.reviewerId!).update({
+    tokenHash: hash(accessToken),
+    tokenCiphertext: encryptToken(`${access.agentId}:${access.id}`, accessToken),
+    updatedAt: new Date().toISOString(),
+  });
+  resSetNoStore(res);
+  send(res, { access: publicAccess(await getReviewerAccess(access.agentId, access.projectId, access.reviewerId!)), accessToken });
+}));
+
+reviewerAgentRoutes.patch('/agents/:agentId', wrap(async (req: AuthenticatedRequest, res) => {
+  const reviewerId = reviewerUid(req);
+  const changes = parse(updateAccessSchema, req.body);
+  const access = await getReviewerAccess(req.params.agentId, req.params.projectId, reviewerId);
+  const rotatedToken = changes.isActive ? null : issueToken(access.agentId, access.id);
+  await reviewerAccessRef(access.agentId, access.projectId, reviewerId).update({
+    ...changes,
+    ...(rotatedToken ? {
+      tokenHash: hash(rotatedToken),
+      tokenCiphertext: encryptToken(`${access.agentId}:${access.id}`, rotatedToken),
+    } : {}),
+    updatedAt: new Date().toISOString(),
+  });
+  send(res, publicAccess(await getReviewerAccess(access.agentId, access.projectId, reviewerId)));
+}));
+
+reviewerAgentRoutes.get('/agents/:agentId/tasks', wrap(async (req: AuthenticatedRequest, res) => {
+  const reviewerId = reviewerUid(req);
+  await getReviewerAccess(req.params.agentId, req.params.projectId, reviewerId);
+  send(res, await listTasks(req.params.agentId, req.query, req.params.projectId, reviewerId));
+}));
+
+reviewerAgentRoutes.post('/agents/:agentId/tasks', wrap(async (req: AuthenticatedRequest, res) => {
+  const reviewerId = reviewerUid(req);
+  const input = parse(createReviewerTaskSchema, req.body);
+  const projectId = req.params.projectId;
+  const agent = await getAgent(req.params.agentId);
+  const access = await getReviewerAccess(agent.id, projectId, reviewerId);
+  if (!agent.isActive || !access.isActive) throw new ConflictError('Agent access is disabled');
+  const projectRef = db.collection('projects').doc(projectId);
+  const [project, protocol, paper] = await Promise.all([
+    projectRef.get(),
+    projectRef.collection('protocol').doc('main').get(),
+    projectRef.collection('papers').doc(input.paperId).get(),
+  ]);
+  if (!project.exists || !paper.exists) throw new NotFoundError('Project or paper not found');
+  if (!await reviewerHasPaperAssignment(projectId, input.paperId, reviewerId)) {
+    throw new ForbiddenError('You can only send papers assigned to you for AI review');
+  }
+  const ref = agentRef(agent.id).collection('tasks').doc();
+  const protocolData = protocol.data() || {};
+  const capturedAt = new Date().toISOString();
+  const task: AgentTask = {
+    id: ref.id, agentId: agent.id, projectId, reviewerId, stage: input.stage, paperId: input.paperId,
+    protocolSnapshot: {
+      version: String(protocolData.version || protocolData.updatedAt || protocolData.createdAt || 'unversioned'),
+      capturedAt,
+      researchQuestions: protocolData.researchQuestions || [],
+      inclusionCriteria: protocolData.inclusionCriteria || [],
+      exclusionCriteria: protocolData.exclusionCriteria || [],
+    },
+    projectName: project.data()?.name || project.data()?.title || projectId,
+    paperTitle: paper.data()?.title || paper.data()?.pdfFileName || input.paperId,
+    instructions: input.instructions ?? '', status: 'ASSIGNED', createdAt: capturedAt, createdBy: reviewerId,
+  };
+  await ref.create(task);
+  send(res, task, 201);
+}));
+
+reviewerAgentRoutes.delete('/agents/:agentId/tasks/:taskId', wrap(async (req: AuthenticatedRequest, res) => {
+  const reviewerId = reviewerUid(req);
+  await getReviewerAccess(req.params.agentId, req.params.projectId, reviewerId);
+  const task = await getTask(req.params.agentId, req.params.taskId);
+  if (task.projectId !== req.params.projectId || task.reviewerId !== reviewerId) throw new NotFoundError('Task not found');
+  if (task.status === 'COMPLETED') throw new ConflictError('Completed AI review tasks cannot be removed');
+  await taskRef(req.params.agentId, req.params.taskId).delete();
+  res.status(204).end();
+}));
+
+reviewerAgentRoutes.get('/tasks', wrap(async (req: AuthenticatedRequest, res) => {
+  const reviewerId = reviewerUid(req);
+  const rawPaperIds = req.query.paperIds;
+  if (typeof rawPaperIds !== 'string') throw new BadRequestError('paperIds is required');
+  const paperIds = [...new Set(rawPaperIds.split(',').map(id => id.trim()).filter(Boolean))];
+  if (!paperIds.length || paperIds.length > 30 || paperIds.some(id => id.includes('/'))) {
+    throw new BadRequestError('paperIds must contain between 1 and 30 valid paper IDs');
+  }
+  const catalog = await agents.get();
+  const groupedTasks = await Promise.all(catalog.docs.map(async doc => {
+    const agent = doc.data() as Agent;
+    const snapshot = await agentRef(agent.id).collection('tasks').where('paperId', 'in', paperIds).limit(100).get();
+    return snapshot.docs.map(taskDoc => taskDoc.data() as AgentTask)
+      .filter(task => task.projectId === req.params.projectId && task.reviewerId === reviewerId)
+      .map(task => ({ ...task, agentName: agent.name }));
+  }));
+  send(res, groupedTasks.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+}));
+
 projectAgentRoutes.get('/', wrap(async (req, res) => {
   const projectId = req.params.projectId;
   const catalog = await agents.get();
@@ -323,102 +621,69 @@ projectAgentRoutes.get('/tasks', wrap(async (req, res) => {
     return snapshot.docs
       .map(taskDoc => taskDoc.data() as AgentTask)
       .filter(task => task.projectId === req.params.projectId)
-      .map(task => ({ ...task, agentName: agent.name }));
+      .map(task => leaderTaskProgress(task, agent.name));
   }));
   send(res, groupedTasks.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
 }));
 
 projectAgentRoutes.post('/', wrap(async (req: AuthenticatedRequest, res) => {
-  const { agentId } = parse(connectAgentSchema, req.body);
-  const agent = await getAgent(agentId);
-  if (!agent.isActive) throw new ConflictError('This agent is disabled in the system catalog');
-  const projectId = req.params.projectId;
-  const project = await db.collection('projects').doc(projectId).get();
-  if (!project.exists) throw new NotFoundError('Project not found');
-  const ref = projectAccessRef(agentId, projectId);
-  if ((await ref.get()).exists) throw new ConflictError('Agent is already connected to this project');
-  const accessToken = issueToken(agentId, ref.id);
-  const now = new Date().toISOString();
-  const access: ProjectAccess = {
-    id: ref.id, agentId, projectId,
-    projectName: project.data()?.name || project.data()?.title || projectId,
-    isActive: true, tokenHash: hash(accessToken), tokenCiphertext: encryptToken(`${agentId}:${ref.id}`, accessToken),
-    createdAt: now, updatedAt: now, createdBy: req.user!.uid,
-  };
-  try {
-    await ref.create(access);
-  } catch (error) {
-    if ((error as { code?: number }).code === 6) throw new ConflictError('Agent is already connected to this project');
-    throw error;
-  }
-  resSetNoStore(res);
-  send(res, { access: publicAccess(access), accessToken }, 201);
+  void req; void res;
+  throw new ForbiddenError('Connect AI agents from the assigned reviewer workspace');
 }));
 
 projectAgentRoutes.get('/:agentId/token', wrap(async (req, res) => {
-  resSetNoStore(res);
-  const access = await getProjectAccess(req.params.agentId, req.params.projectId);
-  send(res, { accessToken: decryptToken(access) });
+  void req; void res;
+  throw new ForbiddenError('Agent credentials are managed by each reviewer in their workspace');
 }));
 
 projectAgentRoutes.post('/:agentId/rotate-token', wrap(async (req, res) => {
-  const access = await getProjectAccess(req.params.agentId, req.params.projectId);
-  const accessToken = issueToken(access.agentId, access.id);
-  await projectAccessRef(access.agentId, access.projectId).update({
-    tokenHash: hash(accessToken),
-    tokenCiphertext: encryptToken(`${access.agentId}:${access.id}`, accessToken),
-    updatedAt: new Date().toISOString(),
-  });
-  resSetNoStore(res);
-  send(res, { access: publicAccess(await getProjectAccess(access.agentId, access.projectId)), accessToken });
+  void req; void res;
+  throw new ForbiddenError('Agent credentials are managed by each reviewer in their workspace');
 }));
 
 projectAgentRoutes.patch('/:agentId', wrap(async (req, res) => {
-  const changes = parse(updateAccessSchema, req.body);
-  const access = await getProjectAccess(req.params.agentId, req.params.projectId);
-  await projectAccessRef(access.agentId, access.projectId).update({ ...changes, updatedAt: new Date().toISOString() });
-  send(res, publicAccess(await getProjectAccess(access.agentId, access.projectId)));
+  void req; void res;
+  throw new ForbiddenError('Agent access is managed by each reviewer in their workspace');
 }));
 
 projectAgentRoutes.get('/:agentId/tasks', wrap(async (req, res) => {
-  await getAgent(req.params.agentId);
+  const agent = await getAgent(req.params.agentId);
   await getProjectAccess(req.params.agentId, req.params.projectId);
-  send(res, await listTasks(req.params.agentId, req.query, req.params.projectId));
+  const page = await listTasks(req.params.agentId, req.query, req.params.projectId);
+  send(res, {
+    ...page,
+    items: page.items.map(task => leaderTaskProgress(task, agent.name)),
+  });
 }));
 
 projectAgentRoutes.post('/:agentId/tasks', wrap(async (req: AuthenticatedRequest, res) => {
-  const input = parse(createTaskSchema, req.body);
-  const projectId = req.params.projectId;
-  await getAgent(req.params.agentId);
-  const access = await getProjectAccess(req.params.agentId, projectId);
-  if (!access.isActive) throw new ConflictError('Agent access is disabled for this project');
-  const projectRef = db.collection('projects').doc(projectId);
-  const [project, paper] = await Promise.all([projectRef.get(), projectRef.collection('papers').doc(input.paperId).get()]);
-  if (!project.exists || !paper.exists) throw new NotFoundError('Project or paper not found');
-  const ref = agentRef(req.params.agentId).collection('tasks').doc();
-  const task: AgentTask = {
-    id: ref.id, agentId: req.params.agentId, projectId, paperId: input.paperId,
-    projectName: project.data()?.name || project.data()?.title || projectId,
-    paperTitle: paper.data()?.title || paper.data()?.pdfFileName || input.paperId,
-    instructions: input.instructions || '', status: 'ASSIGNED', createdAt: new Date().toISOString(), createdBy: req.user!.uid,
-  };
-  await ref.create(task);
-  send(res, task, 201);
+  void req; void res;
+  throw new ForbiddenError('Assign AI review tasks from the assigned reviewer workspace');
 }));
 
 projectAgentRoutes.delete('/:agentId/tasks/:taskId', wrap(async (req, res) => {
-  const task = await getTask(req.params.agentId, req.params.taskId);
-  if (task.projectId !== req.params.projectId) throw new NotFoundError('Task not found');
-  await taskRef(req.params.agentId, req.params.taskId).delete();
-  res.status(204).end();
+  void req; void res;
+  throw new ForbiddenError('Manage AI review tasks from the assigned reviewer workspace');
 }));
 
 export const externalAgentRoutes = Router();
 externalAgentRoutes.use(requireAgentToken);
 
 externalAgentRoutes.get('/tasks', wrap(async (req: AgentRequest, res) => {
-  const page = await listTasks(req.agent!.id, req.query, req.projectAccess!.projectId);
-  const enrichedPage = await hydrateTaskPage(req.projectAccess!.projectId, page.items);
+  const page = await listTasks(
+    req.agent!.id,
+    req.query,
+    req.projectAccess!.projectId,
+    req.projectAccess!.reviewerId,
+  );
+  const scopedItems = req.projectAccess!.reviewerId
+    ? (await Promise.all(page.items.map(async task => ({
+      task,
+      assigned: task.reviewerId === req.projectAccess!.reviewerId
+        && await reviewerHasPaperAssignment(task.projectId, task.paperId, req.projectAccess!.reviewerId!),
+    })))).filter(entry => entry.assigned).map(entry => entry.task)
+    : page.items.filter(task => !task.reviewerId);
+  const enrichedPage = await hydrateTaskPage(req.projectAccess!.projectId, scopedItems);
   send(res, { ...page, ...enrichedPage });
 }));
 
@@ -438,13 +703,18 @@ externalAgentRoutes.get('/tasks/:taskId', wrap(async (req: AgentRequest, res) =>
   const projectData = project.data() || {};
   const protocolData = protocol.data() || {};
   send(res, {
-    task: { ...task, markdownPath: `/api/agent/v1/tasks/${task.id}/markdown` },
+    task: {
+      ...task,
+      ...(task.stage === 'FULL_TEXT' || !task.stage
+        ? { markdownPath: `/api/agent/v1/tasks/${task.id}/markdown` }
+        : {}),
+    },
     project: {
       id: task.projectId,
       name: projectData.name || projectData.title || '',
-      researchQuestions: protocolData.researchQuestions || projectData.researchQuestions || [],
-      inclusionCriteria: protocolData.inclusionCriteria || projectData.inclusionCriteria || [],
-      exclusionCriteria: protocolData.exclusionCriteria || projectData.exclusionCriteria || [],
+      researchQuestions: task.protocolSnapshot?.researchQuestions || protocolData.researchQuestions || projectData.researchQuestions || [],
+      inclusionCriteria: task.protocolSnapshot?.inclusionCriteria || protocolData.inclusionCriteria || projectData.inclusionCriteria || [],
+      exclusionCriteria: task.protocolSnapshot?.exclusionCriteria || protocolData.exclusionCriteria || projectData.exclusionCriteria || [],
     },
     paper: {
       id: task.paperId, title: paper.title, abstract: paper.abstract || '', authors: paper.authors || [],
@@ -456,6 +726,9 @@ externalAgentRoutes.get('/tasks/:taskId', wrap(async (req: AgentRequest, res) =>
 
 externalAgentRoutes.get('/tasks/:taskId/markdown', wrap(async (req: AgentRequest, res) => {
   const task = await getScopedTask(req, req.params.taskId);
+  if (task.stage === 'TITLE_ABSTRACT') {
+    throw new ConflictError('Full-text is available only for FULL_TEXT review tasks', 'FULLTEXT_STAGE_REQUIRED');
+  }
   const snapshot = await db.collection('projects').doc(task.projectId).collection('papers').doc(task.paperId).get();
   if (!snapshot.exists) throw new NotFoundError('Assigned paper is unavailable');
   const paper = snapshot.data() as Paper;

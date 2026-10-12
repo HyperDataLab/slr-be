@@ -46,7 +46,7 @@ export const addMemberSchema = z.object({
   }),
   body: z.object({
     userId: z.string().min(1),
-    role: z.enum(['LECTURER', 'REVIEWER']),
+    role: z.literal('REVIEWER'),
     email: z.string().email().optional(),
   }),
 });
@@ -57,7 +57,7 @@ export const updateMemberRoleSchema = z.object({
     userId: z.string().min(1),
   }),
   body: z.object({
-    role: z.enum(['OWNER', 'LECTURER', 'REVIEWER']),
+    role: z.enum(['OWNER', 'REVIEWER']),
   }),
 });
 
