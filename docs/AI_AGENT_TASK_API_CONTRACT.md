@@ -158,7 +158,7 @@ Request body:
 }
 ```
 
-`decision` is a required non-empty string (maximum 100 characters). Recommended values are `INCLUDE`, `EXCLUDE`, or `UNCERTAIN`; align them with the project's screening workflow. `reasoning` is required (maximum 16,000 characters). `data` is optional and must be a JSON object. The complete body must not exceed 30 KB.
+`decision` is a required non-empty string (maximum 100 characters). Recommended values are `INCLUDE`, `EXCLUDE`, or `UNCERTAIN`; align them with the project's screening workflow. `reasoning` is required (maximum 16,000 characters) and serves as the agent's review reason/comment. `data` is optional and must be a JSON object. The complete body must not exceed 30 KB.
 
 Successful submission returns HTTP `200`, the updated task, and sets its status to `COMPLETED`. A completed task cannot be submitted again; the API returns `409`.
 

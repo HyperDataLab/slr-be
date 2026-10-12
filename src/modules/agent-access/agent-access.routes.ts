@@ -62,7 +62,11 @@ const updateAgentSchema = z.object({ name: z.string().trim().min(1).max(120).opt
 const connectAgentSchema = z.object({ agentId: z.string().trim().min(1).max(160).refine(value => !value.includes('/')) }).strict();
 const updateAccessSchema = z.object({ isActive: z.boolean() }).strict();
 const createTaskSchema = z.object({ paperId: z.string().trim().min(1).max(160), instructions: z.string().trim().max(5000).default('') }).strict();
-const submitResultSchema = z.object({ decision: z.string().trim().min(1).max(100), reasoning: z.string().trim().min(1).max(16000), data: z.record(z.unknown()).optional() }).strict();
+const submitResultSchema = z.object({
+  decision: z.string().trim().min(1).max(100),
+  reasoning: z.string().trim().min(1).max(16000),
+  data: z.record(z.unknown()).optional(),
+}).strict();
 
 const publicAgent = (agent: Agent) => ({
   id: agent.id,

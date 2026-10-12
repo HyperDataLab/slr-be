@@ -16,6 +16,10 @@ export class ScreeningService {
       comment?: string;
     }
   ): Promise<ScreeningDecision> {
+    if (data.decision === 'EXCLUDE' && !data.comment?.trim()) {
+      throw new BadRequestError('A reason/comment is required when excluding a paper');
+    }
+
     const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
     const decisionsQuery = paperRef.collection('screeningDecisions')
       .where('stage', '==', data.stage);
