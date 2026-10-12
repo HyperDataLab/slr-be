@@ -15,7 +15,7 @@ const router = Router();
 export const worksRouter = Router();
 const controller = new PaperImportController();
 
-const requireBodyProjectRole = (requiredRole: 'LECTURER') => {
+const requireBodyProjectRole = (requiredRole: 'OWNER') => {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const projectId = req.body?.projectId;
     if (typeof projectId !== 'string' || !projectId.trim()) {
@@ -45,12 +45,12 @@ const pdfBatchUpload = (req: AuthenticatedRequest, res: Response, next: NextFunc
 };
 
 router.use(requireAuth);
-router.post('/import/ris', paperImportUpload.single('file'), requireBodyProjectRole('LECTURER'), controller.importRisFile);
-router.post('/import/bibtex', paperImportUpload.single('file'), requireBodyProjectRole('LECTURER'), controller.importBibTexFile);
-router.post('/import/pdf', paperImportUpload.single('file'), requireBodyProjectRole('LECTURER'), controller.importPdfFile);
-router.post('/import/pdf/batch', pdfBatchUpload, requireBodyProjectRole('LECTURER'), controller.importPdfFiles);
-router.post('/import/doi', validate(doiImportSchema), requireBodyProjectRole('LECTURER'), controller.importByDoi);
-router.post('/import/cross-ref', validate(crossrefImportSchema), requireBodyProjectRole('LECTURER'), controller.importFromCrossref);
+router.post('/import/ris', paperImportUpload.single('file'), requireBodyProjectRole('OWNER'), controller.importRisFile);
+router.post('/import/bibtex', paperImportUpload.single('file'), requireBodyProjectRole('OWNER'), controller.importBibTexFile);
+router.post('/import/pdf', paperImportUpload.single('file'), requireBodyProjectRole('OWNER'), controller.importPdfFile);
+router.post('/import/pdf/batch', pdfBatchUpload, requireBodyProjectRole('OWNER'), controller.importPdfFiles);
+router.post('/import/doi', validate(doiImportSchema), requireBodyProjectRole('OWNER'), controller.importByDoi);
+router.post('/import/cross-ref', validate(crossrefImportSchema), requireBodyProjectRole('OWNER'), controller.importFromCrossref);
 
 worksRouter.use(requireAuth);
 worksRouter.get('/', validate(crossrefSearchSchema), controller.searchWorks);

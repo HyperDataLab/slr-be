@@ -303,9 +303,19 @@ export class StudySelectionService {
     includeDecisions = true,
     phase: ScreeningDecision['stage'] = 'TITLE_ABSTRACT',
   ) {
-    const rawDecisions = includeDecisions
-      ? await this.getDecisions(paper.projectId, paper.id)
-      : [];
+    const aiAnalysisRef = db
+      .collection('projects')
+      .doc(paper.projectId)
+      .collection('papers')
+      .doc(paper.id)
+      .collection('aiAnalysis')
+      .doc(phase === 'FULL_TEXT' ? '1' : '0');
+    const [rawDecisions, aiAnalysisDoc] = await Promise.all([
+      includeDecisions ? this.getDecisions(paper.projectId, paper.id) : Promise.resolve([]),
+      aiAnalysisRef.get(),
+    ]);
+    const aiRecommendation = aiAnalysisDoc.exists ? aiAnalysisDoc.data()?.recommendation : null;
+    const aiReviewSubmitted = [0, 1, 2, '0', '1', '2'].includes(aiRecommendation);
 
     const assignedReviewersList = [
       ...((paper.assignedReviewers || []) as Array<{
@@ -409,6 +419,7 @@ export class StudySelectionService {
         comment: decision.comment || null,
         decidedAt: decision.updatedAt || decision.createdAt,
       })),
+      aiReviewSubmitted,
       resolution: paper.conflictResolvedBy
         ? {
             id: `${paper.id}_resolution`,

@@ -17,6 +17,6 @@ router.get('/templates', requireProjectRole('MEMBER'), controller.listTemplates)
 router.post('/templates', requireProjectRole('OWNER'), validate(createExtractionTemplateSchema), controller.createTemplate);
 
 router.get('/papers/:paperId', requireProjectRole('MEMBER'), controller.getRecords);
-router.post('/papers/:paperId', requireProjectRole('LECTURER'), validate(submitExtractionRecordSchema), controller.submitRecord);
+router.post('/papers/:paperId', requireProjectRole('REVIEWER'), validate(submitExtractionRecordSchema), controller.submitRecord);
 
 export default router;

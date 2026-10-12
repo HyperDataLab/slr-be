@@ -8,6 +8,6 @@ const controller = new SearchController();
 
 router.use(requireAuth);
 
-router.get('/semantic-scholar', requireProjectRole('LECTURER'), controller.search);
+router.get('/semantic-scholar', requireProjectRole('OWNER'), controller.search);
 
 export default router;

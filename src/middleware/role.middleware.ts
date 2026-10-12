@@ -3,7 +3,7 @@ import { db } from '../config/firebase.js';
 import { ForbiddenError, NotFoundError } from '../shared/errors/app-error.js';
 import { AuthenticatedRequest } from '../shared/types/common.types.js';
 
-export type ProjectRole = 'OWNER' | 'LECTURER' | 'REVIEWER';
+export type ProjectRole = 'OWNER' | 'REVIEWER';
 export type RequiredProjectRole = ProjectRole | 'MEMBER';
 
 /** Convert legacy project roles without granting permissions to unknown values. */
@@ -11,10 +11,14 @@ export const normalizeProjectRole = (role: unknown): ProjectRole | null => {
   switch (String(role || '').trim().toUpperCase()) {
     case 'OWNER':
     case 'ADMIN': // Legacy project admins become project owners.
+    case 'LEADER':
+    case '1':
       return 'OWNER';
     case 'LECTURER':
-      return 'LECTURER';
+    case 'MEMBER':
+    case '2':
     case 'REVIEWER':
+    case '3':
       return 'REVIEWER';
     default:
       return null;

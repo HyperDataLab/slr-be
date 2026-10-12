@@ -12,7 +12,7 @@ const controller = new PaperPoolController();
 const router = Router({ mergeParams: true });
 const topLevelRouter = Router();
 
-const requireBodyProjectRole = (requiredRole: 'LECTURER') => {
+const requireBodyProjectRole = (requiredRole: 'OWNER') => {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const projectId = req.body?.projectId || req.body?.[0]?.projectId;
     if (typeof projectId !== 'string' || !projectId.trim()) {
@@ -23,7 +23,7 @@ const requireBodyProjectRole = (requiredRole: 'LECTURER') => {
   };
 };
 
-const requireSearchSourceRole = (requiredRole: 'LECTURER') => {
+const requireSearchSourceRole = (requiredRole: 'OWNER') => {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const snapshot = await db
@@ -51,17 +51,17 @@ router.get('/sources', requireProjectRole('MEMBER'), controller.listSources);
 router.get('/filter-metadata', requireProjectRole('MEMBER'), controller.getFilterMetadata);
 router.get('/filter-settings', requireProjectRole('MEMBER'), controller.listFilterSettings);
 router.get('/filter-settings/:filterId', requireProjectRole('MEMBER'), controller.getFilterSetting);
-router.post('/filter-settings', requireProjectRole('LECTURER'), validate(filterSettingSchema), controller.createFilterSetting);
-router.put('/filter-settings/:filterId', requireProjectRole('LECTURER'), validate(filterSettingSchema), controller.updateFilterSetting);
-router.delete('/filter-settings/:filterId', requireProjectRole('LECTURER'), controller.deleteFilterSetting);
+router.post('/filter-settings', requireProjectRole('OWNER'), validate(filterSettingSchema), controller.createFilterSetting);
+router.put('/filter-settings/:filterId', requireProjectRole('OWNER'), validate(filterSettingSchema), controller.updateFilterSetting);
+router.delete('/filter-settings/:filterId', requireProjectRole('OWNER'), controller.deleteFilterSetting);
 
 topLevelRouter.use(['/master-sources', '/search-sources'], requireAuth);
 topLevelRouter.get('/master-sources/available', controller.listAvailableMasterSources);
-topLevelRouter.post('/search-sources', validate(searchSourceSchema), requireBodyProjectRole('LECTURER'), controller.upsertSource);
-topLevelRouter.post('/search-sources/bulk', validate(searchSourceBulkSchema), requireBodyProjectRole('LECTURER'), controller.bulkUpsertSources);
+topLevelRouter.post('/search-sources', validate(searchSourceSchema), requireBodyProjectRole('OWNER'), controller.upsertSource);
+topLevelRouter.post('/search-sources/bulk', validate(searchSourceBulkSchema), requireBodyProjectRole('OWNER'), controller.bulkUpsertSources);
 topLevelRouter.put(
   '/search-sources/:sourceId/strategies',
-  requireSearchSourceRole('LECTURER'),
+  requireSearchSourceRole('OWNER'),
   controller.updateStrategies,
 );
 

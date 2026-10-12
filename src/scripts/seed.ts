@@ -1166,7 +1166,7 @@ export async function seedDatabase() {
 
   await p2Ref.collection('members').doc('leader_user').set({
     userId: 'leader_user',
-    role: 'LECTURER',
+    role: 'REVIEWER',
     email: 'leader@slr.local',
     fullName: 'Dr. Alex Morgan',
     userName: 'leader',
@@ -1276,7 +1276,7 @@ export async function seedDatabase() {
 
   await p3Ref.collection('members').doc('leader_user').set({
     userId: 'leader_user',
-    role: 'LECTURER',
+    role: 'REVIEWER',
     email: 'leader@slr.local',
     fullName: 'Dr. Alex Morgan',
     userName: 'leader',

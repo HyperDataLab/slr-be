@@ -11,7 +11,7 @@ const controller = new SynthesisController();
 router.use(requireAuth);
 
 router.get('/themes', requireProjectRole('MEMBER'), controller.listThemes);
-router.post('/themes', requireProjectRole('LECTURER'), validate(createThemeSchema), controller.createTheme);
-router.post('/themes/:themeId/evidence', requireProjectRole('LECTURER'), validate(addEvidenceSchema), controller.addEvidence);
+router.post('/themes', requireProjectRole('REVIEWER'), validate(createThemeSchema), controller.createTheme);
+router.post('/themes/:themeId/evidence', requireProjectRole('REVIEWER'), validate(addEvidenceSchema), controller.addEvidence);
 
 export default router;
