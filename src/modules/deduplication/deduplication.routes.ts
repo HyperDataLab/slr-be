@@ -11,7 +11,7 @@ router.use(requireAuth);
 
 duplicatePairsRouter.use(requireAuth);
 duplicatePairsRouter.get('/duplicate-pairs', requireProjectRole('MEMBER'), controller.listPairs);
-duplicatePairsRouter.patch('/duplicate-pairs/:pairId/resolve', requireProjectRole('LECTURER'), controller.resolvePair);
-router.post('/run', requireProjectRole('LECTURER'), controller.run);
+duplicatePairsRouter.patch('/duplicate-pairs/:pairId/resolve', requireProjectRole('REVIEWER'), controller.resolvePair);
+router.post('/run', requireProjectRole('OWNER'), controller.run);
 
 export default router;

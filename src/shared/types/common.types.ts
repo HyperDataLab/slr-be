@@ -32,7 +32,7 @@ export interface AuthenticatedUser {
 
 export interface ProjectContext {
   projectId: string;
-  role: 'OWNER' | 'LECTURER' | 'REVIEWER';
+  role: 'OWNER' | 'REVIEWER';
 }
 
 export interface AuthenticatedRequest extends Request {

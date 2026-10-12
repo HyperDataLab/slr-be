@@ -44,7 +44,6 @@ export function getActivatedProjectStatus(status: ProjectData['status']): Projec
 
 const PROJECT_ROLE_NUMBERS: Record<ProjectRole, number> = {
   OWNER: 1,
-  LECTURER: 2,
   REVIEWER: 3,
 };
 

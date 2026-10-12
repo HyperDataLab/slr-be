@@ -62,13 +62,13 @@ const candidatePapersController = new CandidatePapersController();
 const reviewProcessesController = new ReviewProcessesController();
 const masterSourcesController = new MasterSourcesController();
 
-const requireLecturerForFulltext = (
+const requireLeaderForFulltext = (
   req: AuthenticatedRequest,
   res: Response,
   next: NextFunction,
 ) => {
   req.params.projectId = String(req.body?.ProjectId || req.body?.projectId || req.query?.projectId || '');
-  return requireProjectRole('LECTURER')(req, res, next);
+  return requireProjectRole('OWNER')(req, res, next);
 };
 
 const router = Router();
@@ -116,11 +116,11 @@ router.use('/works', paperWorksRoutes);
 router.use('/', paperPoolTopLevelRoutes);
 
 // Fulltext upload endpoint (matches Frontend studySelectionService)
-router.post('/paper-fulltext/upload', requireAuth, upload.single('File'), requireLecturerForFulltext, paperFulltextController.uploadPdf);
-router.post('/paper-fulltext/upload-pdf', requireAuth, upload.single('file'), requireLecturerForFulltext, paperFulltextController.uploadPdf);
-router.post('/paper-fulltext/upload-signature', requireAuth, requireLecturerForFulltext, paperFulltextController.getUploadSignature);
-router.post('/paper-fulltext/finalize-upload', requireAuth, requireLecturerForFulltext, paperFulltextController.finalizeUpload);
-router.post('/paper-fulltext/:paperId/extract-metadata', requireAuth, requireLecturerForFulltext, paperFulltextController.extractMetadata);
+router.post('/paper-fulltext/upload', requireAuth, upload.single('File'), requireLeaderForFulltext, paperFulltextController.uploadPdf);
+router.post('/paper-fulltext/upload-pdf', requireAuth, upload.single('file'), requireLeaderForFulltext, paperFulltextController.uploadPdf);
+router.post('/paper-fulltext/upload-signature', requireAuth, requireLeaderForFulltext, paperFulltextController.getUploadSignature);
+router.post('/paper-fulltext/finalize-upload', requireAuth, requireLeaderForFulltext, paperFulltextController.finalizeUpload);
+router.post('/paper-fulltext/:paperId/extract-metadata', requireAuth, requireLeaderForFulltext, paperFulltextController.extractMetadata);
 
 // Core Govern routes
 router.use('/core-govern', coreGovernanceRoutes);

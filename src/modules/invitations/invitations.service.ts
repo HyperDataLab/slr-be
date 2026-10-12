@@ -157,8 +157,7 @@ export class InvitationsService {
 
   private toInvitedRole(value: unknown): Exclude<ProjectRole, 'OWNER'> {
     const role = String(value ?? '').trim().toUpperCase();
-    if (role === 'LECTURER' || role === '2' || role === '1') return 'LECTURER';
-    if (role === 'REVIEWER' || role === '3') return 'REVIEWER';
-    throw new BadRequestError('Invitation role must be LECTURER or REVIEWER');
+    if (['LECTURER', 'MEMBER', '1', '2', '3', 'REVIEWER'].includes(role)) return 'REVIEWER';
+    throw new BadRequestError('Invitation role must be REVIEWER');
   }
 }

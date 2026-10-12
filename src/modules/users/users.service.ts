@@ -110,6 +110,10 @@ export class UsersService {
       );
     }
 
+    if (params?.isActive !== undefined) {
+      allUsers = allUsers.filter((user) => user.isActive === params.isActive);
+    }
+
     const totalCount = allUsers.length;
     const totalPages = Math.ceil(totalCount / pageSize) || 1;
     const startIndex = (pageNumber - 1) * pageSize;

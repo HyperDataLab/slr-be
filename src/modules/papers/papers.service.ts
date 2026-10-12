@@ -118,7 +118,7 @@ export class PapersService {
         const role = assignedRoles[index];
         const globalRole = String(userSnapshots[index].data()?.globalRole || '').toUpperCase();
         return role !== null &&
-          ['LECTURER', 'REVIEWER'].includes(role) &&
+          role === 'REVIEWER' &&
           role === targetRole &&
           globalRole !== 'ADMIN' &&
           memberIds[index] !== projectOwnerId
@@ -128,7 +128,7 @@ export class PapersService {
       .filter((memberId: string | null): memberId is string => Boolean(memberId));
     if (invalidReviewerIds.length) {
       throw new BadRequestError(
-        `Assignments must use two members with the same LECTURER or REVIEWER role: ${invalidReviewerIds.join(', ')}`,
+        `Assignments must use two project reviewers: ${invalidReviewerIds.join(', ')}`,
         'INVALID_REVIEWER_ROLE',
       );
     }
@@ -832,7 +832,7 @@ export class PapersService {
       const memberDoc = await db.collection('projects').doc(projectId).collection('members').doc(userId).get();
       const isOwner = projectDoc.exists && projectDoc.data()?.ownerId === userId;
       const memberRole = memberDoc.exists ? memberDoc.data()?.role : null;
-      const isLead = memberRole === 'LEADER' || memberRole === 'OWNER' || memberRole === 'LECTURER';
+      const isLead = normalizeProjectRole(memberRole) === 'OWNER';
       if (!isOwner && !isLead) {
         throw new ForbiddenError('You do not have permission to delete this paper');
       }
