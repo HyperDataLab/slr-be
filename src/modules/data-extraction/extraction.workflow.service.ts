@@ -19,6 +19,7 @@ import {
 import type {
   ExtractionAssignment,
   ExtractionConsensusRecord,
+  ExtractionEvidence,
   ExtractionFinding,
   ExtractionReviewerWorkflowRecord,
 } from './extraction.types.js';
@@ -27,6 +28,7 @@ export interface ExtractionRecordVersionInput {
   templateVersion: number;
   values: Record<string, unknown>;
   expectedVersion: number;
+  evidence?: ExtractionEvidence[];
 }
 
 
@@ -47,6 +49,7 @@ function reviewerRecord(value: unknown): ExtractionReviewerWorkflowRecord | null
     templateVersion: value.templateVersion,
     citation: isExtractionDocumentData(value.citation) ? buildExtractionCitation(value.citation) : { title: 'Untitled Paper', authors: [] },
     draftValues: isExtractionDocumentData(value.draftValues) ? value.draftValues : {},
+    ...(Array.isArray(value.evidence) ? { evidence: value.evidence as ExtractionEvidence[] } : {}),
     ...(isExtractionDocumentData(value.values) ? { values: value.values } : {}),
     status,
     version: recordVersion(value),
@@ -134,9 +137,9 @@ export class ExtractionWorkflowService {
     const record = reviewerRecord(recordSnapshot.data());
     return {
       templateSnapshot: template,
-      ownDraft: record ? { values: record.draftValues, status: record.status, version: record.version } : null,
+      ownDraft: record ? { values: record.draftValues, evidence: record.evidence || [], status: record.status, version: record.version } : null,
       ownSubmission: record?.status === 'SUBMITTED' && record.values
-        ? { values: record.values, submittedAt: record.submittedAt, version: record.version }
+        ? { values: record.values, evidence: record.evidence || [], submittedAt: record.submittedAt, version: record.version }
         : null,
       version: record?.version ?? 0,
     };
@@ -214,6 +217,9 @@ export class ExtractionWorkflowService {
         templateVersion: assignment.templateVersion,
         citation: buildExtractionCitation(paper),
         draftValues: submit ? priorRecord?.draftValues ?? {} : input.values,
+        ...(submit
+          ? { evidence: input.evidence ?? priorRecord?.evidence ?? [] }
+          : (input.evidence ? { evidence: input.evidence } : (priorRecord?.evidence ? { evidence: priorRecord.evidence } : {}))),
         ...(nextValues !== undefined ? { values: nextValues } : {}),
         ...(submit ? { submittedAt: now } : {}),
         status: submit ? 'SUBMITTED' : priorRecord?.status === 'REOPENED' ? 'REOPENED' : 'DRAFT',

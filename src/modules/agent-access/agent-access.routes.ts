@@ -13,6 +13,7 @@ import type { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { hydratePaper } from '../papers/paper-assets.js';
 import type { Paper } from '../papers/papers.types.js';
 import type { Query } from 'firebase-admin/firestore';
+import { loadExtractionPaperContext } from '../data-extraction/extraction.workflow.shared.js';
 
 type Agent = {
   id: string;
@@ -27,7 +28,7 @@ type Agent = {
   createdBy: string;
 };
 
-type ProjectAccess = {
+export type ProjectAccess = {
   id: string;
   agentId: string;
   projectId: string;
@@ -48,12 +49,13 @@ type ReviewerAgentWorkspace = {
   updatedAt: string;
 };
 
-type AgentTask = {
+export type AgentTask = {
   id: string;
   agentId: string;
   projectId: string;
   paperId: string;
   reviewerId?: string;
+  taskKind: 'screening' | 'extraction';
   stage?: 'TITLE_ABSTRACT' | 'FULL_TEXT';
   protocolSnapshot?: {
     version: string;
@@ -72,7 +74,7 @@ type AgentTask = {
   result?: { decision: string; reasoning: string; data?: Record<string, unknown> };
 };
 
-type AgentRequest = Request & { agent?: Agent; projectAccess?: ProjectAccess };
+export type AgentRequest = Request & { agent?: Agent; projectAccess?: ProjectAccess };
 
 const agents = db.collection('agents');
 const createAgentSchema = z.object({ name: z.string().trim().min(1).max(120), description: z.string().trim().max(1000).default('') }).strict();
@@ -82,6 +84,7 @@ const updateAccessSchema = z.object({ isActive: z.boolean() }).strict();
 const createTaskSchema = z.object({ paperId: z.string().trim().min(1).max(160), instructions: z.string().trim().max(5000).default('') }).strict();
 const createReviewerTaskSchema = createTaskSchema.extend({
   stage: z.enum(['TITLE_ABSTRACT', 'FULL_TEXT']).default('TITLE_ABSTRACT'),
+  taskKind: z.enum(['screening', 'extraction']).default('screening'),
 });
 const submitResultSchema = z.object({
   decision: z.string().trim().min(1).max(100),
@@ -175,6 +178,13 @@ const reviewerWorkspaceRef = (projectId: string, reviewerId: string) =>
   db.collection('projects').doc(projectId).collection('reviewerAiWorkspaces').doc(reviewerId);
 const taskRef = (agentId: string, taskId: string) => agentRef(agentId).collection('tasks').doc(taskId);
 
+export const agentTaskRef = taskRef;
+
+function normalizeAgentTask(value: AgentTask): AgentTask {
+  // Tasks created before extraction support are unambiguously screening tasks.
+  return { ...value, taskKind: value.taskKind || 'screening' };
+}
+
 async function listTasks(agentId: string, query: Request['query'], projectId?: string, reviewerId?: string) {
   const limitValue = Number(query.limit || 50);
   if (!Number.isInteger(limitValue) || limitValue < 1 || limitValue > 100) throw new BadRequestError('limit must be between 1 and 100');
@@ -198,7 +208,7 @@ async function listTasks(agentId: string, query: Request['query'], projectId?: s
   const snapshot = await itemsQuery.get();
   const hasMore = snapshot.docs.length > limitValue;
   const docs = snapshot.docs.slice(0, limitValue);
-  return { items: docs.map(doc => doc.data() as AgentTask), nextCursor: hasMore ? docs.at(-1)?.id : null, hasMore };
+  return { items: docs.map(doc => normalizeAgentTask(doc.data() as AgentTask)), nextCursor: hasMore ? docs.at(-1)?.id : null, hasMore };
 }
 
 async function hydrateTaskPage(projectId: string, tasks: AgentTask[]) {
@@ -277,10 +287,10 @@ async function getProjectAccess(agentId: string, projectId: string): Promise<Pro
   return snapshot.data() as ProjectAccess;
 }
 
-async function getTask(agentId: string, taskId: string): Promise<AgentTask> {
+export async function getTask(agentId: string, taskId: string): Promise<AgentTask> {
   const snapshot = await taskRef(agentId, taskId).get();
   if (!snapshot.exists) throw new NotFoundError('Task not found');
-  return snapshot.data() as AgentTask;
+  return normalizeAgentTask(snapshot.data() as AgentTask);
 }
 
 async function reviewerHasPaperAssignment(projectId: string, paperId: string, reviewerId: string): Promise<boolean> {
@@ -301,7 +311,22 @@ async function reviewerHasPaperAssignment(projectId: string, paperId: string, re
     && reviewerIds.some(id => String(id) === reviewerId);
 }
 
-async function getScopedTask(req: AgentRequest, taskId: string): Promise<AgentTask> {
+async function reviewerHasExtractionAssignment(projectId: string, paperId: string, reviewerId: string): Promise<boolean> {
+  const projectRef = db.collection('projects').doc(projectId);
+  const [assignment, member] = await Promise.all([
+    projectRef.collection('extractionAssignments').doc(paperId).get(),
+    projectRef.collection('members').doc(reviewerId).get(),
+  ]);
+  const reviewerIds: unknown[] = assignment.exists && Array.isArray(assignment.data()?.reviewerIds)
+    ? assignment.data()?.reviewerIds as unknown[]
+    : [];
+  return assignment.exists
+    && member.exists
+    && normalizeProjectRole(member.data()?.role) === 'REVIEWER'
+    && reviewerIds.some(id => String(id) === reviewerId);
+}
+
+export async function getScopedTask(req: AgentRequest, taskId: string): Promise<AgentTask> {
   const task = await getTask(req.agent!.id, taskId);
   if (task.projectId !== req.projectAccess!.projectId
     || (req.projectAccess!.reviewerId
@@ -309,7 +334,9 @@ async function getScopedTask(req: AgentRequest, taskId: string): Promise<AgentTa
       : Boolean(task.reviewerId))) {
     throw new NotFoundError('Task not found');
   }
-  if (task.reviewerId && !await reviewerHasPaperAssignment(task.projectId, task.paperId, task.reviewerId)) {
+  if (task.reviewerId && !(task.taskKind === 'extraction'
+    ? await reviewerHasExtractionAssignment(task.projectId, task.paperId, task.reviewerId)
+    : await reviewerHasPaperAssignment(task.projectId, task.paperId, task.reviewerId))) {
     throw new NotFoundError('Task not found');
   }
   return task;
@@ -535,6 +562,12 @@ reviewerAgentRoutes.post('/agents/:agentId/tasks', wrap(async (req: Authenticate
   const agent = await getAgent(req.params.agentId);
   const access = await getReviewerAccess(agent.id, projectId, reviewerId);
   if (!agent.isActive || !access.isActive) throw new ConflictError('Agent access is disabled');
+  if (input.taskKind === 'extraction') {
+    const { assignment } = await loadExtractionPaperContext(projectId, input.paperId);
+    if (!assignment.reviewerIds.includes(reviewerId)) {
+      throw new ForbiddenError('You can only send extraction papers assigned to you');
+    }
+  }
   const projectRef = db.collection('projects').doc(projectId);
   const [project, protocol, paper] = await Promise.all([
     projectRef.get(),
@@ -542,14 +575,17 @@ reviewerAgentRoutes.post('/agents/:agentId/tasks', wrap(async (req: Authenticate
     projectRef.collection('papers').doc(input.paperId).get(),
   ]);
   if (!project.exists || !paper.exists) throw new NotFoundError('Project or paper not found');
-  if (!await reviewerHasPaperAssignment(projectId, input.paperId, reviewerId)) {
+  const hasAssignment = input.taskKind === 'extraction'
+    ? (await loadExtractionPaperContext(projectId, input.paperId)).assignment.reviewerIds.includes(reviewerId)
+    : await reviewerHasPaperAssignment(projectId, input.paperId, reviewerId);
+  if (!hasAssignment) {
     throw new ForbiddenError('You can only send papers assigned to you for AI review');
   }
   const ref = agentRef(agent.id).collection('tasks').doc();
   const protocolData = protocol.data() || {};
   const capturedAt = new Date().toISOString();
   const task: AgentTask = {
-    id: ref.id, agentId: agent.id, projectId, reviewerId, stage: input.stage, paperId: input.paperId,
+    id: ref.id, agentId: agent.id, projectId, reviewerId, taskKind: input.taskKind || 'screening', stage: input.stage, paperId: input.paperId,
     protocolSnapshot: {
       version: String(protocolData.version || protocolData.updatedAt || protocolData.createdAt || 'unversioned'),
       capturedAt,
@@ -689,6 +725,7 @@ externalAgentRoutes.get('/tasks', wrap(async (req: AgentRequest, res) => {
 
 externalAgentRoutes.get('/tasks/:taskId', wrap(async (req: AgentRequest, res) => {
   const task = await getScopedTask(req, req.params.taskId);
+  if (task.taskKind !== 'screening') throw new ConflictError('Extraction tasks must use the extraction workflow', 'EXTRACTION_TASK_REQUIRED');
   const projectRef = db.collection('projects').doc(task.projectId);
   const [project, protocol, paperSnapshot] = await Promise.all([
     projectRef.get(), projectRef.collection('protocol').doc('main').get(), projectRef.collection('papers').doc(task.paperId).get(),
@@ -726,6 +763,7 @@ externalAgentRoutes.get('/tasks/:taskId', wrap(async (req: AgentRequest, res) =>
 
 externalAgentRoutes.get('/tasks/:taskId/markdown', wrap(async (req: AgentRequest, res) => {
   const task = await getScopedTask(req, req.params.taskId);
+  if (task.taskKind !== 'screening') throw new ConflictError('Extraction tasks must use the extraction workflow', 'EXTRACTION_TASK_REQUIRED');
   if (task.stage === 'TITLE_ABSTRACT') {
     throw new ConflictError('Full-text is available only for FULL_TEXT review tasks', 'FULLTEXT_STAGE_REQUIRED');
   }
@@ -755,7 +793,8 @@ externalAgentRoutes.get('/tasks/:taskId/markdown', wrap(async (req: AgentRequest
 externalAgentRoutes.post('/tasks/:taskId/result', wrap(async (req: AgentRequest, res) => {
   const result = parse(submitResultSchema, req.body);
   if (Buffer.byteLength(JSON.stringify(result), 'utf8') > 30000) throw new BadRequestError('Result is too large');
-  await getScopedTask(req, req.params.taskId);
+  const task = await getScopedTask(req, req.params.taskId);
+  if (task.taskKind !== 'screening') throw new ConflictError('Extraction tasks must use the extraction workflow', 'EXTRACTION_TASK_REQUIRED');
   const ref = taskRef(req.agent!.id, req.params.taskId);
   await db.runTransaction(async transaction => {
     const snapshot = await transaction.get(ref);

@@ -137,6 +137,23 @@ vi.mock('../src/config/firebase.js', () => {
   return { db: { collection, collectionGroup, runTransaction } };
 });
 
+vi.mock('../src/modules/papers/paper-assets.js', () => ({
+  hydratePaper: async (paper: Record<string, unknown>) => ({
+    ...paper,
+    title: 'Hydrated Study',
+    authors: ['Hydrated Author'],
+    doi: '10.1234/hydrated-study',
+    year: 2026,
+  }),
+  hydratePapers: async (papers: Array<Record<string, unknown>>) => papers.map((paper) => ({
+    ...paper,
+    title: 'Hydrated Study',
+    authors: ['Hydrated Author'],
+    doi: '10.1234/hydrated-study',
+    year: 2026,
+  })),
+}));
+
 vi.mock('../src/middleware/auth.middleware.js', () => ({
   requireAuth: (request: Request & { user?: { uid: string; roles: string[] } }, _response: Response, next: NextFunction) => {
     request.user = { uid: String(request.headers['x-user'] || 'owner'), roles: [] };
@@ -405,7 +422,24 @@ describe('Phase 2 extraction workflow', () => {
     expect(JSON.stringify(response.body)).toContain('p1');
     expect(response.body.data.tasks.items[0]).toMatchObject({
       paperId: 'p1',
+      title: 'Hydrated Study',
+      citation: {
+        title: 'Hydrated Study',
+        authors: ['Hydrated Author'],
+        doi: '10.1234/hydrated-study',
+        year: 2026,
+      },
       pdfUrl: 'https://res.cloudinary.com/test/raw/upload/study.pdf',
+    });
+  });
+
+  it('hydrates bibliography in the eligible-paper assignment list', async () => {
+    const response = await request(app).get(`${base}/papers`).set('x-user', 'owner');
+    expect(response.status).toBe(200);
+    expect(response.body.data.items[0]).toMatchObject({
+      paperId: 'p1',
+      title: 'Hydrated Study',
+      citation: { title: 'Hydrated Study', authors: ['Hydrated Author'] },
     });
   });
 

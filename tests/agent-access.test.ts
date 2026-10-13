@@ -68,12 +68,14 @@ vi.mock('../src/modules/papers/paper-assets.js', () => ({ hydratePaper: async (p
 vi.mock('../src/config/cloudinary.js', () => ({ cloudinary: { url: (id: string) => `https://res.cloudinary.com/test/raw/upload/${id}` } }));
 
 import { adminAgentRoutes, externalAgentRoutes, projectAgentRoutes, reviewerAgentRoutes } from '../src/modules/agent-access/agent-access.routes.js';
+import agentExtractionRoutes from '../src/modules/data-extraction/agent-extraction.routes.js';
 import { errorHandler } from '../src/middleware/error.middleware.js';
 
 const app = express();
 app.use(express.json());
 app.use('/api/admin/agents', adminAgentRoutes);
 app.use('/api/agent/v1', externalAgentRoutes);
+app.use('/api/agent/v1/extraction', agentExtractionRoutes);
 app.use('/api/projects/:projectId/agents', projectAgentRoutes);
 app.use('/api/projects/:projectId/ai-review', reviewerAgentRoutes);
 app.use(errorHandler);
@@ -245,5 +247,63 @@ describe('reviewer-scoped AI agent access', () => {
     expect(fetch.mock.calls[0][0]).toContain('current.md');
     expect(fetch.mock.calls[0][0]).not.toContain('example.com');
     fetch.mockRestore();
+  });
+
+  it('isolates extraction drafts, validates evidence coordinates, and requires one confirmation to submit', async () => {
+    const agentId = await createAgent();
+    const connected = await connect(agentId, 'project-1');
+    state.records.set('projects/project-1/members/reviewer-1', { role: 'REVIEWER' });
+    state.records.set('projects/project-1/papers/paper-1', {
+      id: 'paper-1', title: 'Extraction paper', abstract: 'Abstract', status: 'INCLUDED', updatedAt: '2026-10-13T00:00:00.000Z',
+      pdf: { storagePath: 'paper.pdf', processingStatus: 'COMPLETED', fullText: { status: 'COMPLETED', extractedAt: '2026-10-13T00:00:00.000Z' } },
+      metadataFile: { publicId: 'slr-system/projects/project-1/papers/current.md' },
+    });
+    state.records.set('projects/project-1/extractionAssignments/paper-1', {
+      projectId: 'project-1', paperId: 'paper-1', reviewerIds: ['reviewer-1', 'reviewer-2'], templateId: 'template-1', templateVersion: 1,
+      version: 1, assignedBy: 'owner', assignedAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z',
+    });
+    const template = {
+      projectId: 'project-1', templateId: 'template-1', version: 1, name: 'Extraction', createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z',
+      sections: [{ sectionId: 'section-1', name: 'Results', orderIndex: 1, sectionType: 0, fields: [
+        { fieldId: 'required', name: 'Required', fieldType: 0, isRequired: true, orderIndex: 1, options: [], subFields: [] },
+      ] }],
+    };
+    state.records.set('projects/project-1/extractionTemplates/template-1/versions/1', template);
+    state.records.set('projects/project-1/extractionTemplates/template-1', template);
+    const task = await reviewer.post(`/api/projects/project-1/ai-review/agents/${agentId}/tasks`).send({ paperId: 'paper-1', taskKind: 'extraction' });
+    expect(task.status).toBe(201);
+    expect(task.body.data.taskKind).toBe('extraction');
+    const bearerToken = bearer(connected.body.data.accessToken);
+    const fullText = '# Extraction paper\n\nThe study reports a positive result.';
+    vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: fullText });
+    const context = await request(app).get(`/api/agent/v1/extraction/tasks/${task.body.data.id}/context`).set(bearerToken);
+    expect(context.status).toBe(200);
+    vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: fullText });
+    const quote = 'The study reports a positive result.';
+    const startOffset = fullText.indexOf(quote);
+    const draft = await request(app).put(`/api/agent/v1/extraction/tasks/${task.body.data.id}/draft`).set(bearerToken).send({
+      templateVersion: 1,
+      values: { required: { stringValue: 'positive' } },
+      evidence: [{
+        fieldId: 'required', sourceAssetId: 'slr-system/projects/project-1/papers/current.md',
+        sourceRevision: 'slr-system/projects/project-1/papers/current.md:2026-10-13T00:00:00.000Z', sourceHash: createHash('sha256').update(fullText).digest('hex'),
+        startOffset, endOffset: startOffset + quote.length, quote, quoteHash: createHash('sha256').update(quote).digest('hex'), paragraph: 1,
+      }],
+      expectedVersion: 0,
+    });
+    expect(draft.status).toBe(200);
+    expect(draft.body.data.canonicalRecordUntouched).toBe(true);
+    const screeningResult = await request(app).post(`/api/agent/v1/tasks/${task.body.data.id}/result`).set(bearerToken)
+      .send({ decision: 'INCLUDE', reasoning: 'Wrong workflow' });
+    expect(screeningResult.status).toBe(409);
+    expect(screeningResult.body.error.code).toBe('EXTRACTION_TASK_REQUIRED');
+    const challenge = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit-challenge`).set(bearerToken).send({});
+    expect(challenge.status).toBe(200);
+    const submitted = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit`).set(bearerToken)
+      .send({ challengeId: challenge.body.data.challengeId, payloadDigest: challenge.body.data.payloadDigest, idempotencyKey: 'submit-1' });
+    expect(submitted.status).toBe(200);
+    expect(state.records.get(`projects/project-1/papers/paper-1/extractionRecords/reviewer-1`)?.status).toBe('SUBMITTED');
+    expect((state.records.get(`projects/project-1/papers/paper-1/extractionRecords/reviewer-1`)?.evidence as unknown[]).length).toBe(1);
+    vi.restoreAllMocks();
   });
 });

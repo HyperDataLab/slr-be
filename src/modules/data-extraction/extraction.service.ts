@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { db } from '../../config/firebase.js';
 import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
+import { hydratePapers } from '../papers/paper-assets.js';
 import { buildStandardExtractionTemplate } from './extraction.templates.js';
 import {
   buildExtractionCitation,
@@ -265,8 +266,8 @@ export class ExtractionService {
   ) {
     const projectRef = db.collection('projects').doc(projectId);
     const paperSnapshot = await projectRef.collection('papers').get();
-    const includedPapers: Array<DocumentData & { id: string }> = paperSnapshot.docs
-      .map((document) => ({ ...document.data(), id: document.id } as DocumentData & { id: string }))
+    const includedPapers: Array<DocumentData & { id: string }> = (await hydratePapers(paperSnapshot.docs
+      .map((document) => ({ ...document.data(), id: document.id } as DocumentData & { id: string }))))
       .filter((paper) => paper.status === 'INCLUDED');
     const rows = await Promise.all(includedPapers.map(async (paper) => {
       const assignmentSnapshot = await projectRef.collection('extractionAssignments').doc(paper.id).get();

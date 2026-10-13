@@ -111,6 +111,7 @@ Response shape:
         "projectName": "Example review",
         "paperId": "paper-id",
         "reviewerId": "reviewer-user-id",
+  "taskKind": "screening",
         "stage": "TITLE_ABSTRACT",
         "paperTitle": "Paper title",
         "instructions": "Review against the project's criteria.",
@@ -200,7 +201,28 @@ Request body:
 
 Successful submission returns HTTP `200`, the updated task, and sets its status to `COMPLETED`. A completed task cannot be submitted again; the API returns `409`.
 
-## 7. Common HTTP errors
+## 7. Phase-2 extraction agent contract
+
+Extraction tasks are marked with `taskKind: "extraction"`. They use the same reviewer-scoped agent token as screening tasks, but the screening detail, Markdown, and result endpoints reject them with `409 EXTRACTION_TASK_REQUIRED`. Legacy tasks without `taskKind` are interpreted as unambiguous screening tasks.
+
+Create an extraction task from the reviewer workspace by adding `taskKind: "extraction"` to the existing task body. The paper must be `INCLUDED`, have a canonical `extractionAssignments/{paperId}` record containing the reviewer, and have an available template snapshot.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/agent/v1/extraction/tasks/{taskId}/context` | Read the assigned extraction task, assignment, immutable template snapshot, paper metadata, and isolated agent draft |
+| `GET /api/agent/v1/extraction/tasks/{taskId}/fulltext` | Read normalized Markdown, source asset/revision/hash, and paragraph offset coordinates |
+| `PUT /api/agent/v1/extraction/tasks/{taskId}/draft` | Save an isolated field-value/evidence draft; canonical reviewer records are untouched |
+| `POST /api/agent/v1/extraction/tasks/{taskId}/check` | Run deterministic value and evidence checks |
+| `POST /api/agent/v1/extraction/tasks/{taskId}/submit-challenge` | Create a short-lived one-time submit challenge |
+| `POST /api/agent/v1/extraction/tasks/{taskId}/submit` | Consume the challenge and submit the reviewer record idempotently |
+| `POST /api/agent/v1/extraction/tasks/{taskId}/consensus-challenge` | Leader-only challenge for a consensus proposal |
+| `POST /api/agent/v1/extraction/tasks/{taskId}/consensus-proposal` | Leader-only proposal write; official finalization remains separately gated |
+
+Evidence references carry `sourceAssetId`, `sourceRevision`, `sourceHash`, normalized Markdown `startOffset`/`endOffset`, a bounded `quote`, and `quoteHash`. Optional `pdfPage` metadata is supplemental and never replaces normalized offsets. Quotes must match the source hash and exact offsets or the API returns `400 INVALID_EVIDENCE`.
+
+The draft is stored under the agent-specific extraction draft namespace and includes a canonical `baseVersion`. The submit challenge binds the exact draft payload digest and expires after ten minutes. A second confirmation is not required from the user: the MCP tool performs the backend challenge handshake internally after the single explicit confirmation. If the canonical reviewer version changed, submission fails with `409 STALE_EXTRACTION_VERSION`.
+
+## 8. Common HTTP errors
 
 | HTTP status | Typical cause |
 | --- | --- |
@@ -211,7 +233,7 @@ Successful submission returns HTTP `200`, the updated task, and sets its status 
 | `500` | Unexpected backend error; retry with backoff |
 | `502` | Backend could not read a paper asset |
 
-## 8. Recommended agent workflow
+## 9. Recommended agent workflow
 
 1. Request a task page and retain `nextCursor` for pagination.
 2. Process only tasks with `status: "ASSIGNED"`.

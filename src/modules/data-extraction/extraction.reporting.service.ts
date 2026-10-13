@@ -1,5 +1,6 @@
 import { db } from '../../config/firebase.js';
 import { NotFoundError } from '../../shared/errors/app-error.js';
+import { hydratePaper } from '../papers/paper-assets.js';
 import {
   buildExtractionCitation,
   extractionTemplateVersionRef,
@@ -175,7 +176,7 @@ export class ExtractionReportingService {
     const projectRef = db.collection('projects').doc(projectId);
     const paperSnapshot = await projectRef.collection('papers').where('status', '==', 'INCLUDED').get();
     const rows = await Promise.all(paperSnapshot.docs.map(async (paperSnapshotDoc): Promise<PaperStatusRow | null> => {
-      const paper = extractionData(paperSnapshotDoc.data());
+      const paper = extractionData(await hydratePaper(paperSnapshotDoc.data()));
       const paperId = paperSnapshotDoc.id;
       const assignmentSnapshot = await projectRef.collection('extractionAssignments').doc(paperId).get();
       const assignment = assignmentSnapshot.exists
@@ -323,7 +324,7 @@ export class ExtractionReportingService {
           values = isExtractionDocumentData(consensus.values) ? consensus.values : {};
         }
       }
-      return { paper: extractionData(paperDocument.data()), paperId: paperDocument.id, assignment, template, values };
+      return { paper: extractionData(await hydratePaper(paperDocument.data())), paperId: paperDocument.id, assignment, template, values };
     }));
     const includedRows = rows.filter((row): row is NonNullable<typeof row> => row !== null);
     const columnMap = new Map<string, GridColumn>();
@@ -406,7 +407,7 @@ export class ExtractionReportingService {
     const papers = await projectRef.collection('papers').where('status', '==', 'INCLUDED').get();
     const normalizedSearch = search?.toLocaleLowerCase();
     const candidates = await Promise.all(papers.docs.map(async (paperDocument): Promise<ExtractionExportItem | null> => {
-      const paper = extractionData(paperDocument.data());
+      const paper = extractionData(await hydratePaper(paperDocument.data()));
       const paperId = paperDocument.id;
       const citation = buildExtractionCitation(paper);
       if (normalizedSearch && ![citation.title, citation.doi, citation.authors.map((author) => typeof author === 'string' ? author : author.name).join(' ')]
