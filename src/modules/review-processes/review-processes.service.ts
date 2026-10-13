@@ -120,8 +120,34 @@ export function buildReviewProcessOverview(
       exclusionReasonBreakdown: [],
     };
   };
-  const selectionStatistics = buildSelectionStatistics('TITLE_ABSTRACT');
+  const titleAbstractStatistics = buildSelectionStatistics('TITLE_ABSTRACT');
   const fullTextStatistics = buildSelectionStatistics('FULL_TEXT');
+  const selectionConflictCount = assignedPapers.filter((paper) => paper.isConflict).length;
+  const finalSelectionIncludedCount = assignedPapers.filter((paper) => paper.status === 'INCLUDED').length;
+  const unresolvedSelectionCount = assignedPapers.filter((paper) =>
+    paper.isConflict || !['INCLUDED', 'EXCLUDED'].includes(paper.status),
+  ).length;
+  const selectionStatistics = {
+    studySelectionProcessId,
+    totalPapers: assignedPapers.length,
+    includedCount: finalSelectionIncludedCount,
+    excludedCount: finalExcludedCount,
+    inScreeningCount: assignedPapers.filter((paper) =>
+      paper.status === 'SCREENING_TITLE_ABSTRACT' || paper.status === 'SCREENING_FULL_TEXT',
+    ).length,
+    conflictCount: selectionConflictCount,
+    pendingCount: Math.max(
+      assignedPapers.length - finalSelectionIncludedCount - finalExcludedCount
+        - assignedPapers.filter((paper) =>
+          paper.status === 'SCREENING_TITLE_ABSTRACT' || paper.status === 'SCREENING_FULL_TEXT',
+        ).length - selectionConflictCount,
+      0,
+    ),
+    completionPercentage: assignedPapers.length > 0
+      ? Math.round(((finalSelectionIncludedCount + finalExcludedCount) / assignedPapers.length) * 100)
+      : 0,
+    exclusionReasonBreakdown: [],
+  };
 
   const studySelectionMeta = ((project as any)?.studySelection || {}) as {
     status?: number;
@@ -129,10 +155,17 @@ export function buildReviewProcessOverview(
     startedAt?: string;
     completedAt?: string | null;
   };
-  const studySelectionStatus = typeof studySelectionMeta.status === 'number' ? studySelectionMeta.status : 1;
-  const studySelectionStatusText = studySelectionMeta.statusText || (studySelectionStatus === 2 ? 'Completed' : studySelectionStatus === 0 ? 'NotStarted' : 'InProgress');
+  const storedStudySelectionStatus = typeof studySelectionMeta.status === 'number' ? studySelectionMeta.status : 1;
+  // A previously completed phase may still contain papers awaiting full-text
+  // screening. Keep it active until every assigned paper has a final decision.
+  const studySelectionStatus = storedStudySelectionStatus === 2 && unresolvedSelectionCount > 0
+    ? 1
+    : storedStudySelectionStatus;
+  const studySelectionStatusText = studySelectionStatus === 1
+    ? 'InProgress'
+    : studySelectionMeta.statusText || (studySelectionStatus === 2 ? 'Completed' : 'NotStarted');
   const studySelectionStartedAt = studySelectionMeta.startedAt || createdAt;
-  const studySelectionCompletedAt = studySelectionMeta.completedAt || null;
+  const studySelectionCompletedAt = studySelectionStatus === 2 ? studySelectionMeta.completedAt || null : null;
 
   const qualityAssessmentMeta = ((project as any)?.qualityAssessment || {}) as {
     status?: number;
@@ -213,7 +246,7 @@ export function buildReviewProcessOverview(
       modifiedAt: String(project.updatedAt || createdAt),
       selectionStatistics,
       phaseStatistics: {
-        titleAbstract: selectionStatistics,
+        titleAbstract: titleAbstractStatistics,
         fullText: fullTextStatistics,
       },
     },

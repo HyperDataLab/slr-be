@@ -1,6 +1,8 @@
 import type { OpenAPIV3 } from 'openapi-types';
 import generatedRoutes from './generated-openapi.json' with { type: 'json' };
 
+const generatedDocument = generatedRoutes as unknown as OpenAPIV3.Document;
+
 const authenticatedPdfUpload = (
   fileField: string,
   fields: Record<string, OpenAPIV3.SchemaObject>,
@@ -37,7 +39,7 @@ const authenticatedPdfUpload = (
 });
 
 export const openApiDocument: OpenAPIV3.Document = {
-  ...generatedRoutes,
+  ...generatedDocument,
   info: {
     title: 'Systematic Literature Review API',
     version: '1.0.0',
@@ -52,7 +54,7 @@ export const openApiDocument: OpenAPIV3.Document = {
     { name: 'Protocol & Criteria', description: 'Research questions, protocol, and review criteria' },
     { name: 'Literature Search', description: 'Search providers, search sources, and search filters' },
     { name: 'Papers & Full Text', description: 'Paper records, imports, PDFs, and GROBID full-text processing' },
-    { name: 'AI Agents', description: 'Agent catalog, project-scoped credentials, review tasks, and results' },
+    { name: 'AI Agents', description: 'Reviewer-scoped screening recommendations, stage-specific task retrieval, and isolated agent results' },
     { name: 'Study Selection', description: 'Title/abstract and full-text screening workflows' },
     { name: 'Screening & Review', description: 'Review decisions, exclusions, and screening operations' },
     { name: 'Data Extraction', description: 'Data-extraction setup, assignments, and results' },
@@ -77,7 +79,7 @@ export const openApiDocument: OpenAPIV3.Document = {
       agentToken: {
         type: 'http',
         scheme: 'bearer',
-        description: 'Project-scoped token generated when a project owner connects an AI agent.',
+        description: 'Per-agent, per-project, per-reviewer token from the reviewer AI workspace; leader extraction credentials use a separate capability.',
       },
     },
     schemas: {
@@ -118,7 +120,7 @@ export const openApiDocument: OpenAPIV3.Document = {
     },
   },
   paths: {
-    ...generatedRoutes.paths,
+    ...generatedDocument.paths,
     '/projects/from-osf-file': {
       post: {
         tags: ['Projects & Members'],

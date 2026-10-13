@@ -66,14 +66,14 @@ Create task body:
 }
 ```
 
-`stage` is `TITLE_ABSTRACT` or `FULL_TEXT` (default `TITLE_ABSTRACT`), and `taskKind` is `screening` or `extraction` (default `screening`). Extraction tasks must set `taskKind: "extraction"` explicitly; they are created only for an `INCLUDED` paper assigned to the reviewer with a canonical extraction template snapshot. A task stores its reviewer owner, stage, kind, and a snapshot of the project's research questions and eligibility criteria at assignment time. Reviewers can only assign papers in their human assignment list. Completed tasks cannot be removed.
+`stage` is `TITLE_ABSTRACT` or `FULL_TEXT` (default `TITLE_ABSTRACT`), and `taskKind` is `screening` or `extraction` (default `screening`). A screening task at `FULL_TEXT` can be created only when the paper status is `SCREENING_FULL_TEXT`, meaning both Title & Abstract votes passed it to full-text eligibility (or a leader resolved it into that stage), and an attached PDF exists. Otherwise the API returns `409 FULLTEXT_STAGE_NOT_READY`, `FULLTEXT_NOT_AVAILABLE`, or `FULLTEXT_UNAVAILABLE`. Extraction that is pending or processing is allowed; the agent receives `202` and `Retry-After` when it requests Markdown. `TITLE_ABSTRACT` tasks use only the title and abstract. Extraction tasks must set `taskKind: "extraction"` explicitly; they are created only for an `INCLUDED` paper assigned to the reviewer with a canonical extraction template snapshot. A task stores its reviewer owner, stage, kind, and a snapshot of the project's research questions and eligibility criteria at assignment time. Reviewers can only assign papers in their human assignment list. Completed tasks cannot be removed.
 
 Agent access management and task creation through former owner-facing `/api/projects/{projectId}/agents` mutations are disabled. Project Leaders continue to assign papers to Human Reviewers and can monitor AI task progress.
 
 ## 3. Retrieve a page of assigned tasks
 
 ```http
-GET /api/agent/v1/tasks?limit=25&cursor=<nextCursor>
+GET /api/agent/v1/tasks?stage=TITLE_ABSTRACT&limit=25&cursor=<nextCursor>
 ```
 
 Query parameters:
@@ -82,6 +82,9 @@ Query parameters:
 | --- | --- | --- |
 | `limit` | No | Integer from 1 to 100; defaults to 50 |
 | `cursor` | No | `nextCursor` returned by the previous page; cursor must belong to this token's reviewer and project scope |
+| `stage` | No | `TITLE_ABSTRACT` or `FULL_TEXT`; returns only screening tasks for that round. When paginating a stage-filtered list, reuse a cursor returned for that same stage. Omit to list all task stages visible to the token. |
+
+The `stage` filter is available on reviewer-scoped screening tokens. A project/leader token receives `400` if it sends this filter because those tokens do not retrieve reviewer screening tasks. Pending tasks from a stage the paper has already left are omitted; completed tasks remain available as history.
 
 Example:
 
@@ -114,6 +117,14 @@ Response shape:
         "reviewerId": "reviewer-user-id",
         "taskKind": "screening",
         "stage": "TITLE_ABSTRACT",
+        "reviewPolicy": {
+          "role": "ADVISORY_ONLY",
+          "consensusEligible": false,
+          "humanDecisionRequired": true,
+          "stage": "TITLE_ABSTRACT",
+          "scope": "Assess title and abstract only. ADVANCE_TO_FULL_TEXT means the paper needs full-text eligibility review; it is not final inclusion.",
+          "allowedRecommendations": ["ADVANCE_TO_FULL_TEXT", "EXCLUDE", "UNCERTAIN"]
+        },
         "paperTitle": "Paper title",
         "instructions": "Review against the project's criteria.",
         "protocolSnapshot": {
@@ -145,7 +156,7 @@ Response shape:
 }
 ```
 
-`project` contains current review context once per page. Each item contains its task-time `protocolSnapshot`, instructions, and a bibliographic summary so the agent does not need one metadata request per task. The snapshot is authoritative if the protocol changes after assignment. A `markdownPath` is included for `FULL_TEXT` tasks (and legacy tasks without a stage); `TITLE_ABSTRACT` tasks use the title and abstract only. **Only request Markdown when the task has `stage: "FULL_TEXT"` and includes `markdownPath`.** For title/abstract tasks, do not construct or call the Markdown URL; a `409 FULLTEXT_STAGE_REQUIRED` is an expected stage restriction and should not be retried. `paper.authors` may contain strings or objects with a `name` field. `paper.fullTextStatus` reflects the current extraction status; it may be `PENDING`, `PROCESSING`, `COMPLETED`, `PARTIAL`, `FAILED`, or `UNAVAILABLE` depending on the paper record.
+`project` contains current review context once per page. Each item contains its task-time `protocolSnapshot`, instructions, and a bibliographic summary so the agent does not need one metadata request per task. The snapshot is authoritative if the protocol changes after assignment. Screening items include `reviewPolicy` with `role: "ADVISORY_ONLY"`, `consensusEligible: false`, `humanDecisionRequired: true`, stage-specific scope, and `allowedRecommendations`. At `TITLE_ABSTRACT`, allowed recommendations are `ADVANCE_TO_FULL_TEXT`, `EXCLUDE`, and `UNCERTAIN`; advancing only requests the next review round and is not final inclusion. At `FULL_TEXT`, allowed recommendations are `INCLUDE`, `EXCLUDE`, and `UNCERTAIN`. For compatibility, stage-less legacy screening tasks are normalized to `FULL_TEXT` in the response; their `reviewPolicy.stage` and `stage` agree, and they may include `markdownPath`. **Only request Markdown when the task has `stage: "FULL_TEXT"` and includes `markdownPath`.** For title/abstract tasks, do not construct or call the Markdown URL; a `409 FULLTEXT_STAGE_REQUIRED` is an expected stage restriction and should not be retried. `paper.authors` may contain strings or objects with a `name` field. `paper.fullTextStatus` reflects the current extraction status; it may be `PENDING`, `PROCESSING`, `COMPLETED`, `PARTIAL`, `FAILED`, or `UNAVAILABLE` depending on the paper record.
 
 Task `status` is `ASSIGNED` until a result is accepted, then `COMPLETED`. A completed task may also contain `completedAt` and `result`.
 
@@ -157,7 +168,7 @@ Continue while `hasMore` is `true`, passing `nextCursor` as `cursor`. Stop when 
 GET /api/agent/v1/tasks/{taskId}
 ```
 
-This returns `{ "task": ..., "project": ..., "paper": ... }` inside `data`. Use it to refresh an individual task or retrieve its review context. The task must be assigned to this token's agent, reviewer workspace, and project; otherwise the API returns `404`. Use the task's `protocolSnapshot` as the criteria of record for this analysis.
+This returns `{ "task": ..., "project": ..., "paper": ... }` inside `data`. Use it to refresh an individual task or retrieve its review context. Screening tasks include the same stage-specific `reviewPolicy` as the task list. The task must be assigned to this token's agent, reviewer workspace, and project; otherwise the API returns `404`. If an assigned task is still pending after its paper has moved to another stage, the API returns `409 TASK_STAGE_INACTIVE`; completed tasks remain readable as history. Use the task's `protocolSnapshot` as the criteria of record for this analysis.
 
 ## 5. Retrieve full-text Markdown
 
@@ -172,7 +183,7 @@ On success, the body is the paper's Markdown (`Content-Type: text/markdown; char
 | `200` | Markdown is ready for a `FULL_TEXT` task; response body is Markdown text |
 | `202` | GROBID extraction is pending for a `FULL_TEXT` task; response includes `Retry-After: 10` and a JSON status envelope |
 | `404` | Task, assigned paper, or PDF does not exist for this token |
-| `409` | Task is not at `FULL_TEXT` stage, or Markdown is unavailable/extraction failed |
+| `409` | Task stage is inactive (`TASK_STAGE_INACTIVE`), task is not at `FULL_TEXT` stage (`FULLTEXT_STAGE_REQUIRED`), or Markdown is unavailable/extraction failed (`FULLTEXT_UNAVAILABLE`) |
 | `502` | Backend could not retrieve the Markdown asset |
 
 When a response is `202`, wait at least the number of seconds in `Retry-After` before trying again. Do not repeatedly poll faster than that. `PARTIAL` Markdown is not extractable; wait for a `COMPLETED` source revision.
@@ -188,7 +199,7 @@ Request body:
 
 ```json
 {
-  "decision": "INCLUDE",
+  "decision": "ADVANCE_TO_FULL_TEXT",
   "reasoning": "The study matches the population and intervention criteria because ...",
   "data": {
     "population": "...",
@@ -198,7 +209,14 @@ Request body:
 }
 ```
 
-`decision` is a required non-empty string (maximum 100 characters). Recommended values are `INCLUDE`, `EXCLUDE`, or `UNCERTAIN`; align them with the project's screening workflow. `reasoning` is required (maximum 16,000 characters) and serves as the agent's explanation. `data` is optional and must be a JSON object; use it for criterion assessments and evidence. The complete body must not exceed 30 KB. Submitting this result completes only the AI task: it does not create a human screening decision, change paper status, or create a Human-vs-Human conflict.
+`decision` is a required non-empty string (maximum 100 characters), validated against the task stage:
+
+| Task stage | Accepted decisions | Interpretation |
+| --- | --- | --- |
+| `TITLE_ABSTRACT` | `ADVANCE_TO_FULL_TEXT`, `EXCLUDE`, `UNCERTAIN` | Recommend whether the assigned reviewer should advance the paper for full-text assessment. Legacy `INCLUDE` is accepted as an alias and normalized to `ADVANCE_TO_FULL_TEXT`. |
+| `FULL_TEXT` | `INCLUDE`, `EXCLUDE`, `UNCERTAIN` | Recommend the final full-text eligibility outcome. |
+
+Other stage/decision combinations return `400`. `reasoning` is required (maximum 16,000 characters) and serves as the agent's explanation. `data` is optional and must be a JSON object; use it for criterion assessments and evidence. The complete normalized result must not exceed 30 KB. A successful saved result is tagged with `kind: "ADVISORY_RECOMMENDATION"`, its `stage`, and `consensusEligible: false`. Submitting this result completes only the AI task: it does not create a human screening decision, change paper status, or create a Human-vs-Human conflict. Each of the two assigned Human Reviewers must still submit their own vote; AI results never count toward reviewer quorum or leader conflict resolution.
 
 Successful submission returns HTTP `200`, the updated task, and sets its status to `COMPLETED`. A completed task cannot be submitted again; the API returns `409`.
 
@@ -238,16 +256,16 @@ The Open-Science adapter exposes `get_extraction_context`, `get_extraction_fullt
 | `400` | Invalid `limit`, cursor, or result body |
 | `401` | Missing, malformed, rotated, or inactive token. Copy the current reviewer workspace token and update the MCP connection. |
 | `404` | Task does not exist or is outside the token's agent/project scope |
-| `409` | Task already completed or full-text content unavailable |
+| `409` | Task already completed, task stage is no longer active (`TASK_STAGE_INACTIVE`), Full Text task created before eligibility (`FULLTEXT_STAGE_NOT_READY`), PDF missing (`FULLTEXT_NOT_AVAILABLE`), wrong task kind, or full-text content unavailable |
 | `500` | Unexpected backend error; retry with backoff |
 | `502` | Backend could not read a paper asset |
 
 ## 9. Recommended agent workflow
 
-1. Request a task page and retain `nextCursor` for pagination.
-2. Process only tasks with `status: "ASSIGNED"`.
-3. Use the task's `stage` and `protocolSnapshot` as the review scope. `TITLE_ABSTRACT` tasks use title/abstract; `FULL_TEXT` tasks may fetch Markdown.
-4. Check paper metadata and input availability. Fetch `markdownPath` for Full-text tasks when needed. Respect `202` and `Retry-After`.
-5. Submit one result for each completed task. Treat `409` on submission as a terminal task state and refresh the task if needed.
+1. Request a task page for a single stage (`stage=TITLE_ABSTRACT` or `stage=FULL_TEXT`) and retain `nextCursor` for pagination. Call separately for each round so one round's cursor cannot mix with the other.
+2. Process only tasks with `status: "ASSIGNED"` and follow `reviewPolicy.scope` and `allowedRecommendations`.
+3. At `TITLE_ABSTRACT`, assess only title and abstract and return `ADVANCE_TO_FULL_TEXT`, `EXCLUDE`, or `UNCERTAIN`. Do not call the Markdown endpoint or describe an advance recommendation as final inclusion.
+4. At `FULL_TEXT`, fetch `markdownPath` to read the paper. If extraction is pending or processing, the endpoint returns `202`; wait for `Retry-After` and retry. If `paper.fullTextStatus` is `FAILED` or `UNAVAILABLE`, submit `UNCERTAIN` with a clear explanation and `data.fullTextAvailability` so the task is closed without pretending the full text was reviewed. Otherwise use `INCLUDE`, `EXCLUDE`, or `UNCERTAIN` based on the paper.
+5. Include criterion-level evidence in `data` and a concise rationale in `reasoning`. Submit one recommendation for each completed task. Human reviewers still make and submit the official votes; agents never count toward quorum.
 
 Swagger UI is available at `/api-docs`; the OpenAPI JSON is at `/api-docs.json`.
