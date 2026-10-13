@@ -491,7 +491,9 @@ describe('Phase 2 extraction workflow', () => {
     const finalized = await finalizeAgreement('Complete');
     expect(finalized.status).toBe(200);
     state.records.set('projects/p', {
-      ownerId: 'owner', dataExtraction: { status: 0, statusText: 'NotStarted', version: 1 },
+      ownerId: 'owner',
+      studySelection: { status: 2, statusText: 'Completed' },
+      dataExtraction: { status: 0, statusText: 'NotStarted', version: 1 },
     });
     const started = await request(app).post(`${base}/phase/start`).set('x-user', 'owner').send({ expectedVersion: 1 });
     expect(started.status).toBe(200);
@@ -500,6 +502,17 @@ describe('Phase 2 extraction workflow', () => {
     expect(completed.status).toBe(200);
     expect(completed.body.data).toMatchObject({ phaseStatus: 'Completed', version: 3 });
     expect(stored('projects/p')?.dataExtraction).toMatchObject({ status: 2, version: 3 });
+  });
+  it('does not start before study selection is completed', async () => {
+    state.records.set('projects/p', {
+      ownerId: 'owner',
+      studySelection: { status: 1, statusText: 'InProgress' },
+      dataExtraction: { status: 0, statusText: 'NotStarted', version: 1 },
+    });
+    const started = await request(app).post(`${base}/phase/start`).set('x-user', 'owner').send({ expectedVersion: 1 });
+    expect(started.status).toBe(409);
+    expect(started.body.error.code).toBe('PHASE_PREREQUISITE_NOT_MET');
+    expect(stored('projects/p')?.dataExtraction).toMatchObject({ status: 0, version: 1 });
   });
   it('rejects status-only completed records with invalid required values', async () => {
     await submitValid('r1');
