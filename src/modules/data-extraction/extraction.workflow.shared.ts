@@ -1,5 +1,6 @@
 import { db } from '../../config/firebase.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
+import { hydratePaper } from '../papers/paper-assets.js';
 import {
   extractionTemplateVersionRef,
   isExtractionDocumentData,
@@ -173,7 +174,7 @@ export async function loadExtractionPaperContext(
   const projectRef = db.collection('projects').doc(projectId);
   const paperSnapshot = await projectRef.collection('papers').doc(paperId).get();
   if (!paperSnapshot.exists) throw new NotFoundError('Extraction paper not found');
-  const paper = extractionData(paperSnapshot.data());
+  const paper = extractionData(await hydratePaper(paperSnapshot.data() ?? {}));
   if (paper.status !== 'INCLUDED') throw new NotFoundError('Extraction paper not found');
 
   const assignmentSnapshot = await projectRef.collection('extractionAssignments').doc(paperId).get();

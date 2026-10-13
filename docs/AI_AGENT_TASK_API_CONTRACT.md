@@ -10,13 +10,13 @@ Use the backend API base URL, for example:
 https://<backend-host>/api
 ```
 
-Every agent endpoint requires the reviewer and project scoped token issued when a Human Reviewer connects the agent from their screening workspace. Send it as a bearer token:
+Screening and reviewer extraction endpoints require the reviewer/project-scoped token issued when a Human Reviewer connects the agent from their screening workspace. Leader-only consensus endpoints require a separate project-scoped token provisioned with the `extraction:leader` capability. Send the applicable token as a bearer token:
 
 ```http
 Authorization: Bearer <project-agent-token>
 ```
 
-The token scopes requests to one agent, one project, and one reviewer workspace. The server rejects inactive tokens and does not return tasks belonging to another reviewer or project. Never put the token in source code or logs.
+Reviewer tokens scope requests to one agent, one project, and one reviewer workspace. Leader tokens scope requests to one agent and project and can see only server-owned leader extraction tasks. The server rejects inactive or capability-mismatched tokens and does not return tasks belonging to another reviewer or project. Never put the token in source code or logs.
 
 All JSON success responses use this envelope:
 
@@ -61,11 +61,12 @@ Create task body:
 {
   "paperId": "paper-id",
   "stage": "TITLE_ABSTRACT",
+  "taskKind": "screening",
   "instructions": "Assess each protocol criterion and cite evidence."
 }
 ```
 
-`stage` is `TITLE_ABSTRACT` or `FULL_TEXT` (default `TITLE_ABSTRACT`). A task stores its reviewer owner, stage, and a snapshot of the project's research questions and eligibility criteria at assignment time. Reviewers can only assign papers in their human assignment list. Completed tasks cannot be removed.
+`stage` is `TITLE_ABSTRACT` or `FULL_TEXT` (default `TITLE_ABSTRACT`), and `taskKind` is `screening` or `extraction` (default `screening`). Extraction tasks must set `taskKind: "extraction"` explicitly; they are created only for an `INCLUDED` paper assigned to the reviewer with a canonical extraction template snapshot. A task stores its reviewer owner, stage, kind, and a snapshot of the project's research questions and eligibility criteria at assignment time. Reviewers can only assign papers in their human assignment list. Completed tasks cannot be removed.
 
 Agent access management and task creation through former owner-facing `/api/projects/{projectId}/agents` mutations are disabled. Project Leaders continue to assign papers to Human Reviewers and can monitor AI task progress.
 
@@ -111,6 +112,7 @@ Response shape:
         "projectName": "Example review",
         "paperId": "paper-id",
         "reviewerId": "reviewer-user-id",
+        "taskKind": "screening",
         "stage": "TITLE_ABSTRACT",
         "paperTitle": "Paper title",
         "instructions": "Review against the project's criteria.",
@@ -173,7 +175,7 @@ On success, the body is the paper's Markdown (`Content-Type: text/markdown; char
 | `409` | Task is not at `FULL_TEXT` stage, or Markdown is unavailable/extraction failed |
 | `502` | Backend could not retrieve the Markdown asset |
 
-When a response is `202`, wait at least the number of seconds in `Retry-After` before trying again. Do not repeatedly poll faster than that. `PARTIAL` Markdown is available when extraction completed with partial content.
+When a response is `202`, wait at least the number of seconds in `Retry-After` before trying again. Do not repeatedly poll faster than that. `PARTIAL` Markdown is not extractable; wait for a `COMPLETED` source revision.
 
 ## 6. Submit an AI recommendation
 
@@ -200,7 +202,36 @@ Request body:
 
 Successful submission returns HTTP `200`, the updated task, and sets its status to `COMPLETED`. A completed task cannot be submitted again; the API returns `409`.
 
-## 7. Common HTTP errors
+## 7. Phase-2 extraction agent contract
+
+Extraction tasks are marked with `taskKind: "extraction"`. They use the same reviewer-scoped agent token as screening tasks, but the screening detail, Markdown, and result endpoints reject them with `409 EXTRACTION_TASK_REQUIRED`. A bounded server migration backfills only legacy tasks with an unambiguous screening shape; missing or ambiguous task kinds return `409 TASK_KIND_REQUIRED` and are never defaulted during a request.
+
+Create an extraction task from the reviewer workspace by adding `taskKind: "extraction"` to the existing task body. The paper must be `INCLUDED`, have a canonical `extractionAssignments/{paperId}` record containing the reviewer, and have an available template snapshot.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/agent/v1/extraction/tasks/{taskId}/context` | Read the assigned extraction task, assignment, immutable template snapshot, paper metadata, and isolated agent draft |
+| `GET /api/agent/v1/extraction/tasks/{taskId}/fulltext` | Read normalized Markdown, source asset/revision/hash, and paragraph offset coordinates |
+| `PUT /api/agent/v1/extraction/tasks/{taskId}/draft` | Save an isolated field-value/evidence draft; canonical reviewer records are untouched |
+| `POST /api/agent/v1/extraction/tasks/{taskId}/check` | Run deterministic value and evidence checks |
+| `POST /api/agent/v1/extraction/tasks/{taskId}/submit-challenge` | Create a short-lived one-time submit challenge |
+| `POST /api/agent/v1/extraction/tasks/{taskId}/submit` | Consume the challenge and create an isolated pending reviewer proposal idempotently; canonical records remain untouched |
+| `POST /api/agent/v1/extraction/tasks/{taskId}/consensus-challenge` | Leader-only challenge for a consensus proposal |
+| `POST /api/agent/v1/extraction/tasks/{taskId}/consensus-proposal` | Leader-only proposal write; official finalization remains separately gated |
+
+`check` returns a versioned `PASS`, `WARN`, or `BLOCK` result. A reviewer proposal cannot be challenged while the current draft has no non-blocking check. The human web workflow promotes a pending proposal with `POST /api/projects/{projectId}/papers/{paperId}/agent-proposals/{proposalId}/promote`; this route is Firebase-authenticated and is the only step that writes the canonical reviewer or consensus record.
+
+Consensus agents are provisioned separately with the server-owned `extraction:leader` capability and a leader task. A reviewer-scoped task cannot call either consensus route. Legacy task repair is an explicit admin operation at `POST /api/admin/agents/{agentId}/migrate-task-kinds`; it reports migrated and rejected counts and is never performed implicitly by a read request.
+
+Evidence references carry `sourceAssetId`, `sourceRevision`, `sourceHash`, normalized Markdown `startOffset`/`endOffset`, a bounded `quote`, and `quoteHash`. Optional `pdfPage` metadata is supplemental and never replaces normalized offsets. Quotes must match the source hash and exact offsets or the API returns `400 INVALID_EVIDENCE`.
+
+The draft is stored under a task/agent/reviewer-scoped extraction namespace and includes the source asset, source revision/hash, template version, and canonical `baseVersion`. The submit challenge binds the exact draft payload digest and expires after ten minutes. A second confirmation is not required from the user: the MCP tool performs the backend challenge handshake internally after the single explicit confirmation. The result is `PENDING_HUMAN_PROMOTION`; it is not an official reviewer submission. If the source revision or canonical reviewer version changed, submission fails with a conflict and the human web workflow remains the only canonical writer.
+
+### MCP tool mapping
+
+The Open-Science adapter exposes `get_extraction_context`, `get_extraction_fulltext`, `save_extraction_draft`, `check_extraction_draft`, `submit_extraction_draft`, and `finalize_extraction_consensus`. The last name is retained for compatibility but creates or updates a leader consensus proposal; it does not finalize canonical consensus. `submit_extraction_draft` and `finalize_extraction_consensus` each require one explicit user confirmation and perform the backend challenge/idempotency handshake internally.
+
+## 8. Common HTTP errors
 
 | HTTP status | Typical cause |
 | --- | --- |
@@ -211,7 +242,7 @@ Successful submission returns HTTP `200`, the updated task, and sets its status 
 | `500` | Unexpected backend error; retry with backoff |
 | `502` | Backend could not read a paper asset |
 
-## 8. Recommended agent workflow
+## 9. Recommended agent workflow
 
 1. Request a task page and retain `nextCursor` for pagination.
 2. Process only tasks with `status: "ASSIGNED"`.

@@ -50,6 +50,7 @@ import {
 
 import { CandidatePapersController } from './modules/papers/candidate-papers.controller.js';
 import { adminAgentRoutes, externalAgentRoutes, projectAgentRoutes, reviewerAgentRoutes } from './modules/agent-access/agent-access.routes.js';
+import agentExtractionRoutes from './modules/data-extraction/agent-extraction.routes.js';
 
 const paperFulltextController = new PaperFulltextController();
 const screeningController = new ScreeningController();
@@ -71,6 +72,7 @@ const router = Router();
 router.use('/public/papers', publicPaperImportRoutes);
 router.use('/admin/agents', adminAgentRoutes);
 router.use('/agent/v1', externalAgentRoutes);
+router.use('/agent/v1/extraction', agentExtractionRoutes);
 router.use('/projects/:projectId/agents', projectAgentRoutes);
 router.use('/projects/:projectId/ai-review', reviewerAgentRoutes);
 

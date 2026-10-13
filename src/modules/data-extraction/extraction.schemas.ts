@@ -124,6 +124,13 @@ export const reviewerExtractionParamsSchema = z.object({
   params: projectParamsSchema.extend({ paperId: z.string().trim().min(1) }),
 });
 
+export const promoteAgentProposalSchema = z.object({
+  params: projectParamsSchema.extend({
+    paperId: z.string().trim().min(1),
+    proposalId: z.string().trim().min(1),
+  }),
+});
+
 export const submitExtractionRecordSchema = z.object({
   params: projectParamsSchema.extend({ paperId: z.string().trim().min(1) }),
   body: z.object({

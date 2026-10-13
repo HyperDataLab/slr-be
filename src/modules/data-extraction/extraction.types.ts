@@ -116,12 +116,27 @@ export interface ExtractionReviewerWorkflowRecord {
   templateVersion: number;
   citation: ExtractionCitation;
   draftValues: Record<string, unknown>;
+  evidence?: ExtractionEvidence[];
   values?: Record<string, unknown>;
   status: ExtractionReviewerStatus;
   version: number;
   createdAt: string;
   updatedAt: string;
   submittedAt?: string;
+}
+
+export interface ExtractionEvidence {
+  fieldId: string;
+  sourceAssetId: string;
+  sourceRevision: string;
+  sourceHash: string;
+  startOffset: number;
+  endOffset: number;
+  quote: string;
+  quoteHash: string;
+  section?: string;
+  paragraph?: number;
+  pdfPage?: number;
 }
 
 export interface ExtractionConsensusRecord {

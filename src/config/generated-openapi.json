@@ -364,6 +364,36 @@
         }
       }
     },
+    "/admin/agents/{agentId}/migrate-task-kinds": {
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "POST /admin/agents/{agentId}/migrate-task-kinds",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/admin/master-sources": {
       "get": {
         "tags": [
@@ -547,6 +577,246 @@
         "security": [
           {
             "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/agent/v1/extraction/tasks/{taskId}/check": {
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "POST /agent/v1/extraction/tasks/{taskId}/check",
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/agent/v1/extraction/tasks/{taskId}/consensus-challenge": {
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "POST /agent/v1/extraction/tasks/{taskId}/consensus-challenge",
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/agent/v1/extraction/tasks/{taskId}/consensus-proposal": {
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "POST /agent/v1/extraction/tasks/{taskId}/consensus-proposal",
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/agent/v1/extraction/tasks/{taskId}/context": {
+      "get": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "GET /agent/v1/extraction/tasks/{taskId}/context",
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/agent/v1/extraction/tasks/{taskId}/draft": {
+      "put": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "PUT /agent/v1/extraction/tasks/{taskId}/draft",
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/agent/v1/extraction/tasks/{taskId}/fulltext": {
+      "get": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "GET /agent/v1/extraction/tasks/{taskId}/fulltext",
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/agent/v1/extraction/tasks/{taskId}/submit": {
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "POST /agent/v1/extraction/tasks/{taskId}/submit",
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/agent/v1/extraction/tasks/{taskId}/submit-challenge": {
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "POST /agent/v1/extraction/tasks/{taskId}/submit-challenge",
+        "security": [
+          {
+            "agentToken": []
           }
         ],
         "responses": {
@@ -3523,6 +3793,66 @@
         }
       }
     },
+    "/papers/import/pdf/batch/finalize": {
+      "post": {
+        "tags": [
+          "Papers & Full Text"
+        ],
+        "summary": "POST /papers/import/pdf/batch/finalize",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/papers/import/pdf/upload-signature": {
+      "post": {
+        "tags": [
+          "Papers & Full Text"
+        ],
+        "summary": "POST /papers/import/pdf/upload-signature",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/papers/import/ris": {
       "post": {
         "tags": [
@@ -4474,6 +4804,66 @@
         }
       }
     },
+    "/projects/{projectId}/agents/{agentId}/leader-access": {
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "POST /projects/{projectId}/agents/{agentId}/leader-access",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/agents/{agentId}/leader-tasks": {
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "POST /projects/{projectId}/agents/{agentId}/leader-tasks",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/projects/{projectId}/agents/{agentId}/rotate-token": {
       "post": {
         "tags": [
@@ -4628,6 +5018,452 @@
           "AI Agents"
         ],
         "summary": "GET /projects/{projectId}/agents/tasks",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/ai-review": {
+      "get": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "GET /projects/{projectId}/ai-review",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "POST /projects/{projectId}/ai-review",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/ai-review/{agentId}": {
+      "patch": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "PATCH /projects/{projectId}/ai-review/{agentId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/ai-review/{agentId}/leader-access": {
+      "post": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "POST /projects/{projectId}/ai-review/{agentId}/leader-access",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/ai-review/{agentId}/leader-tasks": {
+      "post": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "POST /projects/{projectId}/ai-review/{agentId}/leader-tasks",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/ai-review/{agentId}/migrate-task-kinds": {
+      "post": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "POST /projects/{projectId}/ai-review/{agentId}/migrate-task-kinds",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/ai-review/{agentId}/rotate-token": {
+      "post": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "POST /projects/{projectId}/ai-review/{agentId}/rotate-token",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/ai-review/{agentId}/tasks": {
+      "get": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "GET /projects/{projectId}/ai-review/{agentId}/tasks",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "POST /projects/{projectId}/ai-review/{agentId}/tasks",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/ai-review/{agentId}/tasks/{taskId}": {
+      "delete": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "DELETE /projects/{projectId}/ai-review/{agentId}/tasks/{taskId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/ai-review/{agentId}/token": {
+      "get": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "GET /projects/{projectId}/ai-review/{agentId}/token",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/ai-review/tasks": {
+      "get": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "GET /projects/{projectId}/ai-review/tasks",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/ai-review/tasks/{taskId}": {
+      "get": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "GET /projects/{projectId}/ai-review/tasks/{taskId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/ai-review/tasks/{taskId}/markdown": {
+      "get": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "GET /projects/{projectId}/ai-review/tasks/{taskId}/markdown",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/ai-review/tasks/{taskId}/result": {
+      "post": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "POST /projects/{projectId}/ai-review/tasks/{taskId}/result",
         "security": [
           {
             "bearerAuth": []
@@ -5256,6 +6092,36 @@
           "Data Extraction"
         ],
         "summary": "GET /projects/{projectId}/extraction/papers",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/extraction/papers/{paperId}/agent-proposals/{proposalId}/promote": {
+      "post": {
+        "tags": [
+          "Data Extraction"
+        ],
+        "summary": "POST /projects/{projectId}/extraction/papers/{paperId}/agent-proposals/{proposalId}/promote",
         "security": [
           {
             "bearerAuth": []
@@ -10673,6 +11539,66 @@
           "Literature Search"
         ],
         "summary": "POST /works/import/pdf/batch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/works/import/pdf/batch/finalize": {
+      "post": {
+        "tags": [
+          "Literature Search"
+        ],
+        "summary": "POST /works/import/pdf/batch/finalize",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/works/import/pdf/upload-signature": {
+      "post": {
+        "tags": [
+          "Literature Search"
+        ],
+        "summary": "POST /works/import/pdf/upload-signature",
         "security": [
           {
             "bearerAuth": []

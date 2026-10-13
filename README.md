@@ -13,7 +13,7 @@ Replaces the old C#/ASP.NET Core/EF Core monolithic architecture with a lightwei
 
 ## Open-Science MCP
 
-The local SLR MCP adapter and `/slr` Open-Science skill are maintained in the sibling folder [slr_skill_open_science](../slr_skill_open_science/README.md). The adapter exposes the project-scoped agent API through exactly four tools and requires final user confirmation before recording a review result.
+The local SLR MCP adapter and `/slr` Open-Science skill are maintained in the sibling folder [slr_skill_open_science](../slr_skill_open_science/README.md). The adapter exposes five screening tools plus six Phase-2 extraction tools. Extraction submissions create isolated proposals; human promotion is required before canonical reviewer or consensus records change.
 
 ## Project Structure
 \`\`\`
@@ -173,11 +173,11 @@ To queue existing Cloudinary PDFs whose Markdown still lacks full text, preview 
 
 See [`docs/AI_AGENT_TASK_API_CONTRACT.md`](docs/AI_AGENT_TASK_API_CONTRACT.md) for the complete external-agent contract, response examples, pagination, Markdown polling, and result submission.
 
-Global admins maintain the provider catalog (for example, Claude and ChatGPT) in **Admin → AI Agents**. A project owner/leader connects a catalog agent from the project's **Agents** settings and assigns papers there. Connecting an agent creates a token scoped to that agent and project; the external API returns only that agent's tasks in that project. Project owners can retrieve or rotate the token at any time. The server stores a SHA-256 hash for authentication and an AES-256-GCM encrypted copy for retrieval in `agents/{agentId}/projectAccess/{accessId}`. Catalog and project-connection responses never include the encrypted copy. Disabling a catalog agent blocks all its project tokens; disabling one project connection blocks only its token.
+Global admins maintain the provider catalog (for example, Claude and ChatGPT) in **Admin → AI Agents**. A Human Reviewer connects a catalog agent from the reviewer's **AI Review** workspace and assigns only papers already assigned to that reviewer. The resulting token is scoped to one agent, project, and reviewer workspace. Project Leaders can monitor task progress and separately provision the `extraction:leader` capability for consensus proposals. The server stores a SHA-256 hash for authentication and an AES-256-GCM encrypted copy for retrieval in `agents/{agentId}/projectAccess/{accessId}`.
 
 Set `AGENT_TOKEN_ENCRYPTION_KEY` in the backend `.env` before connecting agents to projects or rotating project tokens. Generate a stable 32-byte base64url key with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Keep the same key across backend restarts and deployments, and back it up securely. Changing or losing it prevents viewing tokens already encrypted with it, although those tokens continue to authenticate through their hashes. Docker Compose passes the key from `.env` through `env_file`.
 
-Legacy `slra_` tokens created for agents before project scoping no longer authenticate. A project owner must connect the catalog agent from that project's settings and configure the external agent with the resulting `slrp_` token. Existing assignments remain stored in Firestore and are visible only through the matching project token. Token rotation invalidates only that project's previous token.
+Legacy `slra_` tokens created for agents before project scoping no longer authenticate. Existing tasks without `taskKind` require the explicit bounded migration at `POST /api/admin/agents/:agentId/migrate-task-kinds`; only unambiguous legacy screening tasks are backfilled, while ambiguous tasks are reported as rejected. Requests never default a missing task kind.
 
 Global admin endpoints require a Firebase token with the global `ADMIN` role:
 
@@ -186,19 +186,18 @@ Global admin endpoints require a Firebase token with the global `ADMIN` role:
 | `GET /api/admin/agents` | List agents without secrets |
 | `POST /api/admin/agents` | Create an agent with `{ "name": "...", "description": "..." }` |
 | `PATCH /api/admin/agents/:agentId` | Change `name`, `description`, or `isActive` |
+| `POST /api/admin/agents/:agentId/migrate-task-kinds` | Explicitly backfill unambiguous legacy screening tasks and report migrated/rejected counts |
 
-Project agent endpoints require a Firebase token and project owner/leader permissions:
+Reviewer workspace endpoints require a Firebase token and the project `REVIEWER` role:
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/projects/:projectId/agents` | List catalog agents and their connection state in the project |
-| `POST /api/projects/:projectId/agents` | Connect `{ "agentId": "..." }` and return the project token |
-| `GET /api/projects/:projectId/agents/:agentId/token` | Retrieve the project token with `Cache-Control: no-store` |
-| `POST /api/projects/:projectId/agents/:agentId/rotate-token` | Rotate this project's token |
-| `PATCH /api/projects/:projectId/agents/:agentId` | Enable or disable the project connection |
-| `GET /api/projects/:projectId/agents/:agentId/tasks?limit=50&cursor=...` | List this agent's assignments in the project |
-| `POST /api/projects/:projectId/agents/:agentId/tasks` | Assign `{ "paperId": "...", "instructions": "..." }` |
-| `DELETE /api/projects/:projectId/agents/:agentId/tasks/:taskId` | Remove an assignment |
+| `GET /api/projects/:projectId/ai-review/agents` | List catalog agents and this reviewer's connections |
+| `POST /api/projects/:projectId/ai-review/agents` | Connect an agent and return a reviewer-scoped token |
+| `POST /api/projects/:projectId/ai-review/agents/:agentId/tasks` | Create a screening or extraction task; extraction requires `taskKind: "extraction"` |
+| `GET /api/projects/:projectId/ai-review/agents/:agentId/tasks` | List this reviewer's tasks |
+| `POST /api/projects/:projectId/agents/:agentId/leader-access` | Provision the separate project-scoped `extraction:leader` capability |
+| `POST /api/projects/:projectId/agents/:agentId/leader-tasks` | Create a server-owned leader extraction task |
 
 External agents send `Authorization: Bearer <project-access-token>`:
 
@@ -209,6 +208,8 @@ External agents send `Authorization: Bearer <project-access-token>`:
 | `GET /api/agent/v1/tasks/:taskId/markdown` | Full-text Markdown through the backend; `202` while processing, `409` if unavailable |
 | `POST /api/agent/v1/tasks/:taskId/result` | Submit `{ "decision": "INCLUDE", "reasoning": "...", "data": {} }` and complete the task |
 
+Extraction tasks use `GET /api/agent/v1/extraction/tasks/:taskId/context`, `GET /api/agent/v1/extraction/tasks/:taskId/fulltext`, `PUT .../draft`, and `POST .../check` before the confirmation-gated `submit-challenge`/`submit` pair. The draft is isolated by task, agent, and reviewer; the check must be `PASS` or `WARN` for submission, and every proposal remains `PENDING_HUMAN_PROMOTION`. Template version, source asset/revision/hash, evidence offsets/quotes, and the canonical base version are revalidated at submission. Leader consensus uses the separate `extraction:leader` capability and creates a proposal; `finalize_extraction_consensus` does not itself finalize canonical consensus.
+
 For example:
 
 ```bash
@@ -216,7 +217,7 @@ curl -H "Authorization: Bearer $AGENT_TOKEN" "https://your-api-host/api/agent/v1
 curl -H "Authorization: Bearer $AGENT_TOKEN" https://your-api-host/api/agent/v1/tasks/TASK_ID/markdown
 ```
 
-The task list keeps project criteria at `data.project` once per page and returns each assigned paper's title, abstract, authors, DOI, year, journal, source, and full-text status at `data.items[].paper`. Each task still includes its instructions, status, cursor ID, and `markdownPath`. The list does not inline full-text Markdown; fetch that endpoint only for papers the agent is ready to review. Use `data.nextCursor` as the next request's `cursor` and stop when `data.hasMore` is false. This avoids one metadata request per task while keeping page payloads small.
+The task list keeps project criteria at `data.project` once per page and returns each assigned paper's title, abstract, authors, DOI, year, journal, source, and full-text status at `data.items[].paper`. Each task includes an explicit `taskKind`; screening endpoints reject extraction tasks, and extraction agents must use the Phase-2 endpoints above. The list does not inline full-text Markdown; fetch that endpoint only for papers the agent is ready to review. Use `data.nextCursor` as the next request's `cursor` and stop when `data.hasMore` is false.
 
 The agent Markdown endpoint checks the assignment and token project on every call and does not return Cloudinary URLs. For completed GROBID extraction it returns the current Markdown asset, including `PARTIAL` extraction when only metadata and references were available. Project settings list the agent's submitted decision and reasoning. Task assignments remain in `agents/{agentId}/tasks/{taskId}` and do not affect the human review assignment model.
 **To run in development mode (with hot reload):**
