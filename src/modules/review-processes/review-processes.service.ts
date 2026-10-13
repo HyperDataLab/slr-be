@@ -3,6 +3,7 @@ import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '.
 import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { isPaperPoolVisible, PapersService } from '../papers/papers.service.js';
 import type { Paper } from '../papers/papers.types.js';
+import { hasCriteria, normalizeStrategy } from '../quality-assessment/quality-strategy.js';
 import type { DocumentSnapshot, QueryDocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 
 const REVIEW_PROCESS_PREFIX = 'rp_';
@@ -421,7 +422,8 @@ export class ReviewProcessesService {
         lowQualityPapers,
         inProgressPapers,
         notStartedPapers,
-        hasSetupCriteria: !templatesSnapshot.empty,
+        hasSetupCriteria: hasCriteria(templatesSnapshot.docs.map((doc: QueryDocumentSnapshot) =>
+          normalizeStrategy(projectId, doc.id, doc.data()))),
       },
     );
   }

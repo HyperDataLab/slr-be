@@ -466,19 +466,28 @@ export async function seedDatabase() {
     updatedAt: now,
   });
 
-  // Quality Assessment Template for Project 1
-  const qaTemplateId = 'qa_tpl_p1';
-  await p1Ref.collection('qualityTemplates').doc(qaTemplateId).set({
-    id: qaTemplateId,
+  // Quality Assessment strategy for Project 1: one strategy per project, ids are prefixed with the project id.
+  const qaStrategyId = `${p1Id}__strategy`;
+  const qaChecklistId = `${qaStrategyId}__default`;
+  await p1Ref.collection('qualityTemplates').doc(qaStrategyId).set({
+    id: qaStrategyId,
     projectId: p1Id,
-    name: 'Empirical SE Quality Assessment Checklist (Kitchenham & Dybå Standard)',
-    criteria: [
-      { id: 'qc1', question: 'Are the study aims, research questions, and scope clearly formulated?', description: 'Clear statement of objectives and RQs', maxScore: 2, weight: 1 },
-      { id: 'qc2', question: 'Is the evaluation benchmark or dataset thoroughly described and publicly available?', description: 'Dataset provenance, size, language distribution', maxScore: 2, weight: 1 },
-      { id: 'qc3', question: 'Are the evaluation metrics, baseline comparison models, and execution settings explicitly defined?', description: 'Hyperparameters, temperature, prompts, pass@k metrics', maxScore: 2, weight: 1 },
-      { id: 'qc4', question: 'Are threats to construct, internal, and external validity identified and mitigated?', description: 'Data leakage / contamination discussion included', maxScore: 2, weight: 1 },
+    description: 'Empirical SE Quality Assessment Checklist (Kitchenham & Dyba Standard)',
+    checklists: [
+      {
+        id: qaChecklistId,
+        name: 'Default Quality Checklist',
+        criteria: [
+          { id: 'qc1', question: 'Are the study aims, research questions, and scope clearly formulated?', description: 'Clear statement of objectives and RQs', weight: 1 },
+          { id: 'qc2', question: 'Is the evaluation benchmark or dataset thoroughly described and publicly available?', description: 'Dataset provenance, size, language distribution', weight: 1 },
+          { id: 'qc3', question: 'Are the evaluation metrics, baseline comparison models, and execution settings explicitly defined?', description: 'Hyperparameters, temperature, prompts, pass@k metrics', weight: 1 },
+          { id: 'qc4', question: 'Are threats to construct, internal, and external validity identified and mitigated?', description: 'Data leakage / contamination discussion included', weight: 1 },
+        ],
+      },
     ],
     createdAt: pastDays(20),
+    updatedAt: pastDays(20),
+    createdBy: 'leader_user',
   });
 
   // Synthesis Strategy & Themes for Project 1
@@ -998,43 +1007,56 @@ export async function seedDatabase() {
   // -------------------------------------------------------------------------
   logger.info('⭐ Seeding Quality Assessment Scores & Criteria Evaluations...');
 
+  const qaReviewers = [
+    {
+      uid: 'reviewer_user',
+      name: 'Jane Doe (Senior Reviewer)',
+      scores: {
+        qc1: { score: 1, comment: 'Research questions are explicitly listed in section 1.' },
+        qc2: { score: 1, comment: 'HumanEval / benchmark code is public and open-source.' },
+        qc3: { score: 1, comment: 'Pass@k metrics clearly defined with temperature variation.' },
+        qc4: { score: 0.5, comment: 'Discusses GitHub data leakage contamination risk, but only briefly.' },
+      },
+      createdAt: pastDays(8),
+    },
+    {
+      uid: 'reviewer_test_1',
+      name: 'Test Reviewer 1',
+      scores: {
+        qc1: { score: 1, comment: 'Clear objectives.' },
+        qc2: { score: 1, comment: 'Dataset fully reproducible.' },
+        qc3: { score: 0.5, comment: 'Baselines appropriate, settings partly described.' },
+        qc4: { score: 1, comment: 'Threats to validity properly mitigated.' },
+      },
+      createdAt: pastDays(7),
+    },
+  ];
+
   for (const paperId of ['paper_codex_2021', 'paper_copilot_icse_2022', 'paper_security_sp_2022', 'paper_swe_bench_2024']) {
     const paperRef = p1Ref.collection('papers').doc(paperId);
-    await paperRef.collection('qualityAssessments').doc('reviewer_user').set({
-      id: 'reviewer_user',
-      projectId: p1Id,
-      paperId,
-      reviewerId: 'reviewer_user',
-      reviewerName: 'Jane Doe (Senior Reviewer)',
-      templateId: qaTemplateId,
-      scores: {
-        qc1: { score: 2, comment: 'Research questions are explicitly listed in section 1.' },
-        qc2: { score: 2, comment: 'HumanEval / benchmark code is public and open-source.' },
-        qc3: { score: 2, comment: 'Pass@k metrics clearly defined with temperature variation.' },
-        qc4: { score: 1.5, comment: 'Discusses GitHub data leakage contamination risk.' },
-      },
-      totalScore: 7.5,
-      createdAt: pastDays(8),
-      updatedAt: pastDays(8),
-    });
-
-    await paperRef.collection('qualityAssessments').doc('reviewer_test_1').set({
-      id: 'reviewer_test_1',
-      projectId: p1Id,
-      paperId,
-      reviewerId: 'reviewer_test_1',
-      reviewerName: 'Test Reviewer 1',
-      templateId: qaTemplateId,
-      scores: {
-        qc1: { score: 2, comment: 'Clear objectives.' },
-        qc2: { score: 2, comment: 'Dataset fully reproducible.' },
-        qc3: { score: 1.5, comment: 'Baselines appropriate.' },
-        qc4: { score: 2, comment: 'Threats to validity properly mitigated.' },
-      },
-      totalScore: 7.5,
-      createdAt: pastDays(7),
-      updatedAt: pastDays(7),
-    });
+    for (const reviewer of qaReviewers) {
+      const totalScore = Object.values(reviewer.scores).reduce((sum, item) => sum + item.score, 0);
+      await p1Ref.collection('qualityAssignments').doc(`${paperId}__${reviewer.uid}`).set({
+        id: `${paperId}__${reviewer.uid}`,
+        projectId: p1Id,
+        paperId,
+        userId: reviewer.uid,
+        assignedBy: 'leader_user',
+        assignedAt: pastDays(10),
+      });
+      await paperRef.collection('qualityAssessments').doc(reviewer.uid).set({
+        id: reviewer.uid,
+        projectId: p1Id,
+        paperId,
+        reviewerId: reviewer.uid,
+        reviewerName: reviewer.name,
+        scores: reviewer.scores,
+        totalScore,
+        maxScore: 4,
+        createdAt: reviewer.createdAt,
+        updatedAt: reviewer.createdAt,
+      });
+    }
   }
 
   // -------------------------------------------------------------------------
