@@ -2,6 +2,7 @@ import axios from 'axios';
 import { randomUUID } from 'node:crypto';
 import { db } from '../../config/firebase.js';
 import { AppError, BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
+import { assertPhasePrerequisites } from '../../shared/utils/phase-order.js';
 import {
   buildExtractionCitation,
   extractionTemplateVersionRef,
@@ -148,6 +149,7 @@ export class ExtractionWorkflowAuxiliaryService {
       if (expectedVersion !== undefined && expectedVersion !== currentVersion) throw new ConflictError('Extraction phase version is stale', 'STALE_PHASE_VERSION');
       if (phase.status === 1) throw new ConflictError('Data extraction is already in progress', 'PHASE_ALREADY_STARTED');
       if (phase.status === 2) throw new ConflictError('Completed data extraction cannot be restarted', 'PHASE_ALREADY_COMPLETED');
+      assertPhasePrerequisites(project, 'dataExtraction');
       const now = new Date().toISOString();
       const version = currentVersion + 1;
       transaction.set(projectRef, {
