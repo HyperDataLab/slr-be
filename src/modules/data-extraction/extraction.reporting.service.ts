@@ -22,10 +22,11 @@ interface PaperStatusRow {
   title: string;
   status: 'NOT_STARTED' | 'IN_PROGRESS' | 'AWAITING_CONSENSUS' | 'COMPLETED';
   assignment: ExtractionAssignment | null;
-  reviewerStatuses: Array<{ reviewerId: string; status: string }>;
+  reviewerStatuses: Array<{ reviewerId: string; status: string; updatedAt: string | null }>;
   ownStatus?: string;
   paper: Record<string, unknown>;
   consensus: Record<string, unknown>;
+  lastUpdatedAt: string | null;
 }
 interface GridColumn {
   fieldId: string;
@@ -42,6 +43,16 @@ interface GridColumn {
 
 function getRecordStatus(value: unknown): string {
   return isExtractionDocumentData(value) && typeof value.status === 'string' ? value.status : 'NOT_STARTED';
+}
+
+function getUpdatedAt(value: unknown): string | null {
+  return isExtractionDocumentData(value) && typeof value.updatedAt === 'string' ? value.updatedAt : null;
+}
+
+export function latestExtractionTimestamp(...values: Array<string | null | undefined>): string | null {
+  return values
+    .filter((value): value is string => typeof value === 'string' && !Number.isNaN(Date.parse(value)))
+    .sort((left, right) => Date.parse(right) - Date.parse(left))[0] ?? null;
 }
 
 function displayValue(value: unknown, field?: ExtractionField): string {
@@ -174,7 +185,14 @@ export class ExtractionReportingService {
     options: { pageNumber: number; pageSize: number; search?: string },
   ) {
     const projectRef = db.collection('projects').doc(projectId);
-    const paperSnapshot = await projectRef.collection('papers').where('status', '==', 'INCLUDED').get();
+    const [projectSnapshot, paperSnapshot] = await Promise.all([
+      projectRef.get(),
+      projectRef.collection('papers').where('status', '==', 'INCLUDED').get(),
+    ]);
+    const project = extractionData(projectSnapshot.data());
+    const phase = extractionData(project.dataExtraction);
+    const phaseStartedAt = typeof phase.startedAt === 'string' ? phase.startedAt : null;
+    const phaseUpdatedAt = getUpdatedAt(phase);
     const rows = await Promise.all(paperSnapshot.docs.map(async (paperSnapshotDoc): Promise<PaperStatusRow | null> => {
       const paper = extractionData(await hydratePaper(paperSnapshotDoc.data()));
       const paperId = paperSnapshotDoc.id;
@@ -188,11 +206,12 @@ export class ExtractionReportingService {
       const reviewerStatuses = assignment
         ? await Promise.all(assignment.reviewerIds.map(async (reviewerId) => {
           const record = await paperRef.collection('extractionRecords').doc(reviewerId).get();
-          return { reviewerId, status: getRecordStatus(record.data()) };
+          return { reviewerId, status: getRecordStatus(record.data()), updatedAt: getUpdatedAt(record.data()) };
         }))
         : [];
       const consensusSnapshot = await paperRef.collection('extractionRecords').doc('consensus').get();
       const consensusStatus = getRecordStatus(consensusSnapshot.data());
+      const consensusUpdatedAt = getUpdatedAt(consensusSnapshot.data());
       const ownStatus = assignment?.reviewerIds.includes(viewerId)
         ? reviewerStatuses.find((status) => status.reviewerId === viewerId)?.status
         : undefined;
@@ -205,6 +224,10 @@ export class ExtractionReportingService {
         ...(ownStatus ? { ownStatus } : {}),
         paper,
         consensus: extractionData(consensusSnapshot.data()),
+        lastUpdatedAt: latestExtractionTimestamp(
+          ...reviewerStatuses.map(({ updatedAt }) => updatedAt),
+          consensusUpdatedAt,
+        ),
       };
     }));
     const search = options.search?.toLocaleLowerCase();
@@ -238,6 +261,10 @@ export class ExtractionReportingService {
     const awaitingConsensus = visible.filter((row) => row.status === 'AWAITING_CONSENSUS').length;
     const inProgress = visible.filter((row) => row.status === 'IN_PROGRESS').length;
     return {
+      metadata: {
+        startedAt: phaseStartedAt,
+        lastUpdatedAt: latestExtractionTimestamp(phaseUpdatedAt, ...eligibleRows.map((row) => row.lastUpdatedAt)),
+      },
       summary: { totalIncluded: totalCount, inProgress, awaitingConsensus, completed, notStarted: totalCount - completed - awaitingConsensus - inProgress },
       tasks: {
         items: tasks, totalCount, pageNumber: options.pageNumber, pageSize: options.pageSize,

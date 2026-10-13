@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { db } from '../../config/firebase.js';
-import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import {
   buildExtractionCitation,
   extractionTemplateVersionRef,
@@ -98,6 +98,50 @@ function updateMatrixCell(existing: unknown, columnId: string, value: unknown, r
 }
 
 export class ExtractionWorkflowService {
+
+  async promoteAgentProposal(
+    projectId: string,
+    paperId: string,
+    proposalId: string,
+    actorId: string,
+    actorRole: 'OWNER' | 'LECTURER' | 'REVIEWER',
+  ) {
+    const proposalRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId)
+      .collection('agentExtractionProposals').doc(proposalId);
+    const snapshot = await proposalRef.get();
+    if (!snapshot.exists) throw new NotFoundError('Agent extraction proposal not found', 'AGENT_PROPOSAL_NOT_FOUND');
+    const proposal = extractionData(snapshot.data());
+    if (proposal.projectId !== projectId || proposal.paperId !== paperId) throw new NotFoundError('Agent extraction proposal not found');
+    if (proposal.status === 'PROMOTED') return proposal;
+    if (proposal.status !== 'PENDING_HUMAN_PROMOTION') throw new ConflictError('Agent extraction proposal is not pending promotion', 'AGENT_PROPOSAL_NOT_PENDING');
+
+    if (proposal.kind === 'REVIEWER_SUBMISSION') {
+      if (proposal.reviewerId !== actorId || !proposal.agentId) throw new ForbiddenError('Only the assigned reviewer can promote this extraction proposal');
+      const result = await this.submitReviewerRecord(projectId, paperId, actorId, {
+        templateVersion: Number(proposal.templateVersion),
+        values: extractionData(proposal.values),
+        evidence: Array.isArray(proposal.evidence) ? proposal.evidence as ExtractionEvidence[] : [],
+        expectedVersion: Number(proposal.baseVersion ?? 0),
+      });
+      const promotedAt = new Date().toISOString();
+      await proposalRef.update({ status: 'PROMOTED', promotedBy: actorId, promotedAt, canonicalResult: result, updatedAt: promotedAt });
+      return { ...result, proposalId, status: 'PROMOTED' as const, promotedBy: actorId, promotedAt };
+    }
+
+    if (proposal.kind === 'CONSENSUS_PROPOSAL') {
+      if (actorRole !== 'LECTURER' && actorRole !== 'OWNER') throw new ForbiddenError('Only a project leader can promote a consensus proposal');
+      const result = await this.saveConsensusDraft(projectId, paperId, actorId, {
+        expectedVersion: Number(proposal.expectedVersion ?? 0),
+        values: extractionData(proposal.values),
+        findings: Array.isArray(proposal.findings) ? proposal.findings as ExtractionFinding[] : [],
+      });
+      const promotedAt = new Date().toISOString();
+      await proposalRef.update({ status: 'PROMOTED', promotedBy: actorId, promotedAt, canonicalResult: result, updatedAt: promotedAt });
+      return { ...result, proposalId, status: 'PROMOTED' as const, promotedBy: actorId, promotedAt };
+    }
+
+    throw new ConflictError('Unsupported agent proposal kind', 'AGENT_PROPOSAL_KIND_INVALID');
+  }
 
 
   private async getReviewerSubmissions(projectId: string, paperId: string, assignment: ExtractionAssignment) {

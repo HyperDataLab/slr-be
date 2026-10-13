@@ -30,6 +30,16 @@ export class ExtractionWorkflowController {
     } catch (error) { next(error); }
   };
 
+  promoteAgentProposal = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const data = await this.workflow.promoteAgentProposal(
+        req.params.projectId, req.params.paperId, req.params.proposalId,
+        req.user!.uid, req.projectContext!.role,
+      );
+      res.status(200).json({ success: true, data });
+    } catch (error) { next(error); }
+  };
+
   getAiDraft = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
       const fieldIds = Array.isArray(req.body.fieldIds) ? req.body.fieldIds as string[] : undefined;

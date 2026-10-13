@@ -172,6 +172,18 @@ describe('reviewer-scoped AI agent access', () => {
     expect(task.status).toBe(201);
     expect(task.body.data.instructions).toBe('');
     expect((await request(app).get('/api/agent/v1/tasks').set(bearer(connected.body.data.accessToken))).body.data.items[0]).not.toHaveProperty('markdownPath');
+
+    state.records.set(`agents/${agentId}/tasks/legacy-task`, {
+      id: 'legacy-task', agentId, projectId: 'project-1', paperId: 'paper-1', reviewerId: 'reviewer-1',
+      stage: 'TITLE_ABSTRACT', instructions: '', status: 'ASSIGNED', createdAt: '2026-10-13T00:00:00.000Z', createdBy: 'reviewer-1',
+    });
+    const migration = await request(app).post(`/api/admin/agents/${agentId}/migrate-task-kinds`);
+    expect(migration.status).toBe(200);
+    expect(migration.body.data.migrated).toBe(1);
+    const migrated = await request(app).get('/api/agent/v1/tasks').set(bearer(connected.body.data.accessToken));
+    expect(migrated.status).toBe(200);
+    expect(migrated.body.data.items.find((item: any) => item.id === 'legacy-task').taskKind).toBe('screening');
+    expect(state.records.get(`agents/${agentId}/tasks/legacy-task`)?.taskKind).toBe('screening');
   });
 
   it('keeps tasks and results isolated by reviewer and project', async () => {
@@ -187,6 +199,7 @@ describe('reviewer-scoped AI agent access', () => {
     const task2 = await reviewer.post(`/api/projects/project-1/ai-review/agents/${agentId}/tasks`, 'reviewer-2').send({ paperId: 'paper-2' });
     const task3 = await reviewer.post(`/api/projects/project-2/ai-review/agents/${agentId}/tasks`).send({ paperId: 'paper-3' });
     expect([task1.status, task2.status, task3.status]).toEqual([201, 201, 201]);
+    expect((await request(app).get(`/api/agent/v1/extraction/tasks/${task1.body.data.id}/context`).set(bearer(firstAccess.body.data.accessToken))).status).toBe(409);
 
     const reviewer1Tasks = await request(app).get('/api/agent/v1/tasks').set(bearer(firstAccess.body.data.accessToken));
     expect(reviewer1Tasks.body.data.items.map((task: any) => task.paperId)).toEqual(['paper-1']);
@@ -293,17 +306,36 @@ describe('reviewer-scoped AI agent access', () => {
     });
     expect(draft.status).toBe(200);
     expect(draft.body.data.canonicalRecordUntouched).toBe(true);
+    vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: fullText });
+    const staleDraft = await request(app).put(`/api/agent/v1/extraction/tasks/${task.body.data.id}/draft`).set(bearerToken).send({
+      templateVersion: 1, sourceHash: '0'.repeat(64), values: { required: { stringValue: 'changed' } }, evidence: [], expectedVersion: 1,
+    });
+    expect(staleDraft.status).toBe(409);
+    expect(staleDraft.body.error.code).toBe('SOURCE_REVISION_MISMATCH');
     const screeningResult = await request(app).post(`/api/agent/v1/tasks/${task.body.data.id}/result`).set(bearerToken)
       .send({ decision: 'INCLUDE', reasoning: 'Wrong workflow' });
     expect(screeningResult.status).toBe(409);
     expect(screeningResult.body.error.code).toBe('EXTRACTION_TASK_REQUIRED');
+    vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: fullText });
+    const check = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/check`).set(bearerToken).send({});
+    expect(check.status).toBe(200);
+    expect(check.body.data.status).toBe('PASS');
+    vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: fullText });
     const challenge = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit-challenge`).set(bearerToken).send({});
     expect(challenge.status).toBe(200);
+    vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: fullText });
     const submitted = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit`).set(bearerToken)
       .send({ challengeId: challenge.body.data.challengeId, payloadDigest: challenge.body.data.payloadDigest, idempotencyKey: 'submit-1' });
     expect(submitted.status).toBe(200);
-    expect(state.records.get(`projects/project-1/papers/paper-1/extractionRecords/reviewer-1`)?.status).toBe('SUBMITTED');
-    expect((state.records.get(`projects/project-1/papers/paper-1/extractionRecords/reviewer-1`)?.evidence as unknown[]).length).toBe(1);
+    expect(submitted.body.data.status).toBe('PENDING_HUMAN_PROMOTION');
+    expect(submitted.body.data.canonicalRecordUntouched).toBe(true);
+    expect(state.records.get(`projects/project-1/papers/paper-1/extractionRecords/reviewer-1`)).toBeUndefined();
+    expect(state.records.get(`projects/project-1/papers/paper-1/agentExtractionProposals/${challenge.body.data.challengeId}`)?.status)
+      .toBe('PENDING_HUMAN_PROMOTION');
+    const replay = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit`).set(bearerToken)
+      .send({ challengeId: challenge.body.data.challengeId, payloadDigest: challenge.body.data.payloadDigest, idempotencyKey: 'submit-1' });
+    expect(replay.status).toBe(200);
+    expect(replay.body.data.proposalId).toBe(submitted.body.data.proposalId);
     vi.restoreAllMocks();
   });
 });

@@ -22,6 +22,7 @@ import {
   finalizeConsensusSchema,
   listExtractionPapersSchema,
   phaseTransitionSchema,
+  promoteAgentProposalSchema,
   reopenExtractionSchema,
   reviewerExtractionParamsSchema,
   saveConsensusDraftSchema,
@@ -48,6 +49,7 @@ router.put('/papers/:paperId/assignment', requireProjectRole('LECTURER'), valida
 router.get('/papers/:paperId/reviewer', requireProjectRole('REVIEWER'), validate(reviewerExtractionParamsSchema), workflowController.getReviewerWorkspace);
 router.put('/papers/:paperId/reviewer/draft', requireProjectRole('REVIEWER'), validate(saveReviewerDraftSchema), workflowController.saveReviewerDraft);
 router.post('/papers/:paperId/reviewer/submit', requireProjectRole('REVIEWER'), validate(submitReviewerRecordSchema), workflowController.submitReviewerRecord);
+router.post('/papers/:paperId/agent-proposals/:proposalId/promote', requireProjectRole('MEMBER'), validate(promoteAgentProposalSchema), workflowController.promoteAgentProposal);
 router.post('/papers/:paperId/ai-draft', requireProjectRole('MEMBER'), validate(extractionAiDraftSchema), workflowController.getAiDraft);
 router.post('/papers/:paperId/fields/:fieldId/ai-draft', requireProjectRole('MEMBER'), validate(extractionAiFieldDraftSchema), workflowController.getAiFieldDraft);
 

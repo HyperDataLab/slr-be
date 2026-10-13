@@ -221,7 +221,16 @@ const finalizeAgreement = async (title = 'Agreed') => {
 };
 
 const seed = (): void => {
-  state.records.set('projects/p', { ownerId: 'owner', dataExtraction: { status: 1, statusText: 'InProgress', version: 1 } });
+  state.records.set('projects/p', {
+    ownerId: 'owner',
+    dataExtraction: {
+      status: 1,
+      statusText: 'InProgress',
+      version: 1,
+      startedAt: '2026-10-12T10:00:00.000Z',
+      updatedAt: '2026-10-12T10:05:00.000Z',
+    },
+  });
   for (const [uid, role] of [['owner', 'OWNER'], ['lecturer', 'LECTURER'], ['r1', 'REVIEWER'], ['r2', 'REVIEWER']] as const) {
     state.records.set(`projects/p/members/${uid}`, { role });
   }
@@ -430,6 +439,10 @@ describe('Phase 2 extraction workflow', () => {
         year: 2026,
       },
       pdfUrl: 'https://res.cloudinary.com/test/raw/upload/study.pdf',
+    });
+    expect(response.body.data.metadata).toMatchObject({
+      startedAt: '2026-10-12T10:00:00.000Z',
+      lastUpdatedAt: stored(recordPath('r1'))?.updatedAt,
     });
   });
 
