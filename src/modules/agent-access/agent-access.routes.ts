@@ -528,9 +528,20 @@ reviewerAgentRoutes.post('/agents', wrap(async (req: AuthenticatedRequest, res) 
     ]);
     const currentAgentId = workspaceSnapshot.exists ? String(workspaceSnapshot.data()?.selectedAgentId || '') : '';
 
+    const previousAccessRef = currentAgentId && currentAgentId !== agentId
+      ? reviewerAccessRef(currentAgentId, projectId, reviewerId)
+      : null;
+    const previousAccessSnapshot = previousAccessRef
+      ? await transaction.get(previousAccessRef)
+      : null;
+
     if (currentAgentId === agentId && targetAccessSnapshot.exists && targetAccessSnapshot.data()?.isActive) {
       transaction.set(workspaceRef, { reviewerId, projectId, selectedAgentId: agentId, updatedAt: now });
       return { access: targetAccessSnapshot.data() as ProjectAccess, accessToken: null as string | null, created: false };
+    }
+
+    if (previousAccessRef && previousAccessSnapshot?.exists && previousAccessSnapshot.data()?.isActive) {
+      transaction.update(previousAccessRef, { isActive: false, updatedAt: now });
     }
 
     const existingAccess = targetAccessSnapshot.exists ? targetAccessSnapshot.data() as ProjectAccess : null;
