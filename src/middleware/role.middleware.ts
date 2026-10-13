@@ -1,9 +1,9 @@
 import { Response, NextFunction } from 'express';
 import { db } from '../config/firebase.js';
 import { ForbiddenError, NotFoundError } from '../shared/errors/app-error.js';
-import { AuthenticatedRequest } from '../shared/types/common.types.js';
+import { AuthenticatedRequest, AuthenticatedUser } from '../shared/types/common.types.js';
 
-export type ProjectRole = 'OWNER' | 'REVIEWER';
+export type ProjectRole = 'OWNER' | 'LECTURER' | 'REVIEWER';
 export type RequiredProjectRole = ProjectRole | 'MEMBER';
 
 /** Convert legacy project roles without granting permissions to unknown values. */
@@ -15,8 +15,9 @@ export const normalizeProjectRole = (role: unknown): ProjectRole | null => {
     case '1':
       return 'OWNER';
     case 'LECTURER':
-    case 'MEMBER':
+    case 'MEMBER': // Legacy alias for the project lecturer role.
     case '2':
+      return 'LECTURER';
     case 'REVIEWER':
     case '3':
       return 'REVIEWER';
@@ -25,66 +26,57 @@ export const normalizeProjectRole = (role: unknown): ProjectRole | null => {
   }
 };
 
+export async function resolveProjectRole(
+  projectId: string,
+  user: AuthenticatedUser | undefined,
+): Promise<ProjectRole> {
+  if (!user) {
+    throw new ForbiddenError('User not authenticated');
+  }
+
+  if (user.roles?.includes('ADMIN')) {
+    return 'OWNER';
+  }
+
+  if (!projectId) {
+    throw new NotFoundError('Project ID is required in URL');
+  }
+
+  const projectRef = db.collection('projects').doc(projectId);
+  const projectDoc = await projectRef.get();
+  if (!projectDoc.exists) {
+    throw new NotFoundError(`Project with ID ${projectId} not found`);
+  }
+
+  const memberDoc = await projectRef.collection('members').doc(user.uid).get();
+  if (!memberDoc.exists) {
+    if (projectDoc.data()?.ownerId === user.uid) {
+      return 'OWNER';
+    }
+
+    throw new ForbiddenError('You are not a member of this project');
+  }
+
+  const memberRole = normalizeProjectRole(memberDoc.data()?.role);
+  if (!memberRole) {
+    throw new ForbiddenError('Project member has no recognized role');
+  }
+
+  return memberRole;
+}
+
 export const requireProjectRole = (requiredRole: RequiredProjectRole) => {
   return async (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
     try {
-      const user = req.user;
-      if (!user) {
-        return next(new ForbiddenError('User not authenticated'));
-      }
-
-      // Check global admin custom claim
-      if (user.roles?.includes('ADMIN')) {
-        req.projectContext = {
-          projectId: req.params.projectId,
-          role: 'OWNER', // System admins have owner access in every project.
-        };
-        return next();
-      }
-
-      const { projectId } = req.params;
-      if (!projectId) {
-        return next(new NotFoundError('Project ID is required in URL'));
-      }
-
-      const projectRef = db.collection('projects').doc(projectId);
-      const projectDoc = await projectRef.get();
-      if (!projectDoc.exists) {
-        return next(new NotFoundError(`Project with ID ${projectId} not found`));
-      }
-
-      // Query member record in Firestore
-      const memberDoc = await projectRef.collection('members').doc(user.uid).get();
-
-      if (!memberDoc.exists) {
-        // Also check if user is the direct project owner on the project document
-        if (projectDoc.data()?.ownerId === user.uid) {
-          req.projectContext = {
-            projectId,
-            role: 'OWNER',
-          };
-          return next();
-        }
-
-        return next(new ForbiddenError('You are not a member of this project'));
-      }
-
-      const storedRole = memberDoc.data()?.role;
-      const memberRole = normalizeProjectRole(storedRole);
-      if (!memberRole) {
-        return next(new ForbiddenError('Project member has no recognized role'));
-      }
-
-      const allowed = memberRole === 'OWNER'
-        || requiredRole === 'MEMBER'
-        || memberRole === requiredRole;
+      const role = await resolveProjectRole(req.params.projectId, req.user);
+      const allowed = role === 'OWNER' || requiredRole === 'MEMBER' || role === requiredRole;
       if (!allowed) {
-        return next(new ForbiddenError(`Requires ${requiredRole} role, but user is ${memberRole}`));
+        throw new ForbiddenError(`Requires ${requiredRole} role, but user is ${role}`);
       }
 
       req.projectContext = {
-        projectId,
-        role: memberRole,
+        projectId: req.params.projectId,
+        role,
       };
 
       return next();

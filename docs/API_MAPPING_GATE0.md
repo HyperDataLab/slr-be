@@ -1,7 +1,7 @@
 # Bảng Ánh Xạ Di Trú API (Gate 0 Endpoint Mapping Table)
 
 **Ngày cập nhật:** 2026-09-29  
-**Mục tiêu:** Ánh xạ toàn bộ 33 frontend service files (`slr-fe/src/services`) sang RESTful API chuẩn của `slr-be` (`/api/projects/:projectId/...`) và loại bỏ hoàn toàn các route legacy của C# ASP.NET Core.
+**Mục tiêu:** Ánh xạ 33 frontend service files (`slr-fe/src/services`) sang RESTful API chuẩn của `slr-be` (`/api/projects/:projectId/...`) và ghi nhận việc hoàn tất chuyển đổi khỏi các route process legacy.
 
 ---
 
@@ -85,3 +85,41 @@ export interface ApiResponse<T> {
 1. Mọi service method phải nhận `projectId` làm tham số bắt buộc đầu tiên.
 2. Không truyền `processId` trong body hoặc query params; dùng `projectId` làm định danh thống nhất.
 3. Sử dụng helper `api.get<ApiResponse<T>>()` và bóc tách `response.data.data` nhất quán.
+
+## 5. Data Extraction API (Phase 1)
+
+Canonical routes mount at `/api/projects/:projectId/extraction`. Firebase identity is required; project membership is checked server-side. Record, consensus, comment, grid-cell and template-update writes use expected versions; stale versions return `409` with the applicable stale-version code. Phase start/complete accept `expectedVersion` for stale-version checking.
+| Method and path | Access | Contract |
+|---|---|---|
+| `GET /templates` | Project member | Returns `{templates}`; creates the project copy of the Vietnamese five-field Standard Extraction Form if absent, without replacing custom templates. |
+| `POST /templates` | OWNER/LECTURER | Creates a typed section/field template and immutable version 1. |
+| `PUT /templates/:templateId` | OWNER/LECTURER | Requires `expectedVersion`; stale writes return `409 STALE_TEMPLATE_VERSION`. |
+| `POST /templates/:templateId/clone` | OWNER/LECTURER | Creates an independent project-owned template at version 1. |
+| `DELETE /templates/:templateId` | OWNER/LECTURER | Deletes only within the project; returns `409 TEMPLATE_IN_USE` while assigned. |
+| `GET /papers?pageNumber=&pageSize=&search=` | Project member | Includes only `INCLUDED` papers; REVIEWER sees only assigned papers. |
+| `PUT /papers/:paperId/assignment` | OWNER/LECTURER | Requires `{reviewerIds: [uid, uid], templateId}`; both UIDs must be distinct project REVIEWER members. |
+| `GET /papers/:paperId/reviewer` | Assigned REVIEWER | Returns the assigned template snapshot and only that reviewer’s record. |
+
+Templates use the FE numeric `sectionType`/`fieldType` contract, nested fields, options and matrix columns. Records remain at `/projects/{projectId}/papers/{paperId}/extractionRecords/{reviewerUid}`; values/evidence are merged without deleting unrelated legacy values.
+
+Các route process legacy đã được gỡ sau caller audit Phase 3. `/api/data-extraction*` không còn được mount; request cũ trả `404`, không có adapter hoặc dual-write. Template CRUD, assignment, lifecycle, reviewer workspace/submission và export chỉ dùng canonical project route.
+
+## 6. Data Extraction API (Phase 2 Workflow)
+
+Các route canonical được mount tại `/api/projects/:projectId/extraction`. Firebase identity và project role được kiểm tra server-side. OWNER/LECTURER là nhóm leader; REVIEWER chỉ đọc/ghi bản ghi và thread nhận xét của chính mình được phân công. Các mutation record, consensus, comment, grid và reopen yêu cầu `expectedVersion`; phase start/complete nhận `expectedVersion` tùy chọn để kiểm tra phiên bản.
+
+| Method and path | Access | Contract |
+|---|---|---|
+| `GET /dashboard`, `GET /workload` | Project member | Dashboard chỉ gồm paper `INCLUDED`; reviewer chỉ thấy paper được phân công và workload của chính họ. |
+| `PUT /papers/:paperId/reviewer/draft`, `POST /papers/:paperId/reviewer/submit` | Assigned REVIEWER | Lưu draft hoặc submit bản ghi độc lập của reviewer; dùng `expectedVersion` và `templateVersion`. Submit kiểm tra giá trị bắt buộc; giá trị bắt buộc trống bị từ chối, trừ khi khai báo rõ `{isNotReported: true}`. |
+| `POST /papers/:paperId/ai-draft`, `POST /papers/:paperId/fields/:fieldId/ai-draft` | Project member | Trả đề xuất AI có thể chỉnh sửa, không tự ghi vào record. Nguồn full text chỉ chấp nhận URL HTTPS Cloudinary, không theo redirect; full text và reasoning không được lưu. |
+| `GET /papers/:paperId/consensus` | OWNER/LECTURER | Trả submissions và leader draft sau khi cả hai reviewer đã submit; nếu thiếu submission trả `409 CONSENSUS_SUBMISSIONS_REQUIRED`. |
+| `POST /consensus/check`, `PUT /consensus/draft`, `POST /consensus/finalize` | OWNER/LECTURER | Kiểm tra disagreement, lưu draft findings/values, rồi finalize. Check đối chiếu submission versions; finalize cần consensus version hiện tại, giá trị bắt buộc hợp lệ và không còn finding `PENDING`. |
+| `GET/POST /papers/:paperId/fields/:fieldId/comments` | GET: member; POST: assigned REVIEWER | Reviewer đọc/ghi thread của mình; leader đọc các thread sau khi cả hai đã submit. POST chỉ cho draft/reopened reviewer record và hỗ trợ expected thread version. |
+| `GET /grid`, `PUT /grid/cells` | GET: member; PUT: OWNER/LECTURER | Đọc grid và cập nhật cell với expected record version. |
+| `GET /audit-logs` | Project member | Trả extraction audit entries; reviewer chỉ thấy event do chính họ thực hiện. |
+| `POST /papers/:paperId/reopen` | OWNER/LECTURER | Mở lại consensus đã hoàn tất theo reviewer1/reviewer2/both; lưu bản consensus hoàn tất vào version archive. |
+| `POST /phase/start`, `POST /phase/complete` | OWNER/LECTURER | Phase completion kiểm tra tất cả paper `INCLUDED`: assignment có hai reviewer đã submit, consensus hoàn tất với giá trị hợp lệ, và không còn finding `PENDING`. |
+| `GET /export/preview`, `GET /export?format=json\|markdown\|csv` | OWNER/LECTURER | Preview và mọi định dạng export dùng chung projection chỉ lấy canonical consensus `COMPLETED`; JSON có schema `slr-extraction-json-v1`. |
+
+**Chuyển đổi legacy:** Caller audit FE xác nhận không còn `dataExtractionProcessService`, `/data-extraction*`, `processId` extraction route hoặc direct-mode mutation. Functional process routes đã bị xóa; stale tabs phải refresh và không thể ghi dữ liệu qua API cũ.
