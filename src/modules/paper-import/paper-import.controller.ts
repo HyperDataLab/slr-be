@@ -2,9 +2,62 @@ import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { PaperImportService } from './paper-import.service.js';
 import { BadRequestError } from '../../shared/errors/app-error.js';
+import { createUploadSignature } from '../../config/cloudinary.js';
+import { paperAssetBaseName, paperPdfPublicId } from '../papers/paper-assets.js';
 
 export class PaperImportController {
   private paperImportService = new PaperImportService();
+
+  createPdfUploadSignature = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const projectId = String(req.body.projectId || '').trim();
+      const fileName = String(req.body.fileName || '').trim();
+      if (!fileName || !fileName.toLowerCase().endsWith('.pdf')) {
+        throw new BadRequestError('A PDF file name is required', 'INVALID_FILE_TYPE');
+      }
+      const baseName = paperAssetBaseName(projectId, fileName);
+      const publicId = paperPdfPublicId(projectId, baseName);
+      const folder = `slr-system/projects/${projectId}/papers`;
+      const signature = createUploadSignature({ folder, publicId: `${baseName}.pdf`, resourceType: 'raw' });
+      res.status(200).json({
+        success: true,
+        isSuccess: true,
+        data: { ...signature, baseName, fileName, expectedPublicId: publicId },
+        message: 'Direct upload signature generated successfully',
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  finalizeDirectPdfBatch = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const assets = req.body.assets;
+      if (!Array.isArray(assets)) throw new BadRequestError('An assets array is required', 'ASSETS_REQUIRED');
+      const result = await this.paperImportService.finalizeDirectPdfImportBatch(
+        String(req.body.projectId),
+        assets.map((asset: Record<string, unknown>) => ({
+          publicId: String(asset.publicId || ''),
+          fileName: String(asset.fileName || ''),
+          sizeBytes: Number(asset.sizeBytes || 0),
+          baseName: String(asset.baseName || ''),
+        })),
+        typeof req.body.searchSourceId === 'string' && req.body.searchSourceId ? req.body.searchSourceId : undefined,
+      );
+      const failed = result.totalRecords - result.importedRecords;
+      res.status(result.importedRecords > 0 ? 201 : 400).json({
+        success: result.importedRecords > 0,
+        isSuccess: result.importedRecords > 0,
+        data: result,
+        message: failed > 0
+          ? `Imported ${result.importedRecords}/${result.totalRecords} PDF files (${failed} failed)`
+          : `Imported ${result.importedRecords} paper${result.importedRecords === 1 ? '' : 's'} from PDF`,
+        errors: result.errors.length > 0 ? result.errors : null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 
   importPdfFile = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
