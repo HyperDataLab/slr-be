@@ -200,7 +200,13 @@ function isUnambiguousLegacyScreeningTask(value: Partial<AgentTask>): boolean {
 
 async function resolveStoredTask(reference: ReturnType<typeof taskRef>, value: AgentTask): Promise<AgentTask> {
   if (value.taskKind === 'screening' || value.taskKind === 'extraction') return value;
-  void reference;
+
+  if (isUnambiguousLegacyScreeningTask(value)) {
+    const taskKindMigratedAt = new Date().toISOString();
+    await reference.update({ taskKind: 'screening', taskKindMigratedAt });
+    return { ...value, taskKind: 'screening' };
+  }
+
   throw new ConflictError('Task kind is missing or ambiguous; run the bounded task-kind migration', 'TASK_KIND_REQUIRED');
 }
 
