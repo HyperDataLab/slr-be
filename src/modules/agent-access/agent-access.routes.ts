@@ -479,10 +479,6 @@ const reviewerUid = (req: AuthenticatedRequest) => {
 async function getReviewerAccess(agentId: string, projectId: string, reviewerId: string): Promise<ProjectAccess> {
   const snapshot = await reviewerAccessRef(agentId, projectId, reviewerId).get();
   if (!snapshot.exists) throw new NotFoundError('Agent is not connected to this reviewer workspace');
-  const workspace = await reviewerWorkspaceRef(projectId, reviewerId).get();
-  if (workspace.exists && workspace.data()?.selectedAgentId !== agentId) {
-    throw new NotFoundError('This agent is no longer selected for the reviewer workspace');
-  }
   return snapshot.data() as ProjectAccess;
 }
 
@@ -507,16 +503,6 @@ reviewerAgentRoutes.get('/agents', wrap(async (req: AuthenticatedRequest, res) =
       || mostRecentlyUpdated(entries.filter(entry => entry.access));
   }
 
-  const staleEntries = entries.filter(entry => entry.access?.isActive && entry.agent.id !== selectedAgentId);
-  if (staleEntries.length) {
-    const batch = db.batch();
-    const updatedAt = new Date().toISOString();
-    for (const entry of staleEntries) {
-      batch.update(reviewerAccessRef(entry.agent.id, projectId, reviewerId), { isActive: false, updatedAt });
-      entry.access = { ...entry.access!, isActive: false, updatedAt };
-    }
-    await batch.commit();
-  }
   if (workspace?.selectedAgentId !== selectedAgentId) {
     await reviewerWorkspaceRef(projectId, reviewerId).set({ reviewerId, projectId, selectedAgentId, updatedAt: new Date().toISOString() });
   }
@@ -534,25 +520,13 @@ reviewerAgentRoutes.post('/agents', wrap(async (req: AuthenticatedRequest, res) 
   if (!project.exists) throw new NotFoundError('Project not found');
   const ref = reviewerAccessRef(agentId, projectId, reviewerId);
   const workspaceRef = reviewerWorkspaceRef(projectId, reviewerId);
-  const catalog = await agents.get();
-  const otherAccessRefs = catalog.docs
-    .filter(doc => doc.id !== agentId)
-    .map(doc => reviewerAccessRef(doc.id, projectId, reviewerId));
   const now = new Date().toISOString();
   const connected = await db.runTransaction(async transaction => {
-    const [workspaceSnapshot, targetAccessSnapshot, ...otherAccessSnapshots] = await Promise.all([
+    const [workspaceSnapshot, targetAccessSnapshot] = await Promise.all([
       transaction.get(workspaceRef),
       transaction.get(ref),
-      ...otherAccessRefs.map(accessRef => transaction.get(accessRef)),
     ]);
-    const currentAgentId = workspaceSnapshot.exists
-      ? String(workspaceSnapshot.data()?.selectedAgentId || '')
-      : '';
-    otherAccessSnapshots.forEach((snapshot, index) => {
-      if (snapshot.exists && snapshot.data()?.isActive) {
-        transaction.update(otherAccessRefs[index], { isActive: false, updatedAt: now });
-      }
-    });
+    const currentAgentId = workspaceSnapshot.exists ? String(workspaceSnapshot.data()?.selectedAgentId || '') : '';
 
     if (currentAgentId === agentId && targetAccessSnapshot.exists && targetAccessSnapshot.data()?.isActive) {
       transaction.set(workspaceRef, { reviewerId, projectId, selectedAgentId: agentId, updatedAt: now });
