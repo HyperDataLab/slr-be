@@ -47,6 +47,8 @@ const pdfBatchUpload = (req: AuthenticatedRequest, res: Response, next: NextFunc
 router.use(requireAuth);
 router.post('/import/ris', paperImportUpload.single('file'), requireBodyProjectRole('OWNER'), controller.importRisFile);
 router.post('/import/bibtex', paperImportUpload.single('file'), requireBodyProjectRole('OWNER'), controller.importBibTexFile);
+router.post('/import/pdf/upload-signature', requireBodyProjectRole('OWNER'), controller.createPdfUploadSignature);
+router.post('/import/pdf/batch/finalize', requireBodyProjectRole('OWNER'), controller.finalizeDirectPdfBatch);
 router.post('/import/pdf', paperImportUpload.single('file'), requireBodyProjectRole('OWNER'), controller.importPdfFile);
 router.post('/import/pdf/batch', pdfBatchUpload, requireBodyProjectRole('OWNER'), controller.importPdfFiles);
 router.post('/import/doi', validate(doiImportSchema), requireBodyProjectRole('OWNER'), controller.importByDoi);

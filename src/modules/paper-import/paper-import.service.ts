@@ -345,6 +345,7 @@ export class PaperImportService {
       journal?: string;
     },
     searchSourceId?: string,
+    importBatchId?: string,
   ): Promise<PaperImportResult> {
     const verified = await verifyPaperPdfAsset(projectId, asset.baseName, asset.publicId);
     const metadata = metadataOverride;
@@ -365,6 +366,7 @@ export class PaperImportService {
         journal: metadata?.journal,
         source: 'PDF',
         sourceId: searchSourceId,
+        importBatchId,
       },
       undefined,
       {
@@ -389,6 +391,78 @@ export class PaperImportService {
       importedPaperIds: [paper.id],
       fullTextMarkdownUrl: `/api/projects/${encodeURIComponent(projectId)}/papers/${encodeURIComponent(paper.id)}/fulltext-markdown`,
       ...(processing ? { processing } : {}),
+    };
+  }
+
+  async finalizeDirectPdfImportBatch(
+    projectId: string,
+    assets: Array<{ publicId: string; fileName: string; sizeBytes: number; baseName: string }>,
+    searchSourceId?: string,
+  ): Promise<PdfBatchImportResult> {
+    if (assets.length === 0) throw new BadRequestError('At least one PDF is required', 'FILE_REQUIRED');
+    if (assets.length > MAX_PDF_BATCH_FILES) {
+      throw new BadRequestError(`You can import at most ${MAX_PDF_BATCH_FILES} PDF files at once`, 'TOO_MANY_FILES');
+    }
+
+    const batchRef = db.collection('projects').doc(projectId).collection('importBatches').doc();
+    const items: PdfBatchImportItem[] = new Array(assets.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < assets.length) {
+        const index = next++;
+        const asset = assets[index];
+        try {
+          if (!asset.fileName.toLowerCase().endsWith('.pdf')) {
+            throw new BadRequestError('Only .pdf files are supported', 'INVALID_FILE_TYPE');
+          }
+          const result = await this.finalizeDirectPdfImport(
+            projectId,
+            { ...asset, secureUrl: '' },
+            undefined,
+            searchSourceId,
+            batchRef.id,
+          );
+          items[index] = {
+            fileName: asset.fileName,
+            status: 'IMPORTED',
+            paperId: result.importedPaperIds[0],
+            fullTextMarkdownUrl: result.fullTextMarkdownUrl,
+            ...(result.processing ? { processing: result.processing } : {}),
+          };
+        } catch (error) {
+          const known = error instanceof BadRequestError;
+          if (!known) logger.error({ err: error, projectId, fileName: asset.fileName }, 'Direct PDF batch finalization failed for file');
+          items[index] = {
+            fileName: asset.fileName,
+            status: 'FAILED',
+            error: known ? error.message : 'Failed to import PDF',
+            errorCode: known ? error.code : 'IMPORT_FAILED',
+          };
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PDF_BATCH_CONCURRENCY, assets.length) }, worker));
+
+    const imported = items.filter((item) => item.status === 'IMPORTED');
+    let importBatchId: string | null = null;
+    if (imported.length > 0) {
+      try {
+        await batchRef.set({ id: batchRef.id, source: 'PDF', count: imported.length, createdAt: new Date().toISOString() });
+        importBatchId = batchRef.id;
+      } catch (error) {
+        logger.warn({ err: error, projectId, importBatchId: batchRef.id }, 'Failed to record direct PDF import batch');
+      }
+    }
+    return {
+      importBatchId,
+      totalRecords: assets.length,
+      importedRecords: imported.length,
+      duplicateRecords: 0,
+      skippedRecords: assets.length - imported.length,
+      updatedRecords: 0,
+      errors: items.filter((item) => item.status === 'FAILED').map((item) => `${item.fileName}: ${item.error}`),
+      importedPaperIds: imported.map((item) => item.paperId!),
+      items,
     };
   }
 
