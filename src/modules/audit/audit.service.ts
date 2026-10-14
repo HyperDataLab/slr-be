@@ -106,11 +106,6 @@ export class AuditService {
       ...(doc.data() as Omit<AuditLogEntry, 'id'>),
     }));
 
-    // If no logs yet in Firestore, provide some fallback audit logs so the UI displays nicely
-    if (logs.length === 0) {
-      logs = this.getFallbackLogs();
-    }
-
     // Filter
     logs = this.filterLogs(logs, params);
 
@@ -231,73 +226,5 @@ export class AuditService {
     if (act.includes('access') || act.includes('login') || act.includes('view')) return 'access';
     if (act.includes('system') || act.includes('cron') || act.includes('sync')) return 'system';
     return 'update';
-  }
-
-  private getFallbackLogs(): AuditLogEntry[] {
-    const now = Date.now();
-    return [
-      {
-        id: 'log_seed_1',
-        timestamp: new Date(now - 1000 * 60 * 5).toISOString(),
-        user: 'admin@slr.local',
-        action: 'System Seed Database Completed',
-        actionType: 'system',
-        resourceType: 'Database',
-        resourceId: 'firebase_db',
-        status: 'Success',
-        ipAddress: '127.0.0.1',
-        userAgent: 'Node.js / tsx seed',
-        importance: 'normal',
-        oldValue: null,
-        newValue: { status: 'SEEDED', version: '2026.1' },
-      },
-      {
-        id: 'log_seed_2',
-        timestamp: new Date(now - 1000 * 60 * 15).toISOString(),
-        user: 'admin@slr.local',
-        action: 'User Authentication Quick Login',
-        actionType: 'access',
-        resourceType: 'UserSession',
-        resourceId: 'admin_user',
-        status: 'Success',
-        ipAddress: '127.0.0.1',
-        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-        importance: 'normal',
-        oldValue: null,
-        newValue: { role: 'ADMIN', loginMethod: 'quick-login' },
-      },
-      {
-        id: 'log_seed_3',
-        timestamp: new Date(now - 1000 * 60 * 45).toISOString(),
-        user: 'admin@slr.local',
-        action: 'Created Project: AI-assisted Software Engineering',
-        actionType: 'create',
-        resourceType: 'Project',
-        resourceId: 'proj_ai_se_2026',
-        status: 'Success',
-        ipAddress: '127.0.0.1',
-        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-        importance: 'high',
-        oldValue: null,
-        newValue: { name: 'Systematic Literature Review on AI-assisted Software Engineering' },
-        projectId: 'proj_ai_se_2026',
-      },
-      {
-        id: 'log_seed_4',
-        timestamp: new Date(now - 1000 * 60 * 120).toISOString(),
-        user: 'reviewer@slr.local',
-        action: 'Screening Decision Recorded',
-        actionType: 'review',
-        resourceType: 'PaperScreening',
-        resourceId: 'paper_001',
-        status: 'Success',
-        ipAddress: '127.0.0.1',
-        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-        importance: 'normal',
-        oldValue: { status: 'PENDING' },
-        newValue: { status: 'INCLUDED', reason: 'Fits empirical criteria' },
-        projectId: 'proj_ai_se_2026',
-      },
-    ];
   }
 }

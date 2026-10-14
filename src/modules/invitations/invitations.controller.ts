@@ -25,7 +25,7 @@ export class InvitationsController {
   getById = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      const invitation = await this.service.getInvitationById(id);
+      const invitation = await this.service.getInvitationById(id, req.user!);
       res.status(200).json({
         isSuccess: true,
         success: true,
@@ -56,7 +56,7 @@ export class InvitationsController {
   accept = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { invitationId } = req.params;
-      await this.service.acceptInvitation(invitationId);
+      await this.service.acceptInvitation(invitationId, req.user!.uid);
       res.status(200).json({
         isSuccess: true,
         success: true,
@@ -71,7 +71,7 @@ export class InvitationsController {
     try {
       const { invitationId } = req.params;
       const { responseMessage } = req.body;
-      await this.service.rejectInvitation(invitationId, responseMessage);
+      await this.service.rejectInvitation(invitationId, req.user!.uid, responseMessage);
       res.status(200).json({
         isSuccess: true,
         success: true,
@@ -85,7 +85,7 @@ export class InvitationsController {
   cancel = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      await this.service.cancelInvitation(id);
+      await this.service.cancelInvitation(id, req.user!);
       res.status(200).json({
         isSuccess: true,
         success: true,
