@@ -20,8 +20,11 @@ import type {
   ExtractionAssignment,
   ExtractionConsensusRecord,
   ExtractionEvidence,
+  ExtractionField,
   ExtractionFinding,
   ExtractionReviewerWorkflowRecord,
+  ExtractionSection,
+  ExtractionTemplate,
 } from './extraction.types.js';
 
 export interface ExtractionRecordVersionInput {
@@ -81,6 +84,136 @@ function consensusRecord(value: unknown): ExtractionConsensusRecord | null {
     updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : '',
     ...(typeof value.completedAt === 'string' ? { completedAt: value.completedAt } : {}),
   };
+}
+
+type ConsensusAnswerDetail = {
+  optionId: string | null;
+  stringValue: string | null;
+  numericValue: number | null;
+  booleanValue: boolean | null;
+  isNotReported?: boolean;
+  displayValue: string;
+  evidenceCoordinates?: string | null;
+};
+
+const hasOwnValue = (values: Record<string, unknown>, fieldId: string) =>
+  Object.prototype.hasOwnProperty.call(values, fieldId);
+
+function toConsensusAnswerDetail(field: ExtractionField, value: unknown): ConsensusAnswerDetail | null {
+  if (value === undefined || value === null) return null;
+
+  const raw = isExtractionDocumentData(value) ? value : {};
+  const optionId = typeof raw.optionId === 'string' ? raw.optionId : null;
+  const stringValue = typeof raw.stringValue === 'string'
+    ? raw.stringValue
+    : typeof value === 'string' ? value : null;
+  const numericValue = typeof raw.numericValue === 'number'
+    ? raw.numericValue
+    : typeof value === 'number' ? value : null;
+  const booleanValue = typeof raw.booleanValue === 'boolean'
+    ? raw.booleanValue
+    : typeof value === 'boolean' ? value : null;
+  const isNotReported = raw.isNotReported === true;
+  const selectedOption = field.options.find((option) => option.optionId === optionId);
+  const displayValue = isNotReported
+    ? 'NR'
+    : selectedOption?.value
+      ?? stringValue
+      ?? (numericValue === null ? null : String(numericValue))
+      ?? (booleanValue === null ? null : String(booleanValue))
+      ?? '';
+
+  return {
+    optionId,
+    stringValue,
+    numericValue,
+    booleanValue,
+    ...(isNotReported ? { isNotReported: true } : {}),
+    displayValue,
+    evidenceCoordinates: typeof raw.evidenceCoordinates === 'string' ? raw.evidenceCoordinates : null,
+  };
+}
+
+function buildConsensusSections(
+  template: ExtractionTemplate,
+  reviewer1: ExtractionReviewerWorkflowRecord,
+  reviewer2: ExtractionReviewerWorkflowRecord,
+  leaderDraft: ExtractionConsensusRecord | null,
+) {
+  const reviewer1Values = reviewer1.values ?? {};
+  const reviewer2Values = reviewer2.values ?? {};
+  const finalValues = leaderDraft?.values ?? {};
+
+  const mapField = (field: ExtractionField): ExtractionField & {
+    answers: Array<{
+      matrixColumnId: null;
+      matrixRowIndex: null;
+      reviewer1Answer: ConsensusAnswerDetail | null;
+      reviewer2Answer: ConsensusAnswerDetail | null;
+      finalAnswer?: ConsensusAnswerDetail | null;
+    }>;
+  } => {
+    const fieldId = field.fieldId || '';
+    const answers = fieldId
+      ? [{
+        matrixColumnId: null,
+        matrixRowIndex: null,
+        reviewer1Answer: toConsensusAnswerDetail(field, reviewer1Values[fieldId]),
+        reviewer2Answer: toConsensusAnswerDetail(field, reviewer2Values[fieldId]),
+        ...(hasOwnValue(finalValues, fieldId)
+          ? { finalAnswer: toConsensusAnswerDetail(field, finalValues[fieldId]) }
+          : {}),
+      }]
+      : [];
+
+    return {
+      ...field,
+      fieldId,
+      answers,
+      subFields: (field.subFields || []).map(mapField),
+    } as ExtractionField & {
+      answers: Array<{
+        matrixColumnId: null;
+        matrixRowIndex: null;
+        reviewer1Answer: ConsensusAnswerDetail | null;
+        reviewer2Answer: ConsensusAnswerDetail | null;
+        finalAnswer?: ConsensusAnswerDetail | null;
+      }>;
+    };
+  };
+
+  return template.sections.map((section: ExtractionSection) => ({
+    ...section,
+    sectionId: section.sectionId || '',
+    fields: section.fields.map(mapField),
+  }));
+}
+
+function buildConsensusFindings(
+  template: ExtractionTemplate,
+  reviewer1: ExtractionReviewerWorkflowRecord,
+  reviewer2: ExtractionReviewerWorkflowRecord,
+): ExtractionFinding[] {
+  const findings: ExtractionFinding[] = [];
+  const reviewer1Values = reviewer1.values ?? {};
+  const reviewer2Values = reviewer2.values ?? {};
+
+  for (const [fieldId] of indexExtractionFields(template)) {
+    const reviewer1Value = reviewer1Values[fieldId];
+    const reviewer2Value = reviewer2Values[fieldId];
+    if (extractionValuesEqual(reviewer1Value, reviewer2Value)) continue;
+
+    findings.push({
+      findingId: `finding_${fieldId}_disagreement`,
+      fieldId,
+      kind: 'VALUE_DISAGREEMENT',
+      status: 'PENDING',
+      reviewer1Value,
+      reviewer2Value,
+    });
+  }
+
+  return findings;
 }
 
 function updateMatrixCell(existing: unknown, columnId: string, value: unknown, row?: number): unknown {
@@ -286,11 +419,22 @@ export class ExtractionWorkflowService {
     const [reviewer1, reviewer2] = await this.getReviewerSubmissions(projectId, paperId, assignment);
     const consensusSnapshot = await db.collection('projects').doc(projectId).collection('papers').doc(paperId)
       .collection('extractionRecords').doc('consensus').get();
+    const leaderDraft = consensusRecord(consensusSnapshot.data());
+    const persistedFindings = leaderDraft?.findings ?? [];
+    const findingsByFieldId = new Map(persistedFindings.map((finding) => [finding.fieldId, finding]));
+    for (const finding of buildConsensusFindings(template, reviewer1, reviewer2)) {
+      if (!findingsByFieldId.has(finding.fieldId)) findingsByFieldId.set(finding.fieldId, finding);
+    }
     return {
       templateSnapshot: template,
+      reviewer1Id: reviewer1.reviewerId,
+      reviewer2Id: reviewer2.reviewerId,
       reviewerSubmissions: [reviewer1, reviewer2],
-      leaderDraft: consensusRecord(consensusSnapshot.data()),
-      findings: consensusRecord(consensusSnapshot.data())?.findings ?? [],
+      leaderDraft,
+      findings: [...findingsByFieldId.values()],
+      // Keep the section-based shape consumed by the current FE consensus workspace
+      // while exposing the canonical reviewer-submission payload above.
+      sections: buildConsensusSections(template, reviewer1, reviewer2, leaderDraft),
     };
   }
 
@@ -354,7 +498,9 @@ export class ExtractionWorkflowService {
       const current = consensusRecord(consensusSnapshot.data());
       const currentVersion = recordVersion(consensusSnapshot.data());
       if (input.expectedVersion !== currentVersion) throw new ConflictError('Consensus version is stale', 'STALE_CONSENSUS_VERSION');
-      if (current?.status === 'COMPLETED') throw new ConflictError('Completed consensus must be reopened before editing', 'CONSENSUS_ALREADY_COMPLETED');
+      // Project leaders can make a controlled correction to completed consensus data.
+      // The route is restricted to LECTURER (project leader) and the next save
+      // transitions the record back to DRAFT before it is finalized again.
       const knownFields = indexExtractionFields(template);
       const findingFieldIds = new Set<string>();
       for (const finding of input.findings) {

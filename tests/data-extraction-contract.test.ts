@@ -57,6 +57,50 @@ const seedProject = (id: string) => { state.records.set(`projects/${id}`, { owne
 beforeEach(() => { state.records.clear(); state.writes.length = 0; });
 
 describe('data extraction Phase 1 contracts', () => {
+  it('lists the built-in Phase 2 extraction template presets without persisting them', async () => {
+    seedProject('alpha');
+    const response = await request(app).get('/api/projects/alpha/extraction/templates/presets');
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.presets.map((preset: { presetId: string }) => preset.presetId)).toEqual([
+      'standard_slr',
+      'empirical_software_engineering',
+      'open_science_reproducibility',
+    ]);
+    expect(response.body.data.presets).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        presetId: 'standard_slr',
+        sections: expect.arrayContaining([
+          expect.objectContaining({
+            name: 'Identification',
+            fields: expect.arrayContaining([
+              expect.objectContaining({ name: 'Study title', fieldType: 0, isRequired: true }),
+              expect.objectContaining({ name: 'Publication year', fieldType: 1, isRequired: true }),
+            ]),
+          }),
+        ]),
+      }),
+      expect.objectContaining({
+        presetId: 'empirical_software_engineering',
+        sections: expect.arrayContaining([
+          expect.objectContaining({
+            name: 'Microservices context',
+            fields: expect.arrayContaining([
+              expect.objectContaining({ name: 'Microservice pattern / topic', fieldType: 5, isRequired: true }),
+            ]),
+          }),
+        ]),
+      }),
+      expect.objectContaining({
+        presetId: 'open_science_reproducibility',
+        sections: expect.arrayContaining([
+          expect.objectContaining({ name: 'Research objects' }),
+        ]),
+      }),
+    ]));
+    expect(state.writes).toEqual([]);
+  });
+
   it('copies the exact Vietnamese Standard Extraction Form with stable project-specific IDs, order, types, and requiredness', async () => {
     seedProject('alpha');
     state.records.set('projects/alpha/extractionTemplates/custom', { templateId: 'custom', name: 'Custom extraction form', version: 1, sections: [] });
