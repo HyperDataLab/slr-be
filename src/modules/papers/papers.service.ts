@@ -23,6 +23,7 @@ import {
 import { Paper, PaperStatus } from './papers.types.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { DeduplicationService } from '../deduplication/deduplication.service.js';
+import { findPaperById } from './paper-lookup.js';
 import type { DocumentSnapshot, Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import type { ParsedGrobidHeader } from '../grobid/grobid.service.js';
 
@@ -559,16 +560,8 @@ export class PapersService {
   }
 
   async getPaperByIdGlobal(paperId: string, userId: string, isGlobalAdmin = false): Promise<Paper> {
-    // This compatibility endpoint receives only paperId, so the project path is
-    // unavailable for a direct nested-document read. Avoid requiring a new
-    // collection-group index here; the project-scoped endpoints remain indexed.
-    const snapshot = await db.collectionGroup('papers').get();
-
-    const paperDoc = snapshot.docs.find((doc: QueryDocumentSnapshot) => doc.id === paperId || doc.data().id === paperId);
-    const projectId = paperDoc?.ref.parent.parent?.id;
-    if (!paperDoc || !projectId) {
-      throw new NotFoundError('Paper not found');
-    }
+    // This compatibility endpoint receives only paperId, so the project is found from the paper.
+    const { projectId, doc: paperDoc } = await findPaperById(paperId);
 
     if (!isGlobalAdmin) {
       const projectDoc = await db.collection('projects').doc(projectId).get();
@@ -822,12 +815,7 @@ export class PapersService {
   }
 
   async deletePaperByIdGlobal(paperId: string, userId: string, isGlobalAdmin = false): Promise<void> {
-    const snapshot = await db.collectionGroup('papers').get();
-    const paperDoc = snapshot.docs.find((doc: QueryDocumentSnapshot) => doc.id === paperId || doc.data().id === paperId);
-    const projectId = paperDoc?.ref.parent.parent?.id;
-    if (!paperDoc || !projectId) {
-      throw new NotFoundError('Paper not found');
-    }
+    const { projectId, doc: paperDoc } = await findPaperById(paperId);
 
     if (!isGlobalAdmin) {
       const projectDoc = await db.collection('projects').doc(projectId).get();
