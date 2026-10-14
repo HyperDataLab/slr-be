@@ -214,9 +214,20 @@ export async function removePaperAsset(file?: PaperAsset): Promise<void> {
 async function loadPaperMetadata(file: PaperAsset): Promise<PaperBibliography> {
   const existing = metadataCache.get(file.publicId);
   if (existing && existing.expiresAt > Date.now()) return existing.value;
-  // `file.url` includes the version returned by Cloudinary. Rebuilding the URL
-  // from publicId can point to a different asset version after full-text processing.
-  const url = file.url || cloudinary.url(file.publicId, { resource_type: 'raw', secure: true });
+  // Build the URL from the trusted public ID, but retain the numeric Cloudinary
+  // version so processed Markdown resolves to the exact immutable asset.
+  let version: number | undefined;
+  if (file.url) {
+    try {
+      const match = new URL(file.url).pathname.match(/\/v(\d+)\//);
+      if (match) version = Number(match[1]);
+    } catch { /* Older records may contain a non-URL placeholder. */ }
+  }
+  const url = cloudinary.url(file.publicId, {
+    resource_type: 'raw',
+    secure: true,
+    ...(version ? { version } : {}),
+  });
   const value = axios.get<string>(url, {
     responseType: 'text',
     timeout: 20000,
