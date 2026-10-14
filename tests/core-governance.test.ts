@@ -29,6 +29,15 @@ const reviewNeedsCollection = {
   orderBy: vi.fn().mockReturnThis(),
 };
 
+// The routes need a signed-in user. A global admin is the project owner of every project, so the project
+// role check passes without reading memberships from the mocked database.
+vi.mock('../src/middleware/auth.middleware.js', () => ({
+  requireAuth: (req: { user?: unknown }, _res: unknown, next: () => void) => {
+    req.user = { uid: 'test-admin', roles: ['ADMIN'] };
+    next();
+  },
+}));
+
 vi.mock('../src/config/firebase.js', () => ({
   db: {
     collection: vi.fn().mockImplementation((name: string) => {
