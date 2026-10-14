@@ -1,10 +1,20 @@
 import type { Response, NextFunction } from 'express';
 import type { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { ExtractionService } from './extraction.service.js';
+import { listExtractionTemplatePresets } from './extraction.presets.js';
 import type { ExtractionTemplateInput } from './extraction.types.js';
 
 export class ExtractionController {
   private readonly extractionService = new ExtractionService();
+
+  listTemplatePresets = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const presets = listExtractionTemplatePresets(req.params.projectId);
+      res.status(200).json({ success: true, data: { presets } });
+    } catch (error) {
+      next(error);
+    }
+  };
 
   createTemplate = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {

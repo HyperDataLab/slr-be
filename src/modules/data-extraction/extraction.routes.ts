@@ -38,6 +38,7 @@ const workflowController = new ExtractionWorkflowController();
 
 router.use(requireAuth);
 
+router.get('/templates/presets', requireProjectRole('MEMBER'), controller.listTemplatePresets);
 router.get('/templates', requireProjectRole('MEMBER'), controller.listTemplates);
 router.post('/templates', requireProjectRole('LECTURER'), validate(createExtractionTemplateSchema), controller.createTemplate);
 router.put('/templates/:templateId', requireProjectRole('LECTURER'), validate(updateExtractionTemplateSchema), controller.updateTemplate);
