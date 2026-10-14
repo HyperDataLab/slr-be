@@ -22,6 +22,10 @@ export interface PaperAsset {
 const metadataCache = new Map<string, { expiresAt: number; value: Promise<PaperBibliography> }>();
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 1000;
+const METADATA_FIELDS = [
+  'title', 'normalizedTitle', 'abstract', 'authors', 'doi', 'normalizedDoi',
+  'year', 'journal', 'source',
+] as const;
 
 function slug(value: string): string {
   return value
@@ -60,10 +64,10 @@ export function paperBibliography(paper: Paper): PaperBibliography {
   };
 }
 
-export function paperRecord(paper: Paper): Paper {
-  // Keep the bibliography in Firestore as a local fallback. Paper list and review
-  // endpoints must remain available if the companion Cloudinary Markdown is offline.
-  return { ...paper };
+export function paperRecord(paper: Paper): Omit<Paper, keyof PaperBibliography> {
+  const record = { ...paper };
+  for (const field of METADATA_FIELDS) delete (record as Record<string, unknown>)[field];
+  return record;
 }
 
 export function serializePaperMetadata(metadata: PaperBibliography): string {
