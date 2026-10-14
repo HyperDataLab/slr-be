@@ -1,16 +1,16 @@
 import { Response, NextFunction } from 'express';
+import { NotFoundError } from '../../shared/errors/app-error.js';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { PrismaService } from './prisma.service.js';
 
-const normalizeProjectId = (val?: string) => String(val || '').replace(/^(rp_|sp_)/, '');
+const DOCX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 export class PrismaController {
   private prismaService = new PrismaService();
 
   getLive = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const projectId = normalizeProjectId(req.params.projectId);
-      const stats = await this.prismaService.calculateLiveStatistics(projectId);
+      const stats = await this.prismaService.calculateLiveStatistics(req.params.projectId);
       res.status(200).json({ success: true, data: stats });
     } catch (error) {
       next(error);
@@ -19,14 +19,7 @@ export class PrismaController {
 
   generateReport = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const projectId = normalizeProjectId(req.params.projectId);
-      const userId = req.user!.uid;
-      const { version, notes, generatedBy } = req.body || {};
-      const report = await this.prismaService.generateReport(projectId, userId, {
-        version,
-        notes,
-        generatedBy,
-      });
+      const report = await this.prismaService.generateReport(req.params.projectId, req.user!.uid, req.body);
       res.status(201).json({ success: true, data: report });
     } catch (error) {
       next(error);
@@ -35,8 +28,7 @@ export class PrismaController {
 
   listReports = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const projectId = normalizeProjectId(req.params.projectId);
-      const reports = await this.prismaService.listReports(projectId);
+      const reports = await this.prismaService.listReports(req.params.projectId);
       res.status(200).json({ success: true, data: reports });
     } catch (error) {
       next(error);
@@ -45,16 +37,9 @@ export class PrismaController {
 
   getLatestReport = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const projectId = normalizeProjectId(req.params.projectId);
-      if (
-        req.query.format === 'docx' ||
-        req.headers.accept?.includes('application/vnd.openxmlformats-officedocument.wordprocessingml.document')
-      ) {
-        return this.exportLatestDocx(req, res, next);
-      }
-      const report = await this.prismaService.getLatestReport(projectId);
+      const report = await this.prismaService.getLatestReport(req.params.projectId);
       if (!report) {
-        return res.status(404).json({ success: false, message: 'No PRISMA report found' });
+        throw new NotFoundError('No PRISMA report found', 'PRISMA_REPORT_NOT_FOUND');
       }
       res.status(200).json({ success: true, data: report });
     } catch (error) {
@@ -64,17 +49,9 @@ export class PrismaController {
 
   getReportById = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const projectId = normalizeProjectId(req.params.projectId);
-      const { reportId } = req.params;
-      if (
-        req.query.format === 'docx' ||
-        req.headers.accept?.includes('application/vnd.openxmlformats-officedocument.wordprocessingml.document')
-      ) {
-        return this.exportDocx(req, res, next);
-      }
-      const report = await this.prismaService.getReportById(projectId, reportId);
+      const report = await this.prismaService.getReportById(req.params.projectId, req.params.reportId);
       if (!report) {
-        return res.status(404).json({ success: false, message: 'PRISMA report not found' });
+        throw new NotFoundError('PRISMA report not found', 'PRISMA_REPORT_NOT_FOUND');
       }
       res.status(200).json({ success: true, data: report });
     } catch (error) {
@@ -84,17 +61,11 @@ export class PrismaController {
 
   exportLatestDocx = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const projectId = normalizeProjectId(req.params.projectId);
-      const buffer = await this.prismaService.generateDocxReport(projectId, 'latest');
-      res.setHeader(
-        'Content-Type',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      );
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="PRISMA_Flow_Diagram_${projectId}.docx"`,
-      );
-      return res.send(buffer);
+      const { projectId } = req.params;
+      const buffer = await this.prismaService.generateDocxReport(projectId);
+      res.setHeader('Content-Type', DOCX_CONTENT_TYPE);
+      res.setHeader('Content-Disposition', `attachment; filename="PRISMA_Flow_Diagram_${projectId}.docx"`);
+      res.send(buffer);
     } catch (error) {
       next(error);
     }
@@ -102,28 +73,11 @@ export class PrismaController {
 
   exportDocx = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const projectId = normalizeProjectId(req.params.projectId);
-      const { reportId } = req.params;
+      const { projectId, reportId } = req.params;
       const buffer = await this.prismaService.generateDocxReport(projectId, reportId);
-      res.setHeader(
-        'Content-Type',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      );
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="PRISMA_Flow_Diagram_${projectId}_${reportId}.docx"`,
-      );
-      return res.send(buffer);
-    } catch (error) {
-      next(error);
-    }
-  };
-
-  cleanupReports = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-      const projectId = normalizeProjectId(req.params.projectId);
-      const result = await this.prismaService.cleanupDuplicateReports(projectId);
-      res.status(200).json({ success: true, data: result, message: 'Cleaned up duplicate reports' });
+      res.setHeader('Content-Type', DOCX_CONTENT_TYPE);
+      res.setHeader('Content-Disposition', `attachment; filename="PRISMA_Flow_Diagram_${projectId}_${reportId}.docx"`);
+      res.send(buffer);
     } catch (error) {
       next(error);
     }

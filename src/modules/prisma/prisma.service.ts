@@ -1,7 +1,22 @@
 import { db } from '../../config/firebase.js';
 import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import { NotFoundError } from '../../shared/errors/app-error.js';
+import { PrismaCalculator, type PrismaPaperFacts } from './prisma.calculator.js';
 import { PrismaStatistics, PrismaReport, PrismaFormattedReport } from './prisma.types.js';
 import { generatePrismaDocxReport } from './prisma-report.generator.js';
+
+/** The only paper fields the flow numbers depend on, so counting reads little more than ids. */
+const FLOW_FIELDS = ['status', 'isDuplicate', 'screeningStage', 'pdfUrl', 'pdf.storagePath'] as const;
+
+const sameStatistics = (previous: PrismaStatistics | undefined, current: PrismaStatistics): boolean =>
+  previous !== undefined &&
+  (Object.keys(current) as Array<keyof PrismaStatistics>).every((key) => previous[key] === current[key]);
+
+const nextVersion = (latest: PrismaReport | undefined): string => {
+  if (!latest) return '1.0';
+  const previous = parseFloat(String(latest.version)) || 1.0;
+  return (Math.round((previous + 0.1) * 10) / 10).toFixed(1);
+};
 
 export class PrismaService {
   formatReport(report: PrismaReport): PrismaFormattedReport {
@@ -58,96 +73,40 @@ export class PrismaService {
   }
 
   async calculateLiveStatistics(projectId: string): Promise<PrismaStatistics> {
-    const papersRef = db.collection('projects').doc(projectId).collection('papers');
-
-    // Records identified (all papers)
-    const identifiedSnap = await papersRef.count().get();
-    const recordsIdentified = identifiedSnap.data().count;
-
-    // Duplicates removed
-    const duplicatesSnap = await papersRef.where('isDuplicate', '==', true).count().get();
-    const duplicatesRemoved = duplicatesSnap.data().count;
-
-    const [
-      titleAbstractSnap,
-      fullTextSnap,
-      includedSnap,
-      excludedSnap,
-    ] = await Promise.all([
-      papersRef.where('status', '==', 'SCREENING_TITLE_ABSTRACT').count().get(),
-      papersRef.where('status', '==', 'SCREENING_FULL_TEXT').count().get(),
-      papersRef.where('status', '==', 'INCLUDED').count().get(),
-      papersRef.where('status', '==', 'EXCLUDED').count().get(),
-    ]);
-
-    const recordsScreenedTitleAbstract = recordsIdentified - duplicatesRemoved;
-    const passedTitleAbstract = fullTextSnap.data().count + includedSnap.data().count;
-    const reportsAssessedForEligibility = passedTitleAbstract;
-    const studiesIncluded = includedSnap.data().count;
-
-    return {
-      recordsIdentified,
-      duplicatesRemoved,
-      recordsScreenedTitleAbstract,
-      recordsExcludedTitleAbstract: Math.max(0, recordsScreenedTitleAbstract - passedTitleAbstract),
-      reportsSoughtForRetrieval: passedTitleAbstract,
-      reportsNotRetrieved: 0,
-      reportsAssessedForEligibility,
-      reportsExcludedFullText: Math.max(0, reportsAssessedForEligibility - studiesIncluded),
-      studiesIncluded,
-    };
+    const snapshot = await db
+      .collection('projects')
+      .doc(projectId)
+      .collection('papers')
+      .select(...FLOW_FIELDS)
+      .get();
+    return PrismaCalculator.fromPapers(snapshot.docs.map((doc: QueryDocumentSnapshot) => doc.data() as PrismaPaperFacts));
   }
 
+  /**
+   * Saves a snapshot of the live numbers. When they are identical to the latest snapshot nothing new is
+   * saved and that snapshot is returned, so a double click never creates an empty version.
+   */
   async generateReport(
     projectId: string,
     userId: string,
-    options?: { version?: string; notes?: string; generatedBy?: string; force?: boolean }
+    options?: { version?: string; notes?: string | null; generatedBy?: string | null },
   ): Promise<PrismaFormattedReport> {
     const reportsRef = db.collection('projects').doc(projectId).collection('prismaReports');
     const statistics = await this.calculateLiveStatistics(projectId);
 
-    // Anti-spam guard: if the latest report has identical statistics, don't spawn duplicate versions
     const latestSnap = await reportsRef.orderBy('generatedAt', 'desc').limit(1).get();
-    if (!latestSnap.empty && !options?.force) {
-      const latestData = latestSnap.docs[0].data() as PrismaReport;
-      const prevStats = latestData.statistics;
-      const isIdentical =
-        prevStats &&
-        prevStats.recordsIdentified === statistics.recordsIdentified &&
-        prevStats.duplicatesRemoved === statistics.duplicatesRemoved &&
-        prevStats.recordsScreenedTitleAbstract === statistics.recordsScreenedTitleAbstract &&
-        prevStats.recordsExcludedTitleAbstract === statistics.recordsExcludedTitleAbstract &&
-        prevStats.reportsSoughtForRetrieval === statistics.reportsSoughtForRetrieval &&
-        prevStats.reportsNotRetrieved === statistics.reportsNotRetrieved &&
-        prevStats.reportsAssessedForEligibility === statistics.reportsAssessedForEligibility &&
-        prevStats.reportsExcludedFullText === statistics.reportsExcludedFullText &&
-        prevStats.studiesIncluded === statistics.studiesIncluded;
-
-      if (isIdentical) {
-        return this.formatReport(latestData);
-      }
-    }
-
-    let version: string | number = options?.version ?? '';
-    if (!version) {
-      if (!latestSnap.empty) {
-        const latestData = latestSnap.docs[0].data() as PrismaReport;
-        const prevNum = parseFloat(String(latestData.version)) || 1.0;
-        version = (Math.round((prevNum + 0.1) * 10) / 10).toFixed(1);
-      } else {
-        version = '1.0';
-      }
+    const latest = latestSnap.empty ? undefined : (latestSnap.docs[0].data() as PrismaReport);
+    if (latest && sameStatistics(latest.statistics, statistics)) {
+      return this.formatReport(latest);
     }
 
     const reportDoc = reportsRef.doc();
-    const now = new Date().toISOString();
-
     const report: PrismaReport = {
       id: reportDoc.id,
       projectId,
-      version,
+      version: options?.version || nextVersion(latest),
       generatedBy: options?.generatedBy || userId,
-      generatedAt: now,
+      generatedAt: new Date().toISOString(),
       notes: options?.notes || null,
       statistics,
     };
@@ -174,54 +133,15 @@ export class PrismaService {
   }
 
   async getLatestReport(projectId: string): Promise<PrismaFormattedReport | null> {
-    const reportsRef = db
+    const snapshot = await db
       .collection('projects')
       .doc(projectId)
-      .collection('prismaReports');
-
-    const snapshot = await reportsRef
+      .collection('prismaReports')
       .orderBy('generatedAt', 'desc')
       .limit(1)
       .get();
 
-    if (!snapshot.empty) {
-      const data = snapshot.docs[0].data() as PrismaReport;
-      return this.formatReport(data);
-    }
-
-    // Auto-create initial Version 1.0 baseline report if no report exists yet!
-    const liveStats = await this.calculateLiveStatistics(projectId);
-    const reportDoc = reportsRef.doc();
-    const now = new Date().toISOString();
-    const v1Report: PrismaReport = {
-      id: reportDoc.id,
-      projectId,
-      version: '1.0',
-      generatedBy: 'System (Baseline)',
-      generatedAt: now,
-      notes: 'Initial PRISMA 2020 baseline report',
-      statistics: liveStats,
-    };
-    await reportDoc.set(v1Report);
-    return this.formatReport(v1Report);
-  }
-
-  async cleanupDuplicateReports(projectId: string): Promise<{ deleted: number }> {
-    const reportsRef = db
-      .collection('projects')
-      .doc(projectId)
-      .collection('prismaReports');
-
-    const snapshot = await reportsRef.orderBy('generatedAt', 'asc').get();
-    if (snapshot.size <= 1) return { deleted: 0 };
-
-    let deleted = 0;
-    const docs = snapshot.docs;
-    for (let i = 1; i < docs.length; i++) {
-      await docs[i].ref.delete();
-      deleted++;
-    }
-    return { deleted };
+    return snapshot.empty ? null : this.formatReport(snapshot.docs[0].data() as PrismaReport);
   }
 
   async getReportById(projectId: string, reportId: string): Promise<PrismaFormattedReport | null> {
@@ -239,32 +159,29 @@ export class PrismaService {
     return this.formatReport(doc.data() as PrismaReport);
   }
 
+  /**
+   * DOCX of one snapshot, or of the latest when no `reportId` is given. With no snapshot saved yet, the
+   * latest export shows the live numbers. A named snapshot that does not exist is an error.
+   */
   async generateDocxReport(projectId: string, reportId?: string): Promise<Buffer> {
-    let report: PrismaFormattedReport | null = null;
-    if (reportId && reportId !== 'latest') {
-      report = await this.getReportById(projectId, reportId);
+    let report = reportId ? await this.getReportById(projectId, reportId) : await this.getLatestReport(projectId);
+    if (!report && reportId) {
+      throw new NotFoundError('PRISMA report not found', 'PRISMA_REPORT_NOT_FOUND');
     }
     if (!report) {
-      report = await this.getLatestReport(projectId);
-    }
-    if (!report) {
-      const stats = await this.calculateLiveStatistics(projectId);
+      const generatedAt = new Date().toISOString();
       report = this.formatReport({
         id: `live_${projectId}`,
         projectId,
-        version: '1.0',
+        version: 'live',
         generatedBy: 'System',
-        generatedAt: new Date().toISOString(),
+        generatedAt,
         notes: null,
-        statistics: stats,
+        statistics: await this.calculateLiveStatistics(projectId),
       });
     }
 
     const projectDoc = await db.collection('projects').doc(projectId).get();
-    const project = projectDoc.exists ? (projectDoc.data() as any) : undefined;
-
-    return await generatePrismaDocxReport(report, project);
+    return generatePrismaDocxReport(report, projectDoc.exists ? (projectDoc.data() as any) : undefined);
   }
 }
-
-
