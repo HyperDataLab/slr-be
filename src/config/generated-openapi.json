@@ -843,8 +843,42 @@
         "tags": [
           "AI Agents"
         ],
-        "summary": "List project-scoped agent tasks with paper metadata",
-        "description": "Returns paginated assigned tasks, paper bibliographic summaries, and shared project review criteria. Fetch full-text Markdown separately only when needed.",
+        "summary": "List project-scoped agent screening tasks by review stage",
+        "description": "Returns paginated tasks scoped to the agent token. Optional stage=TITLE_ABSTRACT|FULL_TEXT filters screening tasks by review round. AI recommendations are advisory and never count as human votes.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Cursor returned for this project/reviewer scope and stage filter."
+            }
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "TITLE_ABSTRACT",
+                "FULL_TEXT"
+              ]
+            }
+          }
+        ],
         "security": [
           {
             "agentToken": []
@@ -874,7 +908,8 @@
         "tags": [
           "AI Agents"
         ],
-        "summary": "GET /agent/v1/tasks/{taskId}",
+        "summary": "Get a stage-specific screening task and review context",
+        "description": "Returns protocol snapshot, paper metadata, and reviewPolicy. Use title/abstract at TITLE_ABSTRACT; fetch Markdown only for FULL_TEXT. Returns 409 TASK_STAGE_INACTIVE for a pending task after the paper moves to another stage.",
         "security": [
           {
             "agentToken": []
@@ -882,19 +917,16 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
+            "description": "Stage-specific task context"
           },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
           "404": {
-            "description": "Not found"
+            "description": "Task is outside this agent token scope"
+          },
+          "409": {
+            "description": "TASK_STAGE_INACTIVE"
           }
         }
       }
@@ -904,7 +936,8 @@
         "tags": [
           "AI Agents"
         ],
-        "summary": "GET /agent/v1/tasks/{taskId}/markdown",
+        "summary": "Get full-text Markdown for a Full Text screening task",
+        "description": "Returns Markdown only for a FULL_TEXT screening task. TITLE_ABSTRACT tasks receive 409 FULLTEXT_STAGE_REQUIRED.",
         "security": [
           {
             "agentToken": []
@@ -912,19 +945,22 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Full-text Markdown body"
           },
-          "400": {
-            "description": "Bad request"
+          "202": {
+            "description": "Extraction is pending; retry after Retry-After"
           },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
           "404": {
-            "description": "Not found"
+            "description": "Task, paper, or PDF not found"
+          },
+          "409": {
+            "description": "FULLTEXT_STAGE_REQUIRED or FULLTEXT_UNAVAILABLE"
+          },
+          "502": {
+            "description": "Markdown asset could not be retrieved"
           }
         }
       }
@@ -934,7 +970,40 @@
         "tags": [
           "AI Agents"
         ],
-        "summary": "POST /agent/v1/tasks/{taskId}/result",
+        "summary": "Submit an advisory screening recommendation",
+        "description": "Accepts stage-specific recommendations and stores them as ADVISORY_RECOMMENDATION with consensusEligible=false. Does not create or change a human screening vote.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "decision",
+                  "reasoning"
+                ],
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "description": "Stage-specific. TITLE_ABSTRACT: ADVANCE_TO_FULL_TEXT, EXCLUDE, UNCERTAIN (legacy INCLUDE alias). FULL_TEXT: INCLUDE, EXCLUDE, UNCERTAIN."
+                  },
+                  "reasoning": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16000
+                  },
+                  "data": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "security": [
           {
             "agentToken": []
@@ -942,19 +1011,19 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Advisory recommendation saved; no human vote is created"
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid stage-specific decision or result body"
           },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
           "404": {
-            "description": "Not found"
+            "description": "Task is outside this agent token scope"
+          },
+          "409": {
+            "description": "Task already completed, TASK_STAGE_INACTIVE, or wrong task kind"
           }
         }
       }
@@ -5042,12 +5111,12 @@
         }
       }
     },
-    "/projects/{projectId}/ai-review": {
+    "/projects/{projectId}/ai-review/agents": {
       "get": {
         "tags": [
-          "Projects & Members"
+          "AI Agents"
         ],
-        "summary": "GET /projects/{projectId}/ai-review",
+        "summary": "GET /projects/{projectId}/ai-review/agents",
         "security": [
           {
             "bearerAuth": []
@@ -5073,9 +5142,9 @@
       },
       "post": {
         "tags": [
-          "Projects & Members"
+          "AI Agents"
         ],
-        "summary": "POST /projects/{projectId}/ai-review",
+        "summary": "POST /projects/{projectId}/ai-review/agents",
         "security": [
           {
             "bearerAuth": []
@@ -5100,12 +5169,12 @@
         }
       }
     },
-    "/projects/{projectId}/ai-review/{agentId}": {
+    "/projects/{projectId}/ai-review/agents/{agentId}": {
       "patch": {
         "tags": [
-          "Projects & Members"
+          "AI Agents"
         ],
-        "summary": "PATCH /projects/{projectId}/ai-review/{agentId}",
+        "summary": "PATCH /projects/{projectId}/ai-review/agents/{agentId}",
         "security": [
           {
             "bearerAuth": []
@@ -5130,12 +5199,12 @@
         }
       }
     },
-    "/projects/{projectId}/ai-review/{agentId}/leader-access": {
+    "/projects/{projectId}/ai-review/agents/{agentId}/rotate-token": {
       "post": {
         "tags": [
-          "Projects & Members"
+          "AI Agents"
         ],
-        "summary": "POST /projects/{projectId}/ai-review/{agentId}/leader-access",
+        "summary": "POST /projects/{projectId}/ai-review/agents/{agentId}/rotate-token",
         "security": [
           {
             "bearerAuth": []
@@ -5160,102 +5229,12 @@
         }
       }
     },
-    "/projects/{projectId}/ai-review/{agentId}/leader-tasks": {
-      "post": {
-        "tags": [
-          "Projects & Members"
-        ],
-        "summary": "POST /projects/{projectId}/ai-review/{agentId}/leader-tasks",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/projects/{projectId}/ai-review/{agentId}/migrate-task-kinds": {
-      "post": {
-        "tags": [
-          "Projects & Members"
-        ],
-        "summary": "POST /projects/{projectId}/ai-review/{agentId}/migrate-task-kinds",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/projects/{projectId}/ai-review/{agentId}/rotate-token": {
-      "post": {
-        "tags": [
-          "Projects & Members"
-        ],
-        "summary": "POST /projects/{projectId}/ai-review/{agentId}/rotate-token",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/projects/{projectId}/ai-review/{agentId}/tasks": {
+    "/projects/{projectId}/ai-review/agents/{agentId}/tasks": {
       "get": {
         "tags": [
-          "Projects & Members"
+          "AI Agents"
         ],
-        "summary": "GET /projects/{projectId}/ai-review/{agentId}/tasks",
+        "summary": "GET /projects/{projectId}/ai-review/agents/{agentId}/tasks",
         "security": [
           {
             "bearerAuth": []
@@ -5281,39 +5260,84 @@
       },
       "post": {
         "tags": [
-          "Projects & Members"
+          "AI Agents"
         ],
-        "summary": "POST /projects/{projectId}/ai-review/{agentId}/tasks",
+        "summary": "Create a stage-specific AI screening task for an assigned paper",
+        "description": "Create a screening recommendation task for a paper assigned to the authenticated reviewer. The paper must still be in the requested stage. FULL_TEXT tasks require Title & Abstract eligibility and an attached PDF.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "paperId"
+                ],
+                "properties": {
+                  "paperId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "stage": {
+                    "type": "string",
+                    "enum": [
+                      "TITLE_ABSTRACT",
+                      "FULL_TEXT"
+                    ],
+                    "default": "TITLE_ABSTRACT"
+                  },
+                  "taskKind": {
+                    "type": "string",
+                    "enum": [
+                      "screening",
+                      "extraction"
+                    ],
+                    "default": "screening"
+                  },
+                  "instructions": {
+                    "type": "string",
+                    "maxLength": 5000
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "security": [
           {
             "bearerAuth": []
           }
         ],
         "responses": {
-          "200": {
-            "description": "Successful response"
+          "201": {
+            "description": "Stage-specific advisory task created"
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid task input or review stage"
           },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Paper is not assigned to this reviewer"
           },
           "404": {
-            "description": "Not found"
+            "description": "Paper or project not found"
+          },
+          "409": {
+            "description": "TASK_STAGE_INACTIVE, FULLTEXT_STAGE_NOT_READY, FULLTEXT_NOT_AVAILABLE, FULLTEXT_UNAVAILABLE, or agent access disabled"
           }
         }
       }
     },
-    "/projects/{projectId}/ai-review/{agentId}/tasks/{taskId}": {
+    "/projects/{projectId}/ai-review/agents/{agentId}/tasks/{taskId}": {
       "delete": {
         "tags": [
-          "Projects & Members"
+          "AI Agents"
         ],
-        "summary": "DELETE /projects/{projectId}/ai-review/{agentId}/tasks/{taskId}",
+        "summary": "DELETE /projects/{projectId}/ai-review/agents/{agentId}/tasks/{taskId}",
         "security": [
           {
             "bearerAuth": []
@@ -5338,12 +5362,12 @@
         }
       }
     },
-    "/projects/{projectId}/ai-review/{agentId}/token": {
+    "/projects/{projectId}/ai-review/agents/{agentId}/token": {
       "get": {
         "tags": [
-          "Projects & Members"
+          "AI Agents"
         ],
-        "summary": "GET /projects/{projectId}/ai-review/{agentId}/token",
+        "summary": "GET /projects/{projectId}/ai-review/agents/{agentId}/token",
         "security": [
           {
             "bearerAuth": []
@@ -5371,99 +5395,9 @@
     "/projects/{projectId}/ai-review/tasks": {
       "get": {
         "tags": [
-          "Projects & Members"
+          "AI Agents"
         ],
         "summary": "GET /projects/{projectId}/ai-review/tasks",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/projects/{projectId}/ai-review/tasks/{taskId}": {
-      "get": {
-        "tags": [
-          "Projects & Members"
-        ],
-        "summary": "GET /projects/{projectId}/ai-review/tasks/{taskId}",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/projects/{projectId}/ai-review/tasks/{taskId}/markdown": {
-      "get": {
-        "tags": [
-          "Projects & Members"
-        ],
-        "summary": "GET /projects/{projectId}/ai-review/tasks/{taskId}/markdown",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/projects/{projectId}/ai-review/tasks/{taskId}/result": {
-      "post": {
-        "tags": [
-          "Projects & Members"
-        ],
-        "summary": "POST /projects/{projectId}/ai-review/tasks/{taskId}/result",
         "security": [
           {
             "bearerAuth": []
@@ -9051,12 +8985,12 @@
         }
       }
     },
-    "/quality-assessment/{processId}/export/excel": {
+    "/quality-assessment/{processId}/export/csv": {
       "get": {
         "tags": [
           "Quality Assessment"
         ],
-        "summary": "GET /quality-assessment/{processId}/export/excel",
+        "summary": "GET /quality-assessment/{processId}/export/csv",
         "security": [
           {
             "bearerAuth": []
@@ -9147,6 +9081,392 @@
           "Quality Assessment"
         ],
         "summary": "GET /quality-assessment/{processId}/strategies",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/quality-assessment/assignments": {
+      "post": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "POST /quality-assessment/assignments",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/quality-assessment/auto-resolve": {
+      "post": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "POST /quality-assessment/auto-resolve",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/quality-assessment/checklists/bulk": {
+      "post": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "POST /quality-assessment/checklists/bulk",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/quality-assessment/criteria-templates": {
+      "get": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "GET /quality-assessment/criteria-templates",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "POST /quality-assessment/criteria-templates",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/quality-assessment/criteria-templates/{id}": {
+      "put": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "PUT /quality-assessment/criteria-templates/{id}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "DELETE /quality-assessment/criteria-templates/{id}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/quality-assessment/criteria/bulk": {
+      "post": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "POST /quality-assessment/criteria/bulk",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/quality-assessment/decisions": {
+      "post": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "POST /quality-assessment/decisions",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/quality-assessment/decisions/{id}": {
+      "put": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "PUT /quality-assessment/decisions/{id}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/quality-assessment/resolutions": {
+      "post": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "POST /quality-assessment/resolutions",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/quality-assessment/resolutions/{id}": {
+      "put": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "PUT /quality-assessment/resolutions/{id}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/quality-assessment/strategies/upsert": {
+      "post": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "POST /quality-assessment/strategies/upsert",
         "security": [
           {
             "bearerAuth": []
@@ -11664,7 +11984,7 @@
       "agentToken": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Per-agent, per-project token generated when a project leader connects an agent"
+        "description": "Per-agent, per-project, per-reviewer token from the reviewer AI workspace; leader extraction credentials use a separate capability"
       },
       "publicApiKey": {
         "type": "apiKey",

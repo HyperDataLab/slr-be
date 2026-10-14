@@ -14,6 +14,7 @@ import papersRoutes from './modules/papers/papers.routes.js';
 import deduplicationRoutes, { duplicatePairsRouter } from './modules/deduplication/deduplication.routes.js';
 import screeningRoutes from './modules/screening/screening.routes.js';
 import qualityRoutes from './modules/quality-assessment/quality.routes.js';
+import qualityProcessRoutes from './modules/quality-assessment/quality-process.routes.js';
 import extractionRoutes from './modules/data-extraction/extraction.routes.js';
 import synthesisRoutes from './modules/synthesis/synthesis.routes.js';
 import prismaRoutes from './modules/prisma/prisma.routes.js';
@@ -95,6 +96,7 @@ router.use('/users', usersRoutes);
 router.use('/notifications', notificationsRoutes);
 router.use('/upload', uploadRoutes);
 router.use('/invitations', invitationsRoutes);
+router.use('/quality-assessment', qualityProcessRoutes);
 router.use(phaseCompatibilityRoutes);
 // Legacy paper import/search contract used by the current frontend.
 router.post('/papers/assign', requireAuth, validate(assignPapersSchema), papersController.assign);

@@ -77,7 +77,14 @@ export type AgentTask = {
   createdAt: string;
   createdBy: string;
   completedAt?: string;
-  result?: { decision: string; reasoning: string; data?: Record<string, unknown> };
+  result?: {
+    decision: string;
+    reasoning: string;
+    data?: Record<string, unknown>;
+    kind?: 'ADVISORY_RECOMMENDATION';
+    stage?: 'TITLE_ABSTRACT' | 'FULL_TEXT';
+    consensusEligible?: false;
+  };
 };
 
 export type AgentRequest = Request & { agent?: Agent; projectAccess?: ProjectAccess };
@@ -97,6 +104,43 @@ const submitResultSchema = z.object({
   reasoning: z.string().trim().min(1).max(16000),
   data: z.record(z.unknown()).optional(),
 }).strict();
+
+function effectiveScreeningStage(task: Pick<AgentTask, 'stage' | 'taskKind'>): 'TITLE_ABSTRACT' | 'FULL_TEXT' {
+  // Stage-less legacy screening tasks historically exposed Markdown, so keep
+  // their interpretation consistent and treat them as Full Text tasks.
+  return task.stage || 'FULL_TEXT';
+}
+
+const screeningReviewPolicy = (task: Pick<AgentTask, 'stage' | 'taskKind'>) => {
+  const stage = effectiveScreeningStage(task);
+  return {
+    role: 'ADVISORY_ONLY' as const,
+    consensusEligible: false,
+    humanDecisionRequired: true,
+    stage,
+    scope: stage === 'TITLE_ABSTRACT'
+      ? 'Assess title and abstract only. ADVANCE_TO_FULL_TEXT means the paper needs full-text eligibility review; it is not final inclusion.'
+      : 'Assess the full text against the protocol. INCLUDE is a recommendation for final inclusion, subject to the human reviewer vote and any leader resolution.',
+    allowedRecommendations: stage === 'TITLE_ABSTRACT'
+      ? ['ADVANCE_TO_FULL_TEXT', 'EXCLUDE', 'UNCERTAIN']
+      : ['INCLUDE', 'EXCLUDE', 'UNCERTAIN'],
+  };
+};
+
+function normalizeScreeningRecommendation(task: AgentTask, decision: string): string {
+  const normalized = decision.trim().toUpperCase().replace(/[ -]+/g, '_');
+  const stage = effectiveScreeningStage(task);
+  if (stage === 'TITLE_ABSTRACT') {
+    // Keep compatibility with agents built against the old binary Include/Exclude contract.
+    if (normalized === 'INCLUDE' || normalized === 'ADVANCE' || normalized === 'ADVANCE_TO_FULL_TEXT') {
+      return 'ADVANCE_TO_FULL_TEXT';
+    }
+    if (normalized === 'EXCLUDE' || normalized === 'UNCERTAIN') return normalized;
+  } else {
+    if (normalized === 'INCLUDE' || normalized === 'EXCLUDE' || normalized === 'UNCERTAIN') return normalized;
+  }
+  throw new BadRequestError(`Invalid recommendation for ${stage}. Allowed values: ${screeningReviewPolicy(task).allowedRecommendations.join(', ')}`);
+}
 
 const publicAgent = (agent: Agent) => ({
   id: agent.id,
@@ -200,7 +244,13 @@ function isUnambiguousLegacyScreeningTask(value: Partial<AgentTask>): boolean {
 
 async function resolveStoredTask(reference: ReturnType<typeof taskRef>, value: AgentTask): Promise<AgentTask> {
   if (value.taskKind === 'screening' || value.taskKind === 'extraction') return value;
-  void reference;
+
+  if (isUnambiguousLegacyScreeningTask(value)) {
+    const taskKindMigratedAt = new Date().toISOString();
+    await reference.update({ taskKind: 'screening', taskKindMigratedAt });
+    return { ...value, taskKind: 'screening' };
+  }
+
   throw new ConflictError('Task kind is missing or ambiguous; run the bounded task-kind migration', 'TASK_KIND_REQUIRED');
 }
 
@@ -213,6 +263,11 @@ async function listTasks(
 ) {
   const limitValue = Number(query.limit || 50);
   if (!Number.isInteger(limitValue) || limitValue < 1 || limitValue > 100) throw new BadRequestError('limit must be between 1 and 100');
+  const stageFilter = query.stage === undefined
+    ? undefined
+    : typeof query.stage === 'string' && ['TITLE_ABSTRACT', 'FULL_TEXT'].includes(query.stage)
+      ? query.stage as 'TITLE_ABSTRACT' | 'FULL_TEXT'
+      : (() => { throw new BadRequestError('stage must be TITLE_ABSTRACT or FULL_TEXT'); })();
   const tasks = agentRef(agentId).collection('tasks');
   // An equality-only project query uses the automatic single-field index.
   const baseQuery: Query = projectId
@@ -225,12 +280,13 @@ async function listTasks(
     const cursor = await taskRef(agentId, query.cursor).get();
     if (!cursor.exists
       || (projectId && cursor.data()?.projectId !== projectId)
-      || (reviewerId && cursor.data()?.reviewerId !== reviewerId)) {
+      || (reviewerId && cursor.data()?.reviewerId !== reviewerId)
+      || (stageFilter && (cursor.data()?.stage || 'FULL_TEXT') !== stageFilter)) {
       throw new BadRequestError('Invalid cursor');
     }
     itemsQuery = itemsQuery.startAfter(cursor);
   }
-  if (!visibility) {
+  if (!visibility && !stageFilter) {
     const snapshot = await itemsQuery.limit(limitValue + 1).get();
     const hasMore = snapshot.docs.length > limitValue;
     const docs = snapshot.docs.slice(0, limitValue);
@@ -249,7 +305,11 @@ async function listTasks(
       break;
     }
     const tasks = await Promise.all(snapshot.docs.map(doc => resolveStoredTask(taskRef(agentId, doc.id), doc.data() as AgentTask)));
-    const visible = (await Promise.all(tasks.map(async task => ({ task, allowed: await visibility(task) })))).filter(item => item.allowed).map(item => item.task);
+    const visible = (await Promise.all(tasks.map(async task => ({
+      task,
+      allowed: (!stageFilter || effectiveScreeningStage(task) === stageFilter)
+        && (!visibility || await visibility(task)),
+    })))).filter(item => item.allowed).map(item => item.task);
     collected.push(...visible);
     exhausted = snapshot.docs.length < Math.min(batchSize, 100);
     if (!exhausted) currentQuery = itemsQuery.startAfter(snapshot.docs.at(-1));
@@ -304,7 +364,9 @@ async function hydrateTaskPage(projectId: string, tasks: AgentTask[]) {
       const paper = papersById.get(task.paperId);
       return {
         ...task,
-        ...(task.stage === 'FULL_TEXT' || !task.stage
+        ...(task.taskKind === 'screening' ? { stage: effectiveScreeningStage(task) } : {}),
+        ...(task.taskKind === 'screening' ? { reviewPolicy: screeningReviewPolicy(task) } : {}),
+        ...(task.taskKind === 'screening' && effectiveScreeningStage(task) === 'FULL_TEXT'
           ? { markdownPath: `/api/agent/v1/tasks/${task.id}/markdown` }
           : {}),
         paper: {
@@ -360,6 +422,17 @@ async function reviewerHasPaperAssignment(projectId: string, paperId: string, re
     && reviewerIds.some(id => String(id) === reviewerId);
 }
 
+function paperIsAtScreeningStage(paper: Partial<Paper>, stage: 'TITLE_ABSTRACT' | 'FULL_TEXT'): boolean {
+  return stage === 'TITLE_ABSTRACT'
+    ? paper.status === 'IMPORTED' || paper.status === 'SCREENING_TITLE_ABSTRACT'
+    : paper.status === 'SCREENING_FULL_TEXT';
+}
+
+async function screeningTaskStageIsActive(task: AgentTask): Promise<boolean> {
+  const paper = await db.collection('projects').doc(task.projectId).collection('papers').doc(task.paperId).get();
+  return paper.exists && paperIsAtScreeningStage(paper.data() as Paper, effectiveScreeningStage(task));
+}
+
 async function reviewerHasExtractionAssignment(projectId: string, paperId: string, reviewerId: string): Promise<boolean> {
   const projectRef = db.collection('projects').doc(projectId);
   const [member, context] = await Promise.all([
@@ -384,6 +457,9 @@ export async function getScopedTask(req: AgentRequest, taskId: string): Promise<
     ? await reviewerHasExtractionAssignment(task.projectId, task.paperId, task.reviewerId)
     : await reviewerHasPaperAssignment(task.projectId, task.paperId, task.reviewerId))) {
     throw new NotFoundError('Task not found');
+  }
+  if (task.taskKind === 'screening' && task.status === 'ASSIGNED' && !(await screeningTaskStageIsActive(task))) {
+    throw new ConflictError('The paper has moved on from this screening stage', 'TASK_STAGE_INACTIVE');
   }
   return task;
 }
@@ -479,10 +555,6 @@ const reviewerUid = (req: AuthenticatedRequest) => {
 async function getReviewerAccess(agentId: string, projectId: string, reviewerId: string): Promise<ProjectAccess> {
   const snapshot = await reviewerAccessRef(agentId, projectId, reviewerId).get();
   if (!snapshot.exists) throw new NotFoundError('Agent is not connected to this reviewer workspace');
-  const workspace = await reviewerWorkspaceRef(projectId, reviewerId).get();
-  if (workspace.exists && workspace.data()?.selectedAgentId !== agentId) {
-    throw new NotFoundError('This agent is no longer selected for the reviewer workspace');
-  }
   return snapshot.data() as ProjectAccess;
 }
 
@@ -507,16 +579,6 @@ reviewerAgentRoutes.get('/agents', wrap(async (req: AuthenticatedRequest, res) =
       || mostRecentlyUpdated(entries.filter(entry => entry.access));
   }
 
-  const staleEntries = entries.filter(entry => entry.access?.isActive && entry.agent.id !== selectedAgentId);
-  if (staleEntries.length) {
-    const batch = db.batch();
-    const updatedAt = new Date().toISOString();
-    for (const entry of staleEntries) {
-      batch.update(reviewerAccessRef(entry.agent.id, projectId, reviewerId), { isActive: false, updatedAt });
-      entry.access = { ...entry.access!, isActive: false, updatedAt };
-    }
-    await batch.commit();
-  }
   if (workspace?.selectedAgentId !== selectedAgentId) {
     await reviewerWorkspaceRef(projectId, reviewerId).set({ reviewerId, projectId, selectedAgentId, updatedAt: new Date().toISOString() });
   }
@@ -534,29 +596,28 @@ reviewerAgentRoutes.post('/agents', wrap(async (req: AuthenticatedRequest, res) 
   if (!project.exists) throw new NotFoundError('Project not found');
   const ref = reviewerAccessRef(agentId, projectId, reviewerId);
   const workspaceRef = reviewerWorkspaceRef(projectId, reviewerId);
-  const catalog = await agents.get();
-  const otherAccessRefs = catalog.docs
-    .filter(doc => doc.id !== agentId)
-    .map(doc => reviewerAccessRef(doc.id, projectId, reviewerId));
   const now = new Date().toISOString();
   const connected = await db.runTransaction(async transaction => {
-    const [workspaceSnapshot, targetAccessSnapshot, ...otherAccessSnapshots] = await Promise.all([
+    const [workspaceSnapshot, targetAccessSnapshot] = await Promise.all([
       transaction.get(workspaceRef),
       transaction.get(ref),
-      ...otherAccessRefs.map(accessRef => transaction.get(accessRef)),
     ]);
-    const currentAgentId = workspaceSnapshot.exists
-      ? String(workspaceSnapshot.data()?.selectedAgentId || '')
-      : '';
-    otherAccessSnapshots.forEach((snapshot, index) => {
-      if (snapshot.exists && snapshot.data()?.isActive) {
-        transaction.update(otherAccessRefs[index], { isActive: false, updatedAt: now });
-      }
-    });
+    const currentAgentId = workspaceSnapshot.exists ? String(workspaceSnapshot.data()?.selectedAgentId || '') : '';
+
+    const previousAccessRef = currentAgentId && currentAgentId !== agentId
+      ? reviewerAccessRef(currentAgentId, projectId, reviewerId)
+      : null;
+    const previousAccessSnapshot = previousAccessRef
+      ? await transaction.get(previousAccessRef)
+      : null;
 
     if (currentAgentId === agentId && targetAccessSnapshot.exists && targetAccessSnapshot.data()?.isActive) {
       transaction.set(workspaceRef, { reviewerId, projectId, selectedAgentId: agentId, updatedAt: now });
       return { access: targetAccessSnapshot.data() as ProjectAccess, accessToken: null as string | null, created: false };
+    }
+
+    if (previousAccessRef && previousAccessSnapshot?.exists && previousAccessSnapshot.data()?.isActive) {
+      transaction.update(previousAccessRef, { isActive: false, updatedAt: now });
     }
 
     const existingAccess = targetAccessSnapshot.exists ? targetAccessSnapshot.data() as ProjectAccess : null;
@@ -648,6 +709,30 @@ reviewerAgentRoutes.post('/agents/:agentId/tasks', wrap(async (req: Authenticate
     : await reviewerHasPaperAssignment(projectId, input.paperId, reviewerId);
   if (!hasAssignment) {
     throw new ForbiddenError('You can only send papers assigned to you for AI review');
+  }
+  if (input.taskKind === 'screening') {
+    const paperData = paper.data() as Paper;
+    if (!paperIsAtScreeningStage(paperData, input.stage!)) {
+      if (input.stage === 'TITLE_ABSTRACT') {
+        throw new ConflictError('The paper is no longer in Title & Abstract screening', 'TASK_STAGE_INACTIVE');
+      }
+      throw new ConflictError(
+        'Full-text agent review is available only after the paper passes Title & Abstract screening',
+        'FULLTEXT_STAGE_NOT_READY',
+      );
+    }
+    if (input.stage === 'FULL_TEXT' && !paperData.pdf?.storagePath) {
+      throw new ConflictError('Attach a PDF before creating a Full Text agent review task', 'FULLTEXT_NOT_AVAILABLE');
+    }
+    if (input.stage === 'FULL_TEXT' && !['PENDING', 'PROCESSING', 'COMPLETED'].includes(String(paperData.pdf?.processingStatus || ''))) {
+      throw new ConflictError('Full-text extraction is unavailable for this paper', 'FULLTEXT_UNAVAILABLE');
+    }
+    if (input.stage === 'FULL_TEXT' && paperData.pdf?.processingStatus === 'COMPLETED') {
+      const assetPrefix = `slr-system/projects/${projectId}/papers/`;
+      if (!paperData.pdf.fullText || !paperData.metadataFile?.publicId?.startsWith(assetPrefix)) {
+        throw new ConflictError('Completed full-text content is unavailable for this paper', 'FULLTEXT_UNAVAILABLE');
+      }
+    }
   }
   const ref = agentRef(agent.id).collection('tasks').doc();
   const protocolData = protocol.data() || {};
@@ -841,6 +926,9 @@ export const externalAgentRoutes = Router();
 externalAgentRoutes.use(requireAgentToken);
 
 externalAgentRoutes.get('/tasks', wrap(async (req: AgentRequest, res) => {
+  if (req.query.stage !== undefined && !req.projectAccess!.reviewerId) {
+    throw new BadRequestError('stage filtering is available only for reviewer screening task lists');
+  }
   const page = await listTasks(
     req.agent!.id,
     req.query,
@@ -850,7 +938,8 @@ externalAgentRoutes.get('/tasks', wrap(async (req: AgentRequest, res) => {
       if (req.projectAccess!.reviewerId) {
         return task.taskKind === 'screening'
           && task.reviewerId === req.projectAccess!.reviewerId
-          && await reviewerHasPaperAssignment(task.projectId, task.paperId, req.projectAccess!.reviewerId);
+          && await reviewerHasPaperAssignment(task.projectId, task.paperId, req.projectAccess!.reviewerId)
+          && (task.status === 'COMPLETED' || await screeningTaskStageIsActive(task));
       }
       if (req.projectAccess!.agentCapabilities?.includes('extraction:leader')) {
         return task.taskKind === 'extraction' && task.agentCapability === 'extraction:leader' && !task.reviewerId;
@@ -881,7 +970,9 @@ externalAgentRoutes.get('/tasks/:taskId', wrap(async (req: AgentRequest, res) =>
   send(res, {
     task: {
       ...task,
-      ...(task.stage === 'FULL_TEXT' || !task.stage
+      stage: effectiveScreeningStage(task),
+      reviewPolicy: screeningReviewPolicy(task),
+      ...(effectiveScreeningStage(task) === 'FULL_TEXT'
         ? { markdownPath: `/api/agent/v1/tasks/${task.id}/markdown` }
         : {}),
     },
@@ -903,7 +994,7 @@ externalAgentRoutes.get('/tasks/:taskId', wrap(async (req: AgentRequest, res) =>
 externalAgentRoutes.get('/tasks/:taskId/markdown', wrap(async (req: AgentRequest, res) => {
   const task = await getScopedTask(req, req.params.taskId);
   if (task.taskKind !== 'screening') throw new ConflictError('Extraction tasks must use the extraction workflow', 'EXTRACTION_TASK_REQUIRED');
-  if (task.stage === 'TITLE_ABSTRACT') {
+  if (effectiveScreeningStage(task) === 'TITLE_ABSTRACT') {
     throw new ConflictError('Full-text is available only for FULL_TEXT review tasks', 'FULLTEXT_STAGE_REQUIRED');
   }
   const snapshot = await db.collection('projects').doc(task.projectId).collection('papers').doc(task.paperId).get();
@@ -930,16 +1021,34 @@ externalAgentRoutes.get('/tasks/:taskId/markdown', wrap(async (req: AgentRequest
 }));
 
 externalAgentRoutes.post('/tasks/:taskId/result', wrap(async (req: AgentRequest, res) => {
-  const result = parse(submitResultSchema, req.body);
-  if (Buffer.byteLength(JSON.stringify(result), 'utf8') > 30000) throw new BadRequestError('Result is too large');
+  const input = parse(submitResultSchema, req.body);
   const task = await getScopedTask(req, req.params.taskId);
   if (task.taskKind !== 'screening') throw new ConflictError('Extraction tasks must use the extraction workflow', 'EXTRACTION_TASK_REQUIRED');
+  const result = {
+    ...input,
+    decision: normalizeScreeningRecommendation(task, input.decision),
+    kind: 'ADVISORY_RECOMMENDATION' as const,
+    stage: effectiveScreeningStage(task),
+    consensusEligible: false as const,
+  };
+  if (Buffer.byteLength(JSON.stringify(result), 'utf8') > 30000) throw new BadRequestError('Result is too large');
   const ref = taskRef(req.agent!.id, req.params.taskId);
+  const paperRef = db.collection('projects').doc(task.projectId).collection('papers').doc(task.paperId);
   await db.runTransaction(async transaction => {
-    const snapshot = await transaction.get(ref);
+    const [snapshot, paperSnapshot] = await Promise.all([
+      transaction.get(ref),
+      transaction.get(paperRef),
+    ]);
     if (!snapshot.exists) throw new NotFoundError('Task not found');
     if ((snapshot.data() as AgentTask).status === 'COMPLETED') throw new ConflictError('Task has already been completed');
+    if (!paperSnapshot.exists || !paperIsAtScreeningStage(paperSnapshot.data() as Paper, effectiveScreeningStage(task))) {
+      throw new ConflictError('The paper has moved on from this screening stage', 'TASK_STAGE_INACTIVE');
+    }
     transaction.update(ref, { result, status: 'COMPLETED', completedAt: new Date().toISOString() });
   });
-  send(res, await getTask(req.agent!.id, req.params.taskId));
+  send(res, {
+    ...(await getTask(req.agent!.id, req.params.taskId)),
+    stage: effectiveScreeningStage(task),
+    reviewPolicy: screeningReviewPolicy(task),
+  });
 }));
