@@ -104,6 +104,7 @@ Standard JSON Envelope:
 
 ### Public Agent Screening API
 - Reviewer setup: `POST /api/projects/:projectId/ai-review/agents/:agentId/tasks` creates a task with `{ paperId, stage: "TITLE_ABSTRACT" | "FULL_TEXT", taskKind: "screening" }`; access is scoped to that reviewer and the paper must be assigned to them. The selected stage must still be active. `FULL_TEXT` task creation requires `paper.status === "SCREENING_FULL_TEXT"` and an attached PDF with extraction pending, processing, or completed; otherwise return `409 TASK_STAGE_INACTIVE`, `FULLTEXT_STAGE_NOT_READY`, `FULLTEXT_NOT_AVAILABLE`, or `FULLTEXT_UNAVAILABLE`.
+- Project owner setup: `POST /api/projects/:projectId/agents/:agentId/screening-access` issues a project-scoped screening capability, and `POST /api/projects/:projectId/agents/:agentId/screening-tasks` creates an advisory task for a paper in the active requested stage. These tasks have no reviewer owner and never count as human votes or quorum. The token capability is distinct from `extraction:leader` and cannot access reviewer-scoped tasks.
 - `GET /api/agent/v1/tasks?stage=TITLE_ABSTRACT|FULL_TEXT` - List tasks visible to the agent's project/reviewer access, optionally filtered to one screening round. Pending tasks for stages the paper has left are omitted; completed tasks remain available as history. Pagination cursors must be reused with the same stage filter.
 - `GET /api/agent/v1/tasks/:taskId` - Read an assigned screening task, protocol criteria, and paper metadata. Returns `409 TASK_STAGE_INACTIVE` for a pending task whose paper has since moved to another stage.
 - `GET /api/agent/v1/tasks/:taskId/markdown` - Read extracted full text for a Full Text task.
@@ -113,7 +114,7 @@ Screening task payloads include `reviewPolicy: { role: "ADVISORY_ONLY", consensu
 
 | Stage | Canonical `decision` values | Meaning |
 | --- | --- | --- |
-| `TITLE_ABSTRACT` | `ADVANCE_TO_FULL_TEXT`, `EXCLUDE`, `UNCERTAIN` | Whether to retrieve/read the full text. Legacy `INCLUDE` is accepted and normalized to `ADVANCE_TO_FULL_TEXT`. |
+| `TITLE_ABSTRACT` | `ADVANCE_TO_FULL_TEXT`, `EXCLUDE`, `UNCERTAIN` | Whether the assigned reviewer should advance the paper for full-text assessment. `ADVANCE_TO_FULL_TEXT` is not final inclusion; `INCLUDE` is rejected for this stage. |
 | `FULL_TEXT` | `INCLUDE`, `EXCLUDE`, `UNCERTAIN` | Full-text eligibility recommendation. |
 
 Example result body: `{ "decision": "ADVANCE_TO_FULL_TEXT", "reasoning": "The title and abstract meet the population and topic criteria.", "data": { "evidence": ["abstract"] } }`. The completed task result is tagged with `kind: "ADVISORY_RECOMMENDATION"`, its `stage`, and `consensusEligible: false`. Only votes submitted through the reviewer screening workflow count toward the two-reviewer consensus; disagreement or uncertainty is routed to the leader.

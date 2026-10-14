@@ -155,7 +155,8 @@ const phaseNumber = (stage: ScreeningDecision['stage']): number => stage === 'FU
 const isAdministratorReviewer = (projectRole: unknown, globalRole: unknown): boolean => {
   const normalizedProjectRole = String(projectRole ?? '').trim().toUpperCase();
   const normalizedGlobalRole = String(globalRole ?? '').trim().toUpperCase();
-  return ['OWNER', 'ADMIN', '1'].includes(normalizedProjectRole) || normalizedGlobalRole === 'ADMIN';
+  return ['OWNER', 'ADMIN', 'LEADER', 'PROJECT_LEADER', 'LEAD_REVIEWER', '1'].includes(normalizedProjectRole)
+    || normalizedGlobalRole === 'ADMIN';
 };
 
 export class StudySelectionService {
@@ -357,28 +358,6 @@ export class StudySelectionService {
         decision?: string;
       }>),
     ];
-    const assignedReviewerIds = new Set(
-      assignedReviewersList.map((reviewer) => String(reviewer.reviewerId || '')),
-    );
-
-
-    // Ensure any reviewer who submitted a decision is recognized in assignedReviewers
-    for (const d of rawDecisions) {
-      if (!assignedReviewerIds.has(d.reviewerId)) {
-        assignedReviewersList.push({
-          reviewerId: d.reviewerId,
-          reviewerName: d.reviewerId,
-          reviewerEmail: '',
-          decision:
-            d.decision === 'INCLUDE'
-              ? 'Include'
-              : d.decision === 'EXCLUDE'
-                ? 'Exclude'
-                : 'Pending',
-        });
-        assignedReviewerIds.add(d.reviewerId);
-      }
-    }
     const decisions = rawDecisions;
     const status = mapPaperSelectionStatusForPhase(paper, phase);
     const finalDecision =

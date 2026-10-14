@@ -313,6 +313,7 @@ export class PdfProcessingWorker {
       let updated = false;
       try {
         updated = await this.updatePaperIfCurrent(job, {
+          ...merged,
           metadataFile,
           'pdf.processingStatus': 'COMPLETED',
           'pdf.grobidExtracted': true,

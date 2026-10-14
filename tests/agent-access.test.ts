@@ -112,6 +112,63 @@ describe('reviewer-scoped AI agent access', () => {
     expect((await request(app).post('/api/projects/project-1/agents').send({ agentId })).status).toBe(403);
   });
 
+  it('lets a project owner connect agents for project-scoped advisory screening', async () => {
+    const agentId = await createAgent();
+    state.records.set('projects/project-1', { name: 'Project One' });
+    state.records.set('projects/project-1/protocol/main', {
+      inclusionCriteria: [{ id: 'ic1', text: 'Relevant study' }],
+      exclusionCriteria: [],
+    });
+    state.records.set('projects/project-1/papers/paper-1', {
+      id: 'paper-1', title: 'Example paper', abstract: 'Example abstract', status: 'IMPORTED',
+      keywords: ['screening'],
+    });
+
+    const connected = await request(app)
+      .post(`/api/projects/project-1/agents/${agentId}/screening-access`);
+    expect(connected.status).toBe(201);
+    expect(connected.body.data.access.agentCapabilities).toContain('screening:leader');
+    const token = connected.body.data.accessToken as string;
+
+    const catalog = await request(app).get('/api/projects/project-1/agents');
+    expect(catalog.body.data.find((entry: any) => entry.agent.id === agentId).access.agentCapabilities)
+      .toContain('screening:leader');
+
+    const taskResponse = await request(app)
+      .post(`/api/projects/project-1/agents/${agentId}/screening-tasks`)
+      .send({ paperId: 'paper-1', stage: 'TITLE_ABSTRACT' });
+    expect(taskResponse.status).toBe(201);
+    expect(taskResponse.body.data).toMatchObject({
+      taskKind: 'screening',
+      agentCapability: 'screening:leader',
+      stage: 'TITLE_ABSTRACT',
+      paperId: 'paper-1',
+    });
+    expect(taskResponse.body.data.reviewerId).toBeUndefined();
+
+    const agentTasks = await request(app).get('/api/agent/v1/tasks?stage=TITLE_ABSTRACT').set(bearer(token));
+    expect(agentTasks.status).toBe(200);
+    expect(agentTasks.body.data.items).toHaveLength(1);
+    expect(agentTasks.body.data.items[0].id).toBe(taskResponse.body.data.id);
+
+    const taskDetails = await request(app)
+      .get(`/api/agent/v1/tasks/${taskResponse.body.data.id}`)
+      .set(bearer(token));
+    expect(taskDetails.status).toBe(200);
+    expect(taskDetails.body.data.paper.keywords).toEqual(['screening']);
+
+    const ownerTaskList = await request(app)
+      .get('/api/projects/project-1/agents/tasks?paperIds=paper-1');
+    expect(ownerTaskList.status).toBe(200);
+    expect(ownerTaskList.body.data).toHaveLength(1);
+    expect(ownerTaskList.body.data[0]).toMatchObject({
+      agentId,
+      paperId: 'paper-1',
+      stage: 'TITLE_ABSTRACT',
+      taskKind: 'screening',
+    });
+  });
+
   it('reuses one reviewer/project token, isolates other scopes, and invalidates rotated or switched tokens', async () => {
     const agentId = await createAgent();
     const replacementAgentId = await createAgent();
@@ -192,13 +249,15 @@ describe('reviewer-scoped AI agent access', () => {
     const secondAccess = await connect(agentId, 'project-1', 'reviewer-2');
     const otherProjectAccess = await connect(agentId, 'project-2');
     assignPaper('project-1', 'paper-1', 'reviewer-1', {
-      id: 'paper-1', title: 'Paper 1', abstract: 'Paper abstract', status: 'SCREENING_FULL_TEXT',
+      id: 'paper-1', title: 'Paper 1', abstract: 'Paper abstract', keywords: [' Federated learning ', 'asynchronous FL'], status: 'SCREENING_FULL_TEXT',
       pdf: { storagePath: 'paper.pdf', processingStatus: 'COMPLETED', fullText: { status: 'COMPLETED' } },
       metadataFile: { publicId: 'slr-system/projects/project-1/papers/paper-1.md' },
     });
     assignPaper('project-1', 'paper-2', 'reviewer-2');
     assignPaper('project-2', 'paper-3');
-    assignPaper('project-1', 'paper-4');
+    assignPaper('project-1', 'paper-4', 'reviewer-1', {
+      id: 'paper-4', title: 'Paper 4', abstract: 'Abstract', keywords: ' edge learning ; review agents, ', status: 'IMPORTED',
+    });
 
     const task1 = await reviewer.post(`/api/projects/project-1/ai-review/agents/${agentId}/tasks`).send({ paperId: 'paper-1', stage: 'FULL_TEXT' });
     const task2 = await reviewer.post(`/api/projects/project-1/ai-review/agents/${agentId}/tasks`, 'reviewer-2').send({ paperId: 'paper-2' });
@@ -210,23 +269,83 @@ describe('reviewer-scoped AI agent access', () => {
 
     const reviewer1Tasks = await request(app).get('/api/agent/v1/tasks').set(bearer(firstAccess.body.data.accessToken));
     expect(reviewer1Tasks.body.data.items.map((task: any) => task.paperId)).toEqual(['paper-1', 'paper-4']);
+    expect(reviewer1Tasks.body.data.items[0].reviewPolicy).toMatchObject({
+      stage: 'FULL_TEXT',
+      allowedRecommendations: ['INCLUDE', 'EXCLUDE', 'UNCERTAIN'],
+    });
+    expect(reviewer1Tasks.body.data.items[0].reviewPolicy.scope).toContain('completed full-text Markdown');
+    expect(reviewer1Tasks.body.data.items[1].reviewPolicy).toMatchObject({
+      stage: 'TITLE_ABSTRACT',
+      allowedRecommendations: ['ADVANCE_TO_FULL_TEXT', 'EXCLUDE', 'UNCERTAIN'],
+    });
+    expect(reviewer1Tasks.body.data.items[1].reviewPolicy.scope).toContain('paper.keywords');
+    expect(reviewer1Tasks.body.data.items[1].reviewPolicy.scope).toContain('not_met');
+    const titleAbstractMarkdown = await request(app).get(`/api/agent/v1/tasks/${task4.body.data.id}/markdown`)
+      .set(bearer(firstAccess.body.data.accessToken));
+    expect(titleAbstractMarkdown.status).toBe(409);
+    expect(titleAbstractMarkdown.body.error.code).toBe('FULLTEXT_STAGE_REQUIRED');
+    expect(reviewer1Tasks.body.data.items[0].paper.keywords).toEqual(['Federated learning', 'asynchronous FL']);
+    expect(reviewer1Tasks.body.data.items[1].paper.keywords).toEqual(['edge learning', 'review agents']);
+    const task1Detail = await request(app).get(`/api/agent/v1/tasks/${task1.body.data.id}`).set(bearer(firstAccess.body.data.accessToken));
+    expect(task1Detail.body.data.paper.keywords).toEqual(['Federated learning', 'asynchronous FL']);
+    const task4Detail = await request(app).get(`/api/agent/v1/tasks/${task4.body.data.id}`).set(bearer(firstAccess.body.data.accessToken));
+    expect(task4Detail.body.data.paper.keywords).toEqual(['edge learning', 'review agents']);
     expect(reviewer1Tasks.body.data.items[0].markdownPath).toBe(`/api/agent/v1/tasks/${task1.body.data.id}/markdown`);
     expect((await request(app).get('/api/agent/v1/tasks').query({ stage: 'TITLE_ABSTRACT' }).set(bearer(firstAccess.body.data.accessToken))).body.data.items.map((task: any) => task.paperId)).toEqual(['paper-4']);
     expect((await request(app).get('/api/agent/v1/tasks').query({ stage: 'FULL_TEXT' }).set(bearer(firstAccess.body.data.accessToken))).body.data.items.map((task: any) => task.paperId)).toEqual(['paper-1']);
     expect((await request(app).get('/api/agent/v1/tasks').query({ stage: 'EXTRACTION' }).set(bearer(firstAccess.body.data.accessToken))).status).toBe(400);
     expect((await request(app).get(`/api/agent/v1/tasks/${task2.body.data.id}`).set(bearer(firstAccess.body.data.accessToken))).status).toBe(404);
-    expect((await request(app).get('/api/agent/v1/tasks').set(bearer(secondAccess.body.data.accessToken))).body.data.items.map((task: any) => task.paperId)).toEqual(['paper-2']);
+    const reviewer2Tasks = await request(app).get('/api/agent/v1/tasks').set(bearer(secondAccess.body.data.accessToken));
+    expect(reviewer2Tasks.body.data.items.map((task: any) => task.paperId)).toEqual(['paper-2']);
+    expect(reviewer2Tasks.body.data.items[0].paper.keywords).toBeNull();
+    const task2Detail = await request(app).get(`/api/agent/v1/tasks/${task2.body.data.id}`).set(bearer(secondAccess.body.data.accessToken));
+    expect(task2Detail.body.data.paper.keywords).toBeNull();
     expect((await request(app).get('/api/agent/v1/tasks').set(bearer(otherProjectAccess.body.data.accessToken))).body.data.items.map((task: any) => task.paperId)).toEqual(['paper-3']);
     expect((await reviewer.get('/api/projects/project-1/ai-review/tasks').query({ paperIds: 'paper-1,paper-2' })).body.data.map((task: any) => task.paperId)).toEqual(['paper-1']);
     expect((await reviewer.get('/api/projects/project-1/ai-review/tasks', 'reviewer-2').query({ paperIds: 'paper-1,paper-2' })).body.data.map((task: any) => task.paperId)).toEqual(['paper-2']);
 
-    const completed = await request(app).post(`/api/agent/v1/tasks/${task1.body.data.id}/result`).set(bearer(firstAccess.body.data.accessToken)).send({ decision: 'INCLUDE', reasoning: 'The study meets the protocol criteria.' });
+    const fullTextToken = bearer(firstAccess.body.data.accessToken);
+    const fullTextExcludeTask = await reviewer.post(`/api/projects/project-1/ai-review/agents/${agentId}/tasks`)
+      .send({ paperId: 'paper-1', stage: 'FULL_TEXT' });
+    const fullTextUncertainTask = await reviewer.post(`/api/projects/project-1/ai-review/agents/${agentId}/tasks`)
+      .send({ paperId: 'paper-1', stage: 'FULL_TEXT' });
+    expect([fullTextExcludeTask.status, fullTextUncertainTask.status]).toEqual([201, 201]);
+    const wrongRound2Decision = await request(app).post(`/api/agent/v1/tasks/${task1.body.data.id}/result`).set(fullTextToken)
+      .send({ decision: 'ADVANCE_TO_FULL_TEXT', reasoning: 'Wrong round.' });
+    expect(wrongRound2Decision.status).toBe(400);
+    const completed = await request(app).post(`/api/agent/v1/tasks/${task1.body.data.id}/result`).set(fullTextToken).send({ decision: 'INCLUDE', reasoning: 'The study meets the protocol criteria.' });
     expect(completed.status).toBe(200);
     expect(completed.body.data.status).toBe('COMPLETED');
     expect(completed.body.data.result).toMatchObject({ decision: 'INCLUDE', kind: 'ADVISORY_RECOMMENDATION', stage: 'FULL_TEXT', consensusEligible: false });
+    expect(state.records.get('projects/project-1/papers/paper-1')?.status).toBe('SCREENING_FULL_TEXT');
     expect([...state.records.keys()].some(key => key.includes('/screeningDecisions/'))).toBe(false);
-    const abstractRecommendation = await request(app).post(`/api/agent/v1/tasks/${task4.body.data.id}/result`).set(bearer(firstAccess.body.data.accessToken)).send({ decision: 'INCLUDE', reasoning: 'The title and abstract appear eligible.' });
+    const fullTextExclude = await request(app).post(`/api/agent/v1/tasks/${fullTextExcludeTask.body.data.id}/result`).set(fullTextToken)
+      .send({ decision: 'EXCLUDE', reasoning: 'The completed full text clearly establishes an exclusion criterion.' });
+    const fullTextUncertain = await request(app).post(`/api/agent/v1/tasks/${fullTextUncertainTask.body.data.id}/result`).set(fullTextToken)
+      .send({ decision: 'UNCERTAIN', reasoning: 'The completed full text leaves a criterion ambiguous.' });
+    expect(fullTextExclude.body.data.result.decision).toBe('EXCLUDE');
+    expect(fullTextUncertain.body.data.result.decision).toBe('UNCERTAIN');
+    const titleAbstractToken = bearer(firstAccess.body.data.accessToken);
+    const titleAbstractExcludeTask = await reviewer.post(`/api/projects/project-1/ai-review/agents/${agentId}/tasks`)
+      .send({ paperId: 'paper-4', stage: 'TITLE_ABSTRACT' });
+    const titleAbstractUncertainTask = await reviewer.post(`/api/projects/project-1/ai-review/agents/${agentId}/tasks`)
+      .send({ paperId: 'paper-4', stage: 'TITLE_ABSTRACT' });
+    expect([titleAbstractExcludeTask.status, titleAbstractUncertainTask.status]).toEqual([201, 201]);
+    const ambiguousInclude = await request(app).post(`/api/agent/v1/tasks/${task4.body.data.id}/result`).set(titleAbstractToken)
+      .send({ decision: 'INCLUDE', reasoning: 'This alias could be mistaken for final inclusion.' });
+    expect(ambiguousInclude.status).toBe(400);
+    const abstractRecommendation = await request(app).post(`/api/agent/v1/tasks/${task4.body.data.id}/result`).set(titleAbstractToken)
+      .send({ decision: 'ADVANCE_TO_FULL_TEXT', reasoning: 'The title and abstract support a full-text assessment.' });
     expect(abstractRecommendation.body.data.result.decision).toBe('ADVANCE_TO_FULL_TEXT');
+    expect(abstractRecommendation.body.data.result).toMatchObject({ stage: 'TITLE_ABSTRACT', consensusEligible: false });
+    expect(state.records.get('projects/project-1/papers/paper-4')?.status).toBe('IMPORTED');
+    const titleAbstractExclude = await request(app).post(`/api/agent/v1/tasks/${titleAbstractExcludeTask.body.data.id}/result`).set(titleAbstractToken)
+      .send({ decision: 'EXCLUDE', reasoning: 'The supplied abstract clearly violates an exclusion criterion.' });
+    const titleAbstractUncertain = await request(app).post(`/api/agent/v1/tasks/${titleAbstractUncertainTask.body.data.id}/result`).set(titleAbstractToken)
+      .send({ decision: 'UNCERTAIN', reasoning: 'The available summary does not resolve the criterion.' });
+    expect(titleAbstractExclude.body.data.result.decision).toBe('EXCLUDE');
+    expect(titleAbstractUncertain.body.data.result.decision).toBe('UNCERTAIN');
+    expect(state.records.get('projects/project-1/papers/paper-4')?.status).toBe('IMPORTED');
     expect((await request(app).post(`/api/agent/v1/tasks/${task4.body.data.id}/result`).set(bearer(firstAccess.body.data.accessToken)).send({ decision: 'ADVANCE_TO_FULL_TEXT', reasoning: 'Too late.' })).status).toBe(409);
     expect((await request(app).post(`/api/agent/v1/tasks/${task1.body.data.id}/result`).set(bearer(firstAccess.body.data.accessToken)).send({ decision: 'EXCLUDE', reasoning: 'Changed' })).status).toBe(409);
     expect((await reviewer.delete(`/api/projects/project-1/ai-review/agents/${agentId}/tasks/${task1.body.data.id}`)).status).toBe(409);
@@ -252,11 +371,24 @@ describe('reviewer-scoped AI agent access', () => {
 
     state.records.set('projects/project-1/papers/paper-1', {
       id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
+      pdf: { storagePath: 'paper.pdf', processingStatus: 'COMPLETED', fullText: { status: 'PARTIAL' } },
+      metadataFile: { publicId: 'slr-system/projects/project-1/papers/partial.md' },
+    });
+    const partialFullText = await reviewer.post(base).send({ paperId: 'paper-1', stage: 'FULL_TEXT' });
+    expect(partialFullText.status).toBe(409);
+    expect(partialFullText.body.error.code).toBe('FULLTEXT_UNAVAILABLE');
+
+    state.records.set('projects/project-1/papers/paper-1', {
+      id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
       pdf: { storagePath: 'paper.pdf', processingStatus: 'PENDING' },
     });
     const task = await reviewer.post(base).send({ paperId: 'paper-1', stage: 'FULL_TEXT' });
     expect(task.status).toBe(201);
     const token = bearer(connected.body.data.accessToken);
+    const prematureResult = await request(app).post(`/api/agent/v1/tasks/${task.body.data.id}/result`).set(token)
+      .send({ decision: 'INCLUDE', reasoning: 'The abstract looked relevant.' });
+    expect(prematureResult.status).toBe(409);
+    expect(prematureResult.body.error.code).toBe('FULLTEXT_PROCESSING');
 
     state.records.set('projects/project-1/papers/paper-1', {
       id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'INCLUDED',
@@ -288,16 +420,71 @@ describe('reviewer-scoped AI agent access', () => {
     const connected = await connect(agentId, 'project-1');
     assignPaper('project-1', 'paper-1', 'reviewer-1', {
       id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
-      pdf: { storagePath: 'paper.pdf', processingStatus: 'PROCESSING' },
+      pdf: { storagePath: 'paper.pdf', processingStatus: 'PROCESSING', fullText: { status: 'COMPLETED' } },
       metadataFile: { publicId: 'provisional.md', url: 'https://example.com/provisional.md' },
     });
     const base = `/api/projects/project-1/ai-review/agents/${agentId}/tasks`;
     const task = await reviewer.post(base).send({ paperId: 'paper-1', stage: 'FULL_TEXT' });
     const path = `/api/agent/v1/tasks/${task.body.data.id}/markdown`;
+    const taskDetailWhileProcessing = await request(app).get(`/api/agent/v1/tasks/${task.body.data.id}`).set(bearer(connected.body.data.accessToken));
+    expect(taskDetailWhileProcessing.body.data.paper.fullTextStatus).toBe('PROCESSING');
     const pending = await request(app).get(path).set(bearer(connected.body.data.accessToken));
     expect(pending.status).toBe(202);
     expect(pending.headers['retry-after']).toBe('10');
     expect(JSON.stringify(pending.body)).not.toContain('provisional.md');
+    state.records.set('projects/project-1/papers/paper-1', {
+      id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
+      pdf: { storagePath: 'paper.pdf', processingStatus: 'PENDING', fullText: { status: 'COMPLETED' } },
+      metadataFile: { publicId: 'provisional.md' },
+    });
+    const queued = await request(app).get(path).set(bearer(connected.body.data.accessToken));
+    expect(queued.status).toBe(202);
+    expect(queued.headers['retry-after']).toBe('10');
+
+    state.records.set('projects/project-1/papers/paper-1', {
+      id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
+      pdf: { storagePath: 'paper.pdf', processingStatus: 'COMPLETED', fullText: { status: 'PARTIAL' } },
+      metadataFile: { publicId: 'slr-system/projects/project-1/papers/partial.md' },
+    });
+    const partial = await request(app).get(path).set(bearer(connected.body.data.accessToken));
+    expect(partial.status).toBe(409);
+    expect(partial.body.error.code).toBe('FULLTEXT_UNAVAILABLE');
+    const partialStatus = await request(app).get(`/api/agent/v1/tasks/${task.body.data.id}`).set(bearer(connected.body.data.accessToken));
+    expect(partialStatus.body.data.paper.fullTextStatus).toBe('PARTIAL');
+    const partialResult = await request(app).post(`/api/agent/v1/tasks/${task.body.data.id}/result`).set(bearer(connected.body.data.accessToken))
+      .send({ decision: 'UNCERTAIN', reasoning: 'Wait for the complete source revision.' });
+    expect(partialResult.status).toBe(409);
+    expect(partialResult.body.error.code).toBe('FULLTEXT_UNAVAILABLE');
+
+    state.records.set('projects/project-1/papers/paper-1', {
+      id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
+      pdf: { storagePath: 'paper.pdf', processingStatus: 'FAILED' },
+      metadataFile: { publicId: 'slr-system/projects/project-1/papers/failed.md' },
+    });
+    const failed = await request(app).get(path).set(bearer(connected.body.data.accessToken));
+    expect(failed.status).toBe(409);
+    expect(failed.body.error.code).toBe('FULLTEXT_UNAVAILABLE');
+    const failedStatus = await request(app).get(`/api/agent/v1/tasks/${task.body.data.id}`).set(bearer(connected.body.data.accessToken));
+    expect(failedStatus.body.data.paper.fullTextStatus).toBe('FAILED');
+    const failedConclusion = await request(app).post(`/api/agent/v1/tasks/${task.body.data.id}/result`).set(bearer(connected.body.data.accessToken))
+      .send({ decision: 'INCLUDE', reasoning: 'Attempt to conclude without the full text.' });
+    expect(failedConclusion.status).toBe(409);
+    expect(failedConclusion.body.error.code).toBe('FULLTEXT_UNAVAILABLE');
+    const failedUncertain = await request(app).post(`/api/agent/v1/tasks/${task.body.data.id}/result`).set(bearer(connected.body.data.accessToken))
+      .send({ decision: 'UNCERTAIN', reasoning: 'The full-text extraction failed.' });
+    expect(failedUncertain.status).toBe(200);
+    expect(failedUncertain.body.data.result.decision).toBe('UNCERTAIN');
+
+    state.records.set('projects/project-1/papers/paper-1', {
+      id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
+      pdf: { storagePath: 'paper.pdf', processingStatus: 'COMPLETED' },
+      metadataFile: { publicId: 'slr-system/projects/project-1/papers/unavailable.md' },
+    });
+    const unavailable = await request(app).get(path).set(bearer(connected.body.data.accessToken));
+    expect(unavailable.status).toBe(409);
+    expect(unavailable.body.error.code).toBe('FULLTEXT_UNAVAILABLE');
+    const unavailableStatus = await request(app).get(`/api/agent/v1/tasks/${task.body.data.id}`).set(bearer(connected.body.data.accessToken));
+    expect(unavailableStatus.body.data.paper.fullTextStatus).toBe('UNAVAILABLE');
 
     state.records.set('projects/project-1/papers/paper-1', {
       id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',

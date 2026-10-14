@@ -59,7 +59,7 @@ export type AgentTask = {
   reviewerId?: string;
   taskKind: 'screening' | 'extraction';
   /** Server-owned capability required by the task workflow. */
-  agentCapability?: 'screening:review' | 'extraction:review' | 'extraction:leader';
+  agentCapability?: 'screening:review' | 'screening:leader' | 'extraction:review' | 'extraction:leader';
   agentProposalStatus?: 'PENDING_HUMAN_PROMOTION';
   agentProposalId?: string;
   stage?: 'TITLE_ABSTRACT' | 'FULL_TEXT';
@@ -119,8 +119,8 @@ const screeningReviewPolicy = (task: Pick<AgentTask, 'stage' | 'taskKind'>) => {
     humanDecisionRequired: true,
     stage,
     scope: stage === 'TITLE_ABSTRACT'
-      ? 'Assess title and abstract only. ADVANCE_TO_FULL_TEXT means the paper needs full-text eligibility review; it is not final inclusion.'
-      : 'Assess the full text against the protocol. INCLUDE is a recommendation for final inclusion, subject to the human reviewer vote and any leader resolution.',
+      ? 'Assess only the title, abstract, and paper.keywords when present. If keywords is null, treat it as unavailable and never infer keywords. Use only evidence in these fields; missing information or silence in the abstract is unclear, not not_met. Recommend EXCLUDE only when the available metadata clearly proves an exclusion criterion or failure of an inclusion criterion. If evidence is insufficient and there is no clear exclusion basis, use UNCERTAIN. ADVANCE_TO_FULL_TEXT requests full-text review and is not final inclusion.'
+      : 'Assess the completed full-text Markdown against all inclusion and exclusion criteria. Use only evidence in the full text. Recommend INCLUDE only when the evidence adequately satisfies the inclusion criteria and no exclusion criterion applies. Recommend EXCLUDE only when full-text evidence clearly establishes an exclusion criterion or failure of an inclusion criterion; use UNCERTAIN when evidence is missing or ambiguous, or the full text is failed or unavailable. Wait for Retry-After while extraction is pending or processing. If the source is PARTIAL, do not review or submit a conclusion; wait for a COMPLETED source revision. AI recommendations remain advisory and require the human reviewer vote and any leader resolution.',
     allowedRecommendations: stage === 'TITLE_ABSTRACT'
       ? ['ADVANCE_TO_FULL_TEXT', 'EXCLUDE', 'UNCERTAIN']
       : ['INCLUDE', 'EXCLUDE', 'UNCERTAIN'],
@@ -131,10 +131,7 @@ function normalizeScreeningRecommendation(task: AgentTask, decision: string): st
   const normalized = decision.trim().toUpperCase().replace(/[ -]+/g, '_');
   const stage = effectiveScreeningStage(task);
   if (stage === 'TITLE_ABSTRACT') {
-    // Keep compatibility with agents built against the old binary Include/Exclude contract.
-    if (normalized === 'INCLUDE' || normalized === 'ADVANCE' || normalized === 'ADVANCE_TO_FULL_TEXT') {
-      return 'ADVANCE_TO_FULL_TEXT';
-    }
+    if (normalized === 'ADVANCE_TO_FULL_TEXT') return normalized;
     if (normalized === 'EXCLUDE' || normalized === 'UNCERTAIN') return normalized;
   } else {
     if (normalized === 'INCLUDE' || normalized === 'EXCLUDE' || normalized === 'UNCERTAIN') return normalized;
@@ -158,6 +155,7 @@ const publicAccess = (access: ProjectAccess) => ({
   projectId: access.projectId,
   projectName: access.projectName,
   isActive: access.isActive,
+  agentCapabilities: access.agentCapabilities || [],
   createdAt: access.createdAt,
   updatedAt: access.updatedAt,
   createdBy: access.createdBy,
@@ -169,7 +167,11 @@ const leaderTaskProgress = (task: AgentTask, agentName: string) => ({
   projectId: task.projectId,
   paperId: task.paperId,
   paperTitle: task.paperTitle,
+  taskKind: task.taskKind,
+  stage: task.stage,
+  instructions: task.instructions,
   status: task.status,
+  result: task.result,
   createdAt: task.createdAt,
   completedAt: task.completedAt,
 });
@@ -373,16 +375,48 @@ async function hydrateTaskPage(projectId: string, tasks: AgentTask[]) {
           id: task.paperId,
           title: paper?.title || task.paperTitle || '',
           abstract: paper?.abstract || '',
+          keywords: normalizePaperKeywords(paper?.keywords),
           authors: paper?.authors || [],
           doi: paper?.doi || null,
           year: paper?.year || null,
           journal: paper?.journal || '',
           source: paper?.source || '',
-          fullTextStatus: paper?.pdf?.fullText?.status || paper?.pdf?.processingStatus || 'UNAVAILABLE',
+          fullTextStatus: paperFullTextStatus(paper),
         },
       };
     }),
   };
+}
+
+function normalizePaperKeywords(value: unknown): string[] | null {
+  const values = Array.isArray(value)
+    ? value
+    : typeof value === 'string'
+      ? value.split(/[,;]+/)
+      : [];
+  const keywords = values
+    .filter((keyword): keyword is string => typeof keyword === 'string')
+    .map(keyword => keyword.trim())
+    .filter(Boolean);
+  return keywords.length ? keywords : null;
+}
+
+function paperFullTextStatus(paper?: Partial<Paper> | null): string {
+  const pdf = paper?.pdf;
+  if (!pdf) return 'UNAVAILABLE';
+  const processingStatus = pdf.processingStatus;
+  if (processingStatus === 'PENDING' || processingStatus === 'PROCESSING' || processingStatus === 'FAILED') {
+    return processingStatus;
+  }
+  if (processingStatus === 'COMPLETED') return pdf.fullText?.status || 'UNAVAILABLE';
+  return pdf.fullText?.status || processingStatus || 'UNAVAILABLE';
+}
+
+function hasCompletedFullText(paper: Partial<Paper>, projectId: string): boolean {
+  const assetPrefix = `slr-system/projects/${projectId}/papers/`;
+  return paper.pdf?.processingStatus === 'COMPLETED'
+    && paper.pdf.fullText?.status === 'COMPLETED'
+    && Boolean(paper.metadataFile?.publicId?.startsWith(assetPrefix));
 }
 
 async function getAgent(id: string): Promise<Agent> {
@@ -446,11 +480,15 @@ async function reviewerHasExtractionAssignment(projectId: string, paperId: strin
 
 export async function getScopedTask(req: AgentRequest, taskId: string): Promise<AgentTask> {
   const task = await getTask(req.agent!.id, taskId);
+  const access = req.projectAccess!;
+  const projectTaskCapability = task.taskKind === 'screening' ? 'screening:leader' : 'extraction:leader';
   if (task.agentId !== req.agent!.id
-    || task.projectId !== req.projectAccess!.projectId
-    || (req.projectAccess!.reviewerId
-      ? task.reviewerId !== req.projectAccess!.reviewerId
-      : Boolean(task.reviewerId))) {
+    || task.projectId !== access.projectId
+    || (access.reviewerId
+      ? task.reviewerId !== access.reviewerId
+      : Boolean(task.reviewerId)
+        || !access.agentCapabilities?.includes(projectTaskCapability)
+        || task.agentCapability !== projectTaskCapability)) {
     throw new NotFoundError('Task not found');
   }
   if (task.reviewerId && !(task.taskKind === 'extraction'
@@ -728,8 +766,7 @@ reviewerAgentRoutes.post('/agents/:agentId/tasks', wrap(async (req: Authenticate
       throw new ConflictError('Full-text extraction is unavailable for this paper', 'FULLTEXT_UNAVAILABLE');
     }
     if (input.stage === 'FULL_TEXT' && paperData.pdf?.processingStatus === 'COMPLETED') {
-      const assetPrefix = `slr-system/projects/${projectId}/papers/`;
-      if (!paperData.pdf.fullText || !paperData.metadataFile?.publicId?.startsWith(assetPrefix)) {
+      if (!hasCompletedFullText(paperData, projectId)) {
         throw new ConflictError('Completed full-text content is unavailable for this paper', 'FULLTEXT_UNAVAILABLE');
       }
     }
@@ -810,11 +847,17 @@ projectAgentRoutes.get('/tasks', wrap(async (req, res) => {
   const catalog = await agents.get();
   const groupedTasks = await Promise.all(catalog.docs.map(async doc => {
     const agent = doc.data() as Agent;
+    const access = await projectAccessRef(agent.id, req.params.projectId).get();
+    const capabilities = access.exists ? (access.data() as ProjectAccess).agentCapabilities || [] : [];
+    if (!capabilities.includes('screening:leader')) return [];
     const snapshot = await agentRef(agent.id).collection('tasks')
       .where('paperId', 'in', paperIds).limit(100).get();
     const tasks = await Promise.all(snapshot.docs
       .map(taskDoc => ({ reference: taskRef(agent.id, taskDoc.id), task: taskDoc.data() as AgentTask }))
-      .filter(({ task }) => task.projectId === req.params.projectId)
+      .filter(({ task }) => task.projectId === req.params.projectId
+        && !task.reviewerId
+        && task.taskKind === 'screening'
+        && task.agentCapability === 'screening:leader')
       .map(async ({ reference, task }) => leaderTaskProgress(await resolveStoredTask(reference, task), agent.name)));
     return tasks;
   }));
@@ -827,8 +870,12 @@ projectAgentRoutes.post('/', wrap(async (req: AuthenticatedRequest, res) => {
 }));
 
 projectAgentRoutes.get('/:agentId/token', wrap(async (req, res) => {
-  void req; void res;
-  throw new ForbiddenError('Agent credentials are managed by each reviewer in their workspace');
+  const access = await getProjectAccess(req.params.agentId, req.params.projectId);
+  if (!access.isActive || !access.agentCapabilities?.includes('screening:leader')) {
+    throw new ForbiddenError('A project screening capability is required', 'SCREENING_CAPABILITY_REQUIRED');
+  }
+  resSetNoStore(res);
+  send(res, { accessToken: decryptToken(access) });
 }));
 
 /** Issue the separate, project-scoped capability used by the extraction leader flow. */
@@ -847,7 +894,7 @@ projectAgentRoutes.post('/:agentId/leader-access', wrap(async (req, res) => {
     id: ref.id, agentId: agent.id, projectId,
     projectName: project.data()?.name || project.data()?.title || projectId,
     isActive: true,
-    agentCapabilities: ['extraction:leader'],
+    agentCapabilities: [...new Set([...(existingAccess?.agentCapabilities || []), 'extraction:leader'])],
     tokenHash: hash(accessToken),
     tokenCiphertext: encryptToken(`${agent.id}:${ref.id}`, accessToken),
     createdAt: existingAccess?.createdAt || now,
@@ -857,6 +904,91 @@ projectAgentRoutes.post('/:agentId/leader-access', wrap(async (req, res) => {
   await ref.set(access);
   resSetNoStore(res);
   send(res, { access: publicAccess(access), accessToken }, existing.exists ? 200 : 201);
+}));
+
+/** Project owners can connect an agent for advisory screening without assigning it to a human reviewer. */
+projectAgentRoutes.post('/:agentId/screening-access', wrap(async (req: AuthenticatedRequest, res) => {
+  const agent = await getAgent(req.params.agentId);
+  const projectId = req.params.projectId;
+  const project = await db.collection('projects').doc(projectId).get();
+  if (!project.exists) throw new NotFoundError('Project not found');
+  if (!agent.isActive) throw new ConflictError('Agent access is disabled');
+  const ref = projectAccessRef(agent.id, projectId);
+  const existing = await ref.get();
+  const existingAccess = existing.exists ? existing.data() as ProjectAccess : undefined;
+  if (existingAccess?.isActive && existingAccess.agentCapabilities?.includes('screening:leader')) {
+    resSetNoStore(res);
+    return send(res, { access: publicAccess(existingAccess), accessToken: decryptToken(existingAccess) });
+  }
+
+  const now = new Date().toISOString();
+  const accessToken = issueToken(agent.id, ref.id);
+  const access: ProjectAccess = {
+    id: ref.id, agentId: agent.id, projectId,
+    projectName: project.data()?.name || project.data()?.title || projectId,
+    isActive: true,
+    agentCapabilities: [...new Set([...(existingAccess?.agentCapabilities || []), 'screening:leader'])],
+    tokenHash: hash(accessToken),
+    tokenCiphertext: encryptToken(`${agent.id}:${ref.id}`, accessToken),
+    createdAt: existingAccess?.createdAt || now,
+    updatedAt: now,
+    createdBy: existingAccess?.createdBy || req.user!.uid,
+  };
+  await ref.set(access);
+  resSetNoStore(res);
+  send(res, { access: publicAccess(access), accessToken }, existing.exists ? 200 : 201);
+}));
+
+projectAgentRoutes.post('/:agentId/screening-tasks', wrap(async (req: AuthenticatedRequest, res) => {
+  const input = parse(createReviewerTaskSchema, req.body);
+  if (input.taskKind !== 'screening') throw new BadRequestError('Project leader AI tasks must be screening tasks');
+  const stage = input.stage || 'TITLE_ABSTRACT';
+  const agent = await getAgent(req.params.agentId);
+  const access = await getProjectAccess(agent.id, req.params.projectId);
+  if (!agent.isActive || !access.isActive || !access.agentCapabilities?.includes('screening:leader')) {
+    throw new ForbiddenError('A project screening capability is required', 'SCREENING_CAPABILITY_REQUIRED');
+  }
+
+  const projectRef = db.collection('projects').doc(req.params.projectId);
+  const [project, protocol, paper] = await Promise.all([
+    projectRef.get(),
+    projectRef.collection('protocol').doc('main').get(),
+    projectRef.collection('papers').doc(input.paperId).get(),
+  ]);
+  if (!project.exists || !paper.exists) throw new NotFoundError('Project or paper not found');
+  const paperData = paper.data() as Paper;
+  if (!paperIsAtScreeningStage(paperData, stage)) {
+    throw new ConflictError('The paper is no longer at this screening stage', 'TASK_STAGE_INACTIVE');
+  }
+  if (stage === 'FULL_TEXT') {
+    if (!paperData.pdf?.storagePath) throw new ConflictError('Attach a PDF before creating a Full Text agent review task', 'FULLTEXT_NOT_AVAILABLE');
+    if (!['PENDING', 'PROCESSING', 'COMPLETED'].includes(String(paperData.pdf.processingStatus || ''))) {
+      throw new ConflictError('Full-text extraction is unavailable for this paper', 'FULLTEXT_UNAVAILABLE');
+    }
+    if (paperData.pdf.processingStatus === 'COMPLETED' && !hasCompletedFullText(paperData, req.params.projectId)) {
+      throw new ConflictError('Completed full-text content is unavailable for this paper', 'FULLTEXT_UNAVAILABLE');
+    }
+  }
+
+  const ref = agentRef(agent.id).collection('tasks').doc();
+  const protocolData = protocol.data() || {};
+  const createdAt = new Date().toISOString();
+  const task: AgentTask = {
+    id: ref.id, agentId: agent.id, projectId: req.params.projectId, paperId: input.paperId,
+    taskKind: 'screening', agentCapability: 'screening:leader', stage,
+    protocolSnapshot: {
+      version: String(protocolData.version || protocolData.updatedAt || protocolData.createdAt || 'unversioned'),
+      capturedAt: createdAt,
+      researchQuestions: protocolData.researchQuestions || [],
+      inclusionCriteria: protocolData.inclusionCriteria || [],
+      exclusionCriteria: protocolData.exclusionCriteria || [],
+    },
+    projectName: project.data()?.name || project.data()?.title || req.params.projectId,
+    paperTitle: paperData.title || paperData.pdfFileName || input.paperId,
+    instructions: input.instructions || '', status: 'ASSIGNED', createdAt, createdBy: req.user!.uid,
+  };
+  await ref.create(task);
+  send(res, task, 201);
 }));
 
 /** Create a server-owned leader task; reviewer-scoped tasks can never be used for consensus proposals. */
@@ -904,8 +1036,12 @@ projectAgentRoutes.patch('/:agentId', wrap(async (req, res) => {
 
 projectAgentRoutes.get('/:agentId/tasks', wrap(async (req, res) => {
   const agent = await getAgent(req.params.agentId);
-  await getProjectAccess(req.params.agentId, req.params.projectId);
-  const page = await listTasks(req.params.agentId, req.query, req.params.projectId);
+  const access = await getProjectAccess(req.params.agentId, req.params.projectId);
+  const hasScreening = access.agentCapabilities?.includes('screening:leader');
+  const hasExtraction = access.agentCapabilities?.includes('extraction:leader');
+  const page = await listTasks(req.params.agentId, req.query, req.params.projectId, undefined, async task =>
+    Boolean(!task.reviewerId && (hasScreening && task.taskKind === 'screening' && task.agentCapability === 'screening:leader'
+      || hasExtraction && task.taskKind === 'extraction' && task.agentCapability === 'extraction:leader')));
   send(res, {
     ...page,
     items: page.items.map(task => leaderTaskProgress(task, agent.name)),
@@ -918,16 +1054,33 @@ projectAgentRoutes.post('/:agentId/tasks', wrap(async (req: AuthenticatedRequest
 }));
 
 projectAgentRoutes.delete('/:agentId/tasks/:taskId', wrap(async (req, res) => {
-  void req; void res;
-  throw new ForbiddenError('Manage AI review tasks from the assigned reviewer workspace');
+  const access = await getProjectAccess(req.params.agentId, req.params.projectId);
+  if (!access.isActive || !access.agentCapabilities?.includes('screening:leader')) {
+    throw new ForbiddenError('A project screening capability is required', 'SCREENING_CAPABILITY_REQUIRED');
+  }
+  const task = await getTask(req.params.agentId, req.params.taskId);
+  if (task.projectId !== req.params.projectId
+    || task.reviewerId
+    || task.taskKind !== 'screening'
+    || task.agentCapability !== 'screening:leader') {
+    throw new NotFoundError('Task not found');
+  }
+  if (task.status !== 'ASSIGNED' || task.result) {
+    throw new ConflictError('Only pending AI screening tasks can be removed');
+  }
+  await taskRef(req.params.agentId, req.params.taskId).delete();
+  res.status(204).end();
 }));
 
 export const externalAgentRoutes = Router();
 externalAgentRoutes.use(requireAgentToken);
 
 externalAgentRoutes.get('/tasks', wrap(async (req: AgentRequest, res) => {
-  if (req.query.stage !== undefined && !req.projectAccess!.reviewerId) {
-    throw new BadRequestError('stage filtering is available only for reviewer screening task lists');
+  const projectCapabilities = req.projectAccess!.agentCapabilities || [];
+  if (req.query.stage !== undefined
+    && !req.projectAccess!.reviewerId
+    && !projectCapabilities.includes('screening:leader')) {
+    throw new BadRequestError('stage filtering is available only for screening task lists');
   }
   const page = await listTasks(
     req.agent!.id,
@@ -941,10 +1094,13 @@ externalAgentRoutes.get('/tasks', wrap(async (req: AgentRequest, res) => {
           && await reviewerHasPaperAssignment(task.projectId, task.paperId, req.projectAccess!.reviewerId)
           && (task.status === 'COMPLETED' || await screeningTaskStageIsActive(task));
       }
-      if (req.projectAccess!.agentCapabilities?.includes('extraction:leader')) {
-        return task.taskKind === 'extraction' && task.agentCapability === 'extraction:leader' && !task.reviewerId;
+      if (task.reviewerId) return false;
+      if (task.taskKind === 'screening') {
+        return projectCapabilities.includes('screening:leader')
+          && task.agentCapability === 'screening:leader'
+          && (task.status === 'COMPLETED' || await screeningTaskStageIsActive(task));
       }
-      return task.taskKind === 'screening' && !task.reviewerId;
+      return projectCapabilities.includes('extraction:leader') && task.agentCapability === 'extraction:leader';
     },
   );
   const enrichedPage = await hydrateTaskPage(req.projectAccess!.projectId, page.items);
@@ -985,8 +1141,9 @@ externalAgentRoutes.get('/tasks/:taskId', wrap(async (req: AgentRequest, res) =>
     },
     paper: {
       id: task.paperId, title: paper.title, abstract: paper.abstract || '', authors: paper.authors || [],
+      keywords: normalizePaperKeywords(paper.keywords),
       doi: paper.doi || null, year: paper.year || null, journal: paper.journal || '',
-      fullTextStatus: paper.pdf?.fullText?.status || paper.pdf?.processingStatus || 'UNAVAILABLE',
+      fullTextStatus: paperFullTextStatus(paper),
     },
   });
 }));
@@ -1005,12 +1162,13 @@ externalAgentRoutes.get('/tasks/:taskId/markdown', wrap(async (req: AgentRequest
     res.set('Retry-After', '10');
     return send(res, { status: paper.pdf.processingStatus, message: 'Full-text extraction is still running' }, 202);
   }
-  if (paper.pdf.processingStatus !== 'COMPLETED' || !paper.pdf.fullText || !paper.metadataFile?.publicId) {
+  const metadataPublicId = paper.metadataFile?.publicId;
+  if (!hasCompletedFullText(paper, task.projectId) || !metadataPublicId) {
     throw new ConflictError('Full-text Markdown is unavailable', 'FULLTEXT_UNAVAILABLE');
   }
   const prefix = `slr-system/projects/${task.projectId}/papers/`;
-  if (!paper.metadataFile.publicId.startsWith(prefix)) throw new ConflictError('Invalid paper asset', 'FULLTEXT_UNAVAILABLE');
-  const url = cloudinary.url(paper.metadataFile.publicId, { resource_type: 'raw', secure: true });
+  if (!metadataPublicId.startsWith(prefix)) throw new ConflictError('Invalid paper asset', 'FULLTEXT_UNAVAILABLE');
+  const url = cloudinary.url(metadataPublicId, { resource_type: 'raw', secure: true });
   let response;
   try {
     response = await axios.get<string>(url, { responseType: 'text', timeout: 20000, maxContentLength: 20 * 1024 * 1024 });
@@ -1043,6 +1201,19 @@ externalAgentRoutes.post('/tasks/:taskId/result', wrap(async (req: AgentRequest,
     if ((snapshot.data() as AgentTask).status === 'COMPLETED') throw new ConflictError('Task has already been completed');
     if (!paperSnapshot.exists || !paperIsAtScreeningStage(paperSnapshot.data() as Paper, effectiveScreeningStage(task))) {
       throw new ConflictError('The paper has moved on from this screening stage', 'TASK_STAGE_INACTIVE');
+    }
+    if (effectiveScreeningStage(task) === 'FULL_TEXT') {
+      const paperData = paperSnapshot.data() as Paper;
+      const processingStatus = paperData.pdf?.processingStatus;
+      if (processingStatus === 'PENDING' || processingStatus === 'PROCESSING') {
+        throw new ConflictError('Full-text extraction is still running; wait for the source to finish', 'FULLTEXT_PROCESSING');
+      }
+      if (paperData.pdf?.fullText?.status === 'PARTIAL' && processingStatus !== 'FAILED') {
+        throw new ConflictError('The full-text source is PARTIAL; wait for a COMPLETED source revision', 'FULLTEXT_UNAVAILABLE');
+      }
+      if (!hasCompletedFullText(paperData, task.projectId) && result.decision !== 'UNCERTAIN') {
+        throw new ConflictError('Only UNCERTAIN can be submitted while completed full text is unavailable', 'FULLTEXT_UNAVAILABLE');
+      }
     }
     transaction.update(ref, { result, status: 'COMPLETED', completedAt: new Date().toISOString() });
   });

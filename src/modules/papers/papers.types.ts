@@ -36,6 +36,8 @@ export interface Paper {
   title: string;
   normalizedTitle: string;
   abstract?: string;
+  /** Optional publisher/import metadata; legacy records may store a delimited string. */
+  keywords?: string[] | string | null;
   authors: (string | PaperAuthor)[];
   doi?: string;
   normalizedDoi?: string;

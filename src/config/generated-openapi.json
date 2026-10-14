@@ -844,7 +844,7 @@
           "AI Agents"
         ],
         "summary": "List project-scoped agent screening tasks by review stage",
-        "description": "Returns paginated tasks scoped to the agent token. Optional stage=TITLE_ABSTRACT|FULL_TEXT filters screening tasks by review round. AI recommendations are advisory and never count as human votes.",
+        "description": "Returns paginated tasks scoped to the agent token, including paper title, abstract, and keywords (string array or null when unavailable). Optional stage=TITLE_ABSTRACT|FULL_TEXT filters tasks by round. Round 1 treats insufficient summary evidence as unclear; Round 2 requires completed full-text evidence. AI recommendations are advisory and never count as human votes.",
         "parameters": [
           {
             "name": "limit",
@@ -909,7 +909,7 @@
           "AI Agents"
         ],
         "summary": "Get a stage-specific screening task and review context",
-        "description": "Returns protocol snapshot, paper metadata, and reviewPolicy. Use title/abstract at TITLE_ABSTRACT; fetch Markdown only for FULL_TEXT. Returns 409 TASK_STAGE_INACTIVE for a pending task after the paper moves to another stage.",
+        "description": "Returns protocol snapshot, paper title, abstract, keywords (string array or null), and reviewPolicy. At TITLE_ABSTRACT, use only title/abstract/known keywords and treat insufficient evidence as unclear. Fetch Markdown only for FULL_TEXT. Returns 409 TASK_STAGE_INACTIVE for a pending task after the paper moves to another stage.",
         "security": [
           {
             "agentToken": []
@@ -937,7 +937,7 @@
           "AI Agents"
         ],
         "summary": "Get full-text Markdown for a Full Text screening task",
-        "description": "Returns Markdown only for a FULL_TEXT screening task. TITLE_ABSTRACT tasks receive 409 FULLTEXT_STAGE_REQUIRED.",
+        "description": "Returns Markdown only for a FULL_TEXT screening task with a COMPLETED source revision. PENDING/PROCESSING returns 202 with Retry-After; PARTIAL or unavailable content returns 409 FULLTEXT_UNAVAILABLE. TITLE_ABSTRACT tasks receive 409 FULLTEXT_STAGE_REQUIRED.",
         "security": [
           {
             "agentToken": []
@@ -957,7 +957,7 @@
             "description": "Task, paper, or PDF not found"
           },
           "409": {
-            "description": "FULLTEXT_STAGE_REQUIRED or FULLTEXT_UNAVAILABLE"
+            "description": "FULLTEXT_STAGE_REQUIRED or PARTIAL/failed/unavailable full-text content (FULLTEXT_UNAVAILABLE)"
           },
           "502": {
             "description": "Markdown asset could not be retrieved"
@@ -971,7 +971,7 @@
           "AI Agents"
         ],
         "summary": "Submit an advisory screening recommendation",
-        "description": "Accepts stage-specific recommendations and stores them as ADVISORY_RECOMMENDATION with consensusEligible=false. Does not create or change a human screening vote.",
+        "description": "Accepts only canonical stage-specific recommendations and stores them as ADVISORY_RECOMMENDATION with consensusEligible=false. Round 1 rejects INCLUDE. Round 2 waits during PENDING/PROCESSING, rejects conclusions for PARTIAL content, and permits only UNCERTAIN when full text is failed or unavailable. Does not create or change a human screening vote.",
         "requestBody": {
           "required": true,
           "content": {
@@ -987,7 +987,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100,
-                    "description": "Stage-specific. TITLE_ABSTRACT: ADVANCE_TO_FULL_TEXT, EXCLUDE, UNCERTAIN (legacy INCLUDE alias). FULL_TEXT: INCLUDE, EXCLUDE, UNCERTAIN."
+                    "description": "Stage-specific canonical recommendations only. TITLE_ABSTRACT: ADVANCE_TO_FULL_TEXT, EXCLUDE, UNCERTAIN. FULL_TEXT: INCLUDE, EXCLUDE, UNCERTAIN. INCLUDE is not a TITLE_ABSTRACT alias."
                   },
                   "reasoning": {
                     "type": "string",
@@ -1023,7 +1023,7 @@
             "description": "Task is outside this agent token scope"
           },
           "409": {
-            "description": "Task already completed, TASK_STAGE_INACTIVE, or wrong task kind"
+            "description": "Task already completed, TASK_STAGE_INACTIVE, FULLTEXT_PROCESSING, FULLTEXT_UNAVAILABLE, or wrong task kind"
           }
         }
       }
@@ -4963,6 +4963,108 @@
         }
       }
     },
+    "/projects/{projectId}/agents/{agentId}/screening-access": {
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "Connect an AI agent for project-scoped advisory screening",
+        "description": "Connect an agent to the project-owner screening workspace and issue a project-scoped token with screening:leader capability. This capability is separate from extraction:leader and cannot access reviewer-owned tasks.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/agents/{agentId}/screening-tasks": {
+      "post": {
+        "tags": [
+          "AI Agents"
+        ],
+        "summary": "Create a project leader AI screening task",
+        "description": "Create an advisory screening task for a project paper at the requested active stage. The task has no reviewerId and its result is never a human vote or quorum input. FULL_TEXT requires an attached PDF and a COMPLETED Markdown source if extraction has completed.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "paperId"
+                ],
+                "properties": {
+                  "paperId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "stage": {
+                    "type": "string",
+                    "enum": [
+                      "TITLE_ABSTRACT",
+                      "FULL_TEXT"
+                    ],
+                    "default": "TITLE_ABSTRACT"
+                  },
+                  "taskKind": {
+                    "type": "string",
+                    "enum": [
+                      "screening"
+                    ],
+                    "default": "screening"
+                  },
+                  "instructions": {
+                    "type": "string",
+                    "maxLength": 5000
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/projects/{projectId}/agents/{agentId}/tasks": {
       "get": {
         "tags": [
@@ -5026,27 +5128,28 @@
         "tags": [
           "AI Agents"
         ],
-        "summary": "DELETE /projects/{projectId}/agents/{agentId}/tasks/{taskId}",
+        "summary": "Remove a pending project leader AI screening task",
+        "description": "Delete only a project-scoped screening task with ASSIGNED status and no submitted result. Reviewer-owned and completed tasks cannot be deleted through this endpoint.",
         "security": [
           {
             "bearerAuth": []
           }
         ],
         "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
+          "204": {
+            "description": "Pending AI screening task removed"
           },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "No access to this project or agent task scope"
           },
           "404": {
-            "description": "Not found"
+            "description": "Task not found in this project scope"
+          },
+          "409": {
+            "description": "Only pending tasks without a submitted result can be removed"
           }
         }
       }
@@ -5056,7 +5159,8 @@
         "tags": [
           "AI Agents"
         ],
-        "summary": "GET /projects/{projectId}/agents/{agentId}/token",
+        "summary": "Get the active project screening agent token",
+        "description": "Return the active project-scoped agent token only when the authenticated project owner has screening:leader capability. Round 1 and Round 2 share this token; task stage determines the round.",
         "security": [
           {
             "bearerAuth": []
@@ -5263,7 +5367,7 @@
           "AI Agents"
         ],
         "summary": "Create a stage-specific AI screening task for an assigned paper",
-        "description": "Create a screening recommendation task for a paper assigned to the authenticated reviewer. The paper must still be in the requested stage. FULL_TEXT tasks require Title & Abstract eligibility and an attached PDF.",
+        "description": "Create a screening recommendation task for a paper assigned to the authenticated reviewer. The paper must still be in the requested stage. FULL_TEXT tasks require Title & Abstract eligibility and an attached PDF; completed extraction must have a COMPLETED full-text source.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5337,27 +5441,28 @@
         "tags": [
           "AI Agents"
         ],
-        "summary": "DELETE /projects/{projectId}/ai-review/agents/{agentId}/tasks/{taskId}",
+        "summary": "Remove a pending reviewer-owned AI task",
+        "description": "Delete a task owned by the authenticated reviewer. Completed tasks cannot be removed.",
         "security": [
           {
             "bearerAuth": []
           }
         ],
         "responses": {
-          "200": {
-            "description": "Successful response"
-          },
-          "400": {
-            "description": "Bad request"
+          "204": {
+            "description": "Pending AI screening task removed"
           },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "No access to this project or agent task scope"
           },
           "404": {
-            "description": "Not found"
+            "description": "Task not found in this project scope"
+          },
+          "409": {
+            "description": "Only pending tasks without a submitted result can be removed"
           }
         }
       }

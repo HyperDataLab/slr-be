@@ -19,11 +19,6 @@ export interface PaperAsset {
   fileName: string;
 }
 
-const METADATA_FIELDS = [
-  'title', 'normalizedTitle', 'abstract', 'authors', 'doi', 'normalizedDoi',
-  'year', 'journal', 'source',
-] as const;
-
 const metadataCache = new Map<string, { expiresAt: number; value: Promise<PaperBibliography> }>();
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 1000;
@@ -65,10 +60,10 @@ export function paperBibliography(paper: Paper): PaperBibliography {
   };
 }
 
-export function paperRecord(paper: Paper): Omit<Paper, keyof PaperBibliography> {
-  const record = { ...paper };
-  for (const field of METADATA_FIELDS) delete (record as Record<string, unknown>)[field];
-  return record;
+export function paperRecord(paper: Paper): Paper {
+  // Keep the bibliography in Firestore as a local fallback. Paper list and review
+  // endpoints must remain available if the companion Cloudinary Markdown is offline.
+  return { ...paper };
 }
 
 export function serializePaperMetadata(metadata: PaperBibliography): string {
@@ -215,7 +210,9 @@ export async function removePaperAsset(file?: PaperAsset): Promise<void> {
 async function loadPaperMetadata(file: PaperAsset): Promise<PaperBibliography> {
   const existing = metadataCache.get(file.publicId);
   if (existing && existing.expiresAt > Date.now()) return existing.value;
-  const url = cloudinary.url(file.publicId, { resource_type: 'raw', secure: true });
+  // `file.url` includes the version returned by Cloudinary. Rebuilding the URL
+  // from publicId can point to a different asset version after full-text processing.
+  const url = file.url || cloudinary.url(file.publicId, { resource_type: 'raw', secure: true });
   const value = axios.get<string>(url, {
     responseType: 'text',
     timeout: 20000,
@@ -233,10 +230,37 @@ async function loadPaperMetadata(file: PaperAsset): Promise<PaperBibliography> {
 
 /** Legacy Firestore papers without metadataFile continue to read as before. */
 export async function hydratePaper<T extends object>(paper: T): Promise<T & PaperBibliography> {
+  const record = paper as T & Partial<PaperBibliography> & {
+    metadataFile?: PaperAsset;
+    pdfFileName?: string;
+    pdf?: { fileName?: string };
+  };
+  // Bibliography is stored inline for new and updated papers; only legacy records
+  // without it need to fetch the Markdown asset.
+  if (typeof record.title === 'string' && record.title.trim() && Array.isArray(record.authors)) {
+    return paper as T & PaperBibliography;
+  }
   const file = (paper as T & { metadataFile?: PaperAsset }).metadataFile;
   if (!file) return paper as T & PaperBibliography;
-  const metadata = await loadPaperMetadata(file);
-  return { ...paper, ...metadata };
+  try {
+    const metadata = await loadPaperMetadata(file);
+    return { ...paper, ...metadata };
+  } catch (error) {
+    logger.warn({ err: error, publicId: file.publicId }, 'Paper metadata asset unavailable; using Firestore fallback');
+    const fallbackTitle = record.title || record.pdfFileName || record.pdf?.fileName || 'Metadata unavailable';
+    return {
+      ...paper,
+      title: fallbackTitle,
+      normalizedTitle: record.normalizedTitle || '',
+      abstract: record.abstract || '',
+      authors: Array.isArray(record.authors) ? record.authors : [],
+      doi: record.doi,
+      normalizedDoi: record.normalizedDoi,
+      year: record.year,
+      journal: record.journal || '',
+      source: record.source || 'MANUAL',
+    } as T & PaperBibliography;
+  }
 }
 
 export async function hydratePapers<T extends object>(papers: T[]): Promise<Array<T & PaperBibliography>> {
