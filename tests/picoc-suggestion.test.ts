@@ -223,6 +223,24 @@ describe('ProviderLlmClient', () => {
     expect(post.mock.calls[0][1]).toMatchObject({ model: 'llama', response_format: { type: 'json_object' } });
   });
 
+  it('retries overloaded providers (429/5xx) and reports the final HTTP status without the key', async () => {
+    const { AxiosError, AxiosHeaders } = await import('axios');
+    const overloaded = () => new AxiosError('fail', 'ERR_BAD_RESPONSE', undefined, undefined, {
+      status: 503, data: {}, statusText: '', headers: {}, config: { headers: new AxiosHeaders() },
+    });
+    const sleep = vi.fn(async () => {});
+    const recovering = vi.fn()
+      .mockRejectedValueOnce(overloaded())
+      .mockResolvedValueOnce({ data: { candidates: [{ content: { parts: [{ text: '{"suggestions":[]}' }] } }] } });
+    await expect(new ProviderLlmClient({ provider: 'gemini', apiKey: 'secret-key', model: 'g', post: recovering, sleep }).generateJson('p')).resolves.toEqual({ suggestions: [] });
+    expect(sleep).toHaveBeenCalledWith(1000);
+
+    const alwaysDown = vi.fn(async () => { throw overloaded(); });
+    const failure = new ProviderLlmClient({ provider: 'gemini', apiKey: 'secret-key', model: 'g', post: alwaysDown, sleep }).generateJson('p');
+    await expect(failure).rejects.toMatchObject({ code: 'AI_UNAVAILABLE', message: 'AI provider request failed (HTTP 503)' });
+    expect(alwaysDown).toHaveBeenCalledTimes(3);
+  });
+
   it('reports missing configuration and invalid JSON as typed errors', async () => {
     await expect(new ProviderLlmClient({ apiKey: '', post: vi.fn() }).generateJson('p')).rejects.toMatchObject({ code: 'AI_NOT_CONFIGURED' });
     const post = vi.fn(async () => ({ data: { choices: [{ message: { content: 'not json' } }] } }));

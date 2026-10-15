@@ -30,7 +30,11 @@ export interface ProviderLlmClientOptions {
   model?: string;
   timeoutMs?: number;
   post?: HttpPost;
+  maxRetries?: number;
+  sleep?: (ms: number) => Promise<void>;
 }
+
+const isRetryableStatus = (status: number | undefined) => status === 429 || (status !== undefined && status >= 500);
 
 const defaultPost: HttpPost = async (url, body, options) => {
   const response = await axios.post(url, body, { ...options, maxRedirects: 0 });
@@ -55,6 +59,8 @@ export class ProviderLlmClient implements LlmJsonClient {
   readonly model: string | null;
   private readonly timeoutMs: number;
   private readonly post: HttpPost;
+  private readonly maxRetries: number;
+  private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(options: ProviderLlmClientOptions = {}) {
     this.provider = options.provider ?? env.AI_PROVIDER;
@@ -62,37 +68,31 @@ export class ProviderLlmClient implements LlmJsonClient {
     this.model = options.model ?? env.AI_MODEL;
     this.timeoutMs = options.timeoutMs ?? env.AI_SUGGESTION_TIMEOUT_MS;
     this.post = options.post ?? defaultPost;
+    this.maxRetries = options.maxRetries ?? 2;
+    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
   async generateJson(prompt: string): Promise<unknown> {
     if (!this.apiKey) throw new LlmError('AI_NOT_CONFIGURED', 'AI_API_KEY is not configured');
 
     let data: unknown;
-    try {
-      if (this.provider === 'gemini') {
-        ({ data } = await this.post(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model ?? '')}:generateContent`,
-          {
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json', temperature: 0.4 },
-          },
-          { headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey }, timeout: this.timeoutMs },
-        ));
-      } else {
-        ({ data } = await this.post(
-          `${OPENAI_COMPATIBLE_BASE_URLS[this.provider]}/chat/completions`,
-          {
-            model: this.model,
-            messages: [{ role: 'user', content: prompt }],
-            response_format: { type: 'json_object' },
-            temperature: 0.4,
-          },
-          { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.apiKey}` }, timeout: this.timeoutMs },
-        ));
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        data = await this.send(prompt);
+        break;
+      } catch (error) {
+        const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+        const timedOut = axios.isAxiosError(error) && (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT');
+        // Overloaded/rate-limited providers (e.g. Gemini 503 "high demand") usually recover within seconds.
+        if (!timedOut && isRetryableStatus(status) && attempt < this.maxRetries) {
+          await this.sleep(1000 * 2 ** attempt);
+          continue;
+        }
+        throw new LlmError(
+          timedOut ? 'AI_TIMEOUT' : 'AI_UNAVAILABLE',
+          timedOut ? 'AI request timed out' : `AI provider request failed${status ? ` (HTTP ${status})` : ''}`,
+        );
       }
-    } catch (error) {
-      const timedOut = axios.isAxiosError(error) && (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT');
-      throw new LlmError(timedOut ? 'AI_TIMEOUT' : 'AI_UNAVAILABLE', timedOut ? 'AI request timed out' : 'AI provider request failed');
     }
 
     const body = data as any;
@@ -100,5 +100,31 @@ export class ProviderLlmClient implements LlmJsonClient {
       ? body?.candidates?.[0]?.content?.parts?.[0]?.text
       : body?.choices?.[0]?.message?.content;
     return parseJsonText(text);
+  }
+
+  private async send(prompt: string): Promise<unknown> {
+    const apiKey = this.apiKey!;
+    if (this.provider === 'gemini') {
+      const { data } = await this.post(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model ?? '')}:generateContent`,
+        {
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.4 },
+        },
+        { headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, timeout: this.timeoutMs },
+      );
+      return data;
+    }
+    const { data } = await this.post(
+      `${OPENAI_COMPATIBLE_BASE_URLS[this.provider]}/chat/completions`,
+      {
+        model: this.model,
+        messages: [{ role: 'user', content: prompt }],
+        response_format: { type: 'json_object' },
+        temperature: 0.4,
+      },
+      { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` }, timeout: this.timeoutMs },
+    );
+    return data;
   }
 }
