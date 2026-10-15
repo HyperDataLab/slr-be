@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
-import { logger } from '../../config/logger.js';
+import { createLogger } from '../../config/logger.js';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 import { DeduplicationService } from '../deduplication/deduplication.service.js';
 import { PapersService } from '../papers/papers.service.js';
@@ -11,6 +11,8 @@ import { assertUploadablePdf } from '../grobid/pdf-validation.js';
 import { hydratePapers, verifyPaperPdfAsset } from '../papers/paper-assets.js';
 import { tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.service.js';
 import type { PdfProcessingTicket } from '../pdf-processing/pdf-processing.types.js';
+
+const logger = createLogger('PAPER_IMPORT');
 
 export interface CrossrefAuthor {
   given?: string;
