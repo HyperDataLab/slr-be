@@ -94,6 +94,32 @@ export interface ExtractionRecord {
 export type ExtractionReviewerStatus = 'DRAFT' | 'SUBMITTED' | 'REOPENED';
 export type ExtractionConsensusStatus = 'DRAFT' | 'COMPLETED' | 'REOPENED';
 export type ExtractionFindingStatus = 'PENDING' | 'RESOLVED' | 'DISMISSED';
+export type ExtractionConsensusComparisonStatus = 'AGREE' | 'SEMANTIC_AGREE' | 'CONFLICT' | 'MISSING';
+
+export interface ExtractionConsensusFieldAnalysis {
+  fieldId: string;
+  fieldName?: string;
+  sectionName?: string;
+  isRequired?: boolean;
+  status: ExtractionConsensusComparisonStatus;
+  reviewer1Value?: unknown;
+  reviewer2Value?: unknown;
+  reviewer1Evidence?: ExtractionEvidence[];
+  reviewer2Evidence?: ExtractionEvidence[];
+  recommendedValue?: unknown;
+  reason: string;
+  checks: string[];
+}
+
+export interface ExtractionConsensusAnalysis {
+  schemaVersion: 'leader-consensus-v1';
+  status: 'READY' | 'CONFLICT';
+  fields: ExtractionConsensusFieldAnalysis[];
+  summary: string;
+  generatedAt: string;
+  sourceRevision: string;
+  sourceHash: string;
+}
 
 export interface ExtractionFinding {
   findingId: string;
@@ -149,11 +175,17 @@ export interface ExtractionConsensusRecord {
   citation: ExtractionCitation;
   values: Record<string, unknown>;
   findings: ExtractionFinding[];
+  sourceAssetId?: string;
+  sourceRevision?: string;
+  sourceHash?: string;
   status: ExtractionConsensusStatus;
   version: number;
   createdAt: string;
   updatedAt: string;
   completedAt?: string;
+  agentAnalysis?: ExtractionConsensusAnalysis;
+  finalizedByAgentId?: string;
+  finalizedByTaskId?: string;
 }
 
 export interface ExtractionComment {

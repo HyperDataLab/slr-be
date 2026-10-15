@@ -595,4 +595,129 @@ describe('reviewer-scoped AI agent access', () => {
     expect(replay.body.data.submissionId).toBe(submitted.body.data.submissionId);
     vi.restoreAllMocks();
   });
+
+  it('keeps leader consensus separate from reviewer tokens and blocks official submit until both agree', async () => {
+    const agentId = await createAgent();
+    const reviewerAccess = await connect(agentId, 'project-1', 'reviewer-1');
+    state.records.set('projects/project-1/papers/paper-1', {
+      id: 'paper-1', title: 'Consensus paper', status: 'INCLUDED', updatedAt: '2026-10-13T00:00:00.000Z',
+      pdf: { storagePath: 'paper.pdf', processingStatus: 'COMPLETED', fullText: { status: 'COMPLETED', extractedAt: '2026-10-13T00:00:00.000Z' } },
+      metadataFile: { publicId: 'slr-system/projects/project-1/papers/current.md' },
+    });
+    state.records.set('projects/project-1/extractionAssignments/paper-1', {
+      projectId: 'project-1', paperId: 'paper-1', reviewerIds: ['reviewer-1', 'reviewer-2'], templateId: 'template-1', templateVersion: 1,
+      version: 1, assignedBy: 'owner', assignedAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z',
+    });
+    const template = {
+      projectId: 'project-1', templateId: 'template-1', version: 1, name: 'Consensus extraction', createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z',
+      sections: [{ sectionId: 'section-1', name: 'Findings', orderIndex: 1, sectionType: 0, fields: [
+        { fieldId: 'required', name: 'Main finding', fieldType: 0, isRequired: true, orderIndex: 1, options: [], subFields: [] },
+      ] }],
+    };
+    state.records.set('projects/project-1/extractionTemplates/template-1/versions/1', template);
+    state.records.set('projects/project-1/extractionTemplates/template-1', template);
+    state.records.set('projects/project-1/papers/paper-1/extractionRecords/reviewer-1', {
+      id: 'reviewer-1', projectId: 'project-1', paperId: 'paper-1', reviewerId: 'reviewer-1', templateId: 'template-1', templateVersion: 1,
+      citation: { title: 'Consensus paper', authors: [] }, values: { required: { stringValue: 'same result' } }, evidence: [],
+      status: 'SUBMITTED', version: 1, createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z', submittedAt: '2026-10-13T01:00:00.000Z',
+    });
+
+    const leaderAccess = await request(app).post(`/api/projects/project-1/agents/${agentId}/leader-access`);
+    expect(leaderAccess.status).toBe(201);
+    const leaderToken = bearer(leaderAccess.body.data.accessToken);
+    const leaderTask = await request(app).post(`/api/projects/project-1/agents/${agentId}/leader-tasks`)
+      .send({ paperId: 'paper-1' });
+    expect(leaderTask.status).toBe(201);
+    const taskId = leaderTask.body.data.id as string;
+
+    const reviewerCannotUseLeaderRoute = await request(app)
+      .get(`/api/agent/v1/extraction/tasks/${taskId}/consensus`)
+      .set(bearer(reviewerAccess.body.data.accessToken));
+    expect(reviewerCannotUseLeaderRoute.status).toBe(403);
+    const waiting = await request(app).get(`/api/agent/v1/extraction/tasks/${taskId}/consensus`).set(leaderToken);
+    expect(waiting.status).toBe(200);
+    expect(waiting.body.data.status).toBe('WAITING_FOR_REVIEWERS');
+    expect(waiting.body.data.missingReviewerIds).toEqual(['reviewer-2']);
+
+    state.records.set('projects/project-1/papers/paper-1/extractionRecords/reviewer-2', {
+      id: 'reviewer-2', projectId: 'project-1', paperId: 'paper-1', reviewerId: 'reviewer-2', templateId: 'template-1', templateVersion: 1,
+      citation: { title: 'Consensus paper', authors: [] }, values: { required: { stringValue: 'same result' } }, evidence: [],
+      status: 'SUBMITTED', version: 2, createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z', submittedAt: '2026-10-13T01:01:00.000Z',
+    });
+    const fullText = '# Consensus paper\n\nThe study reports the same result.';
+    const sourceAssetId = 'slr-system/projects/project-1/papers/current.md';
+    const sourceRevision = `${sourceAssetId}:2026-10-13T00:00:00.000Z`;
+    const sourceHash = createHash('sha256').update(fullText).digest('hex');
+    vi.spyOn(axios, 'get').mockResolvedValue({ data: fullText });
+    const ready = await request(app).get(`/api/agent/v1/extraction/tasks/${taskId}/consensus`).set(leaderToken);
+    expect(ready.status).toBe(200);
+    expect(ready.body.data.status).toBe('READY');
+    expect(ready.body.data.analysis.fields[0]).toMatchObject({
+      fieldId: 'required', fieldName: 'Main finding', sectionName: 'Findings', status: 'AGREE',
+    });
+    expect(ready.body.data.analysis.fields[0].checks).toContain('VALUE_EXACT_MATCH');
+
+    const analysis = ready.body.data.analysis;
+    const draftChallenge = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-draft-challenge`)
+      .set(leaderToken).send({ expectedVersion: 0, values: { required: { stringValue: 'same result' } }, findings: [], analysis });
+    expect(draftChallenge.status).toBe(200);
+    const draftSaved = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-draft`).set(leaderToken).send({
+      challengeId: draftChallenge.body.data.challengeId,
+      payloadDigest: draftChallenge.body.data.payloadDigest,
+      idempotencyKey: 'leader-draft-1',
+    });
+    expect(draftSaved.status).toBe(200);
+    expect(draftSaved.body.data.status).toBe('DRAFT');
+    expect(state.records.get('projects/project-1/papers/paper-1/extractionRecords/consensus')).toMatchObject({
+      sourceAssetId,
+      sourceRevision,
+      sourceHash,
+    });
+
+    vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: `${fullText}\nChanged after draft` });
+    const staleOfficialChallenge = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-submit-challenge`)
+      .set(leaderToken).send({ expectedVersion: draftSaved.body.data.version });
+    expect(staleOfficialChallenge.status).toBe(409);
+    expect(staleOfficialChallenge.body.error.code).toBe('SOURCE_REVISION_MISMATCH');
+
+    vi.spyOn(axios, 'get').mockResolvedValue({ data: fullText });
+    const consensusRef = 'projects/project-1/papers/paper-1/extractionRecords/consensus';
+    const savedConsensus = state.records.get(consensusRef) as Record<string, unknown>;
+    state.records.set(consensusRef, {
+      ...savedConsensus,
+      findings: [{ findingId: 'pending-1', fieldId: 'required', kind: 'VALUE_DISAGREEMENT', status: 'PENDING' }],
+    });
+    const pendingFindingChallenge = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-submit-challenge`)
+      .set(leaderToken).send({ expectedVersion: draftSaved.body.data.version });
+    expect(pendingFindingChallenge.status).toBe(409);
+    expect(pendingFindingChallenge.body.error.code).toBe('CONSENSUS_FINDINGS_INCOMPLETE');
+    state.records.set(consensusRef, savedConsensus);
+
+    const submitChallenge = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-submit-challenge`)
+      .set(leaderToken).send({ expectedVersion: draftSaved.body.data.version });
+    expect(submitChallenge.status).toBe(200);
+    const tamperedOfficial = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-submit`).set(leaderToken).send({
+      challengeId: submitChallenge.body.data.challengeId,
+      payloadDigest: '0'.repeat(64),
+      idempotencyKey: 'leader-official-tampered',
+    });
+    expect(tamperedOfficial.status).toBe(409);
+    expect(tamperedOfficial.body.error.code).toBe('CONFIRMATION_MISMATCH');
+    const official = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-submit`).set(leaderToken).send({
+      challengeId: submitChallenge.body.data.challengeId,
+      payloadDigest: submitChallenge.body.data.payloadDigest,
+      idempotencyKey: 'leader-official-1',
+    });
+    expect(official.status).toBe(200);
+    expect(official.body.data.canonicalConsensusFinalized).toBe(true);
+    expect(state.records.get('projects/project-1/papers/paper-1/extractionRecords/consensus')?.status).toBe('COMPLETED');
+    const replayOfficial = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-submit`).set(leaderToken).send({
+      challengeId: submitChallenge.body.data.challengeId,
+      payloadDigest: submitChallenge.body.data.payloadDigest,
+      idempotencyKey: 'leader-official-1',
+    });
+    expect(replayOfficial.status).toBe(200);
+    expect(replayOfficial.body.data.canonicalConsensusFinalized).toBe(true);
+    vi.restoreAllMocks();
+  });
 });
