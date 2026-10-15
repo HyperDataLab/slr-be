@@ -12,6 +12,7 @@ import {
 } from './openalex-text.schemas.js';
 import {
   FirestoreOpenAlexTextPersistence,
+  type OpenAlexRateSlot,
   type OpenAlexTextPersistence,
 } from './openalex-text.persistence.js';
 
@@ -72,6 +73,8 @@ export interface OpenAlexTextServiceOptions {
   timeoutMs?: number;
   maxWaitMs?: number;
   maxRetries?: number;
+  dailyRequestBudget?: number;
+  budgetWarnRatio?: number;
   now?: () => number;
   sleep?: (milliseconds: number) => Promise<void>;
   logger?: OpenAlexTextLogger;
@@ -131,6 +134,8 @@ export class OpenAlexTextService {
   private readonly timeoutMs: number;
   private readonly maxWaitMs: number;
   private readonly maxRetries: number;
+  private readonly dailyRequestBudget: number | undefined;
+  private readonly budgetWarnRatio: number;
   private readonly now: () => number;
   private readonly sleep: (milliseconds: number) => Promise<void>;
   private readonly logger: OpenAlexTextLogger;
@@ -143,6 +148,8 @@ export class OpenAlexTextService {
     this.timeoutMs = options.timeoutMs ?? env.OPENALEX_TEXT_TIMEOUT_MS;
     this.maxWaitMs = options.maxWaitMs ?? env.OPENALEX_TEXT_MAX_WAIT_MS;
     this.maxRetries = options.maxRetries ?? env.OPENALEX_TEXT_MAX_RETRIES;
+    this.dailyRequestBudget = options.dailyRequestBudget ?? env.OPENALEX_DAILY_REQUEST_BUDGET;
+    this.budgetWarnRatio = options.budgetWarnRatio ?? env.OPENALEX_BUDGET_WARN_RATIO;
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? sleep;
     this.logger = options.logger ?? logger;
@@ -273,15 +280,31 @@ export class OpenAlexTextService {
     throw error;
   }
 
+  /** Daily usage is logged on every outbound request; crossing the budget ratio logs a warning. */
+  private checkBudget(requestsToday: number | undefined): void {
+    if (requestsToday === undefined) return;
+    const budget = this.dailyRequestBudget;
+    if (budget !== undefined && requestsToday >= Math.ceil(budget * this.budgetWarnRatio)) {
+      this.logger.warn({ requestsToday, dailyRequestBudget: budget }, requestsToday >= budget
+        ? 'OpenAlex daily request budget exhausted'
+        : 'OpenAlex daily request budget nearly exhausted');
+    } else {
+      this.logger.info({ requestsToday, dailyRequestBudget: budget ?? null }, 'OpenAlex daily usage');
+    }
+  }
+
   private async acquireRateSlot(waitDeadline: number): Promise<void> {
     while (true) {
-      let slot: { granted: boolean; retryAtMs: number };
+      let slot: OpenAlexRateSlot;
       try {
         slot = await this.persistence.acquireRateSlot(this.now());
       } catch (error) {
         throw new OpenAlexTextError('OPENALEX_RATE_LIMITER_UNAVAILABLE', 'OpenAlex shared rate limiter is unavailable', true);
       }
-      if (slot.granted) return;
+      if (slot.granted) {
+        this.checkBudget(slot.requestsToday);
+        return;
+      }
       const waitMs = Math.max(0, slot.retryAtMs - this.now());
       if (this.now() + waitMs > waitDeadline) {
         throw new OpenAlexTextError('OPENALEX_RATE_LIMITED', 'OpenAlex request rate limit is busy; retry later', true);

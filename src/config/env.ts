@@ -57,13 +57,22 @@ const envSchema = z.object({
   OPENALEX_TEXT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000),
   OPENALEX_TEXT_MAX_WAIT_MS: z.coerce.number().int().min(0).max(30000).default(10000),
   OPENALEX_TEXT_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(2),
+  OPENALEX_TEXT_CACHE_TTL_MS: z.coerce.number().int().min(60_000).max(30 * 24 * 60 * 60 * 1000).default(24 * 60 * 60 * 1000),
+  // Optional daily request budget for the shared key; a warning is logged once usage crosses the ratio.
+  OPENALEX_DAILY_REQUEST_BUDGET: z.coerce.number().int().min(1).optional(),
+  OPENALEX_BUDGET_WARN_RATIO: z.coerce.number().min(0.1).max(1).default(0.8),
+  // Taxonomy page cache: domains/fields (static) and subfields/topics (on demand).
+  OPENALEX_TAXONOMY_STATIC_TTL_MS: z.coerce.number().int().min(60_000).default(30 * 24 * 60 * 60 * 1000),
+  OPENALEX_TAXONOMY_CACHE_TTL_MS: z.coerce.number().int().min(60_000).default(7 * 24 * 60 * 60 * 1000),
   SEMANTIC_SCHOLAR_API_KEY: z.string().optional(),
   SEMANTIC_SCHOLAR_BASE_URL: z.string().url().default('https://api.semanticscholar.org/graph/v1/paper/search'),
 
   // AI Service
   AI_PROVIDER: z.enum(['gemini', 'openai', 'groq', 'openrouter']).default('gemini'),
   AI_API_KEY: z.string().optional(),
-  AI_MODEL: z.string().default('gemini-1.5-flash'),
+  // gemini-1.5-flash and gemini-2.5-flash are retired for new keys (HTTP 404).
+  AI_MODEL: z.string().default('gemini-3.5-flash'),
+  AI_SUGGESTION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(20000),
 
   // Cloudinary Storage
   CLOUDINARY_CLOUD_NAME: z.string().optional(),

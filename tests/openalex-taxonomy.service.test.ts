@@ -1,151 +1,117 @@
 import { describe, expect, it, vi } from 'vitest';
-import { OpenAlexTaxonomyService } from '../src/modules/picoc-wizard/openalex-taxonomy.service.js';
-import { openAlexTaxonomyQuerySchema } from '../src/modules/picoc-wizard/openalex-taxonomy.schemas.js';
+import type { OpenAlexTextResult } from '../src/modules/picoc-wizard/openalex-text.schemas.js';
+import { normalizeClassification, OpenAlexTaxonomyService } from '../src/modules/picoc-wizard/openalex-taxonomy.service.js';
+import { taxonomyQuerySchema } from '../src/modules/picoc-wizard/openalex-taxonomy.schemas.js';
+import { OpenAlexTextError } from '../src/modules/picoc-wizard/openalex-text.service.js';
 
-const parentDomain = 'https://openalex.org/domains/1';
-const parentField = 'https://openalex.org/fields/11';
-const parentSubfield = 'https://openalex.org/subfields/1101';
+const result: OpenAlexTextResult = {
+  classifierVersion: '2',
+  primaryTopic: { id: 'https://openalex.org/T1', label: 'Primary' },
+  topics: [
+    { id: 'https://openalex.org/T1', label: 'Primary' },
+    { id: 'https://openalex.org/T2', label: 'Alternative' },
+    { id: 'https://openalex.org/T2', label: 'Duplicate' },
+    { id: 'https://openalex.org/T3', label: 'Next' },
+  ],
+  keywords: [{ id: 'K1', label: 'Keyword' }],
+  providerNote: null,
+};
 
-function createService(data: unknown, status = 200) {
-  const get = vi.fn(async (_url: string, _options: unknown) => ({ data, status }));
-  const acquireRateSlot = vi.fn(async () => ({ granted: true, retryAtMs: 0 }));
-  return {
-    service: new OpenAlexTaxonomyService({
-      get,
-      acquireRateSlot,
-      apiKey: 'server-only-test-key',
+describe('OpenAlex taxonomy contract', () => {
+  it('requires the expected parent level and rejects unknown or unbounded query values', () => {
+    expect(taxonomyQuerySchema.safeParse({ level: 'domain' }).success).toBe(true);
+    expect(taxonomyQuerySchema.safeParse({ level: 'field', parentId: 'https://openalex.org/domains/2' }).success).toBe(true);
+    expect(taxonomyQuerySchema.safeParse({ level: 'topic', parentId: 'https://openalex.org/fields/2' }).success).toBe(false);
+    expect(taxonomyQuerySchema.safeParse({ level: 'topic' }).success).toBe(false);
+    expect(taxonomyQuerySchema.safeParse({ level: 'domain', arbitrary: 'x' }).success).toBe(false);
+    expect(taxonomyQuerySchema.safeParse({ level: 'domain', limit: 101 }).success).toBe(false);
+  });
+
+  it('maps a domain page and uses bounded OpenAlex query parameters', async () => {
+    const get = vi.fn().mockResolvedValue({ data: {
+      results: [{ id: 'https://openalex.org/domains/2', display_name: 'Social Sciences', description: 'Description' }],
+      meta: { next_cursor: 'cursor-next' },
+    } });
+    const service = new OpenAlexTaxonomyService({
+      client: { get } as never,
       baseUrl: 'https://openalex.test',
-      now: () => 1_000,
-    }),
-    get,
-    acquireRateSlot,
-  };
-}
-
-describe('OpenAlex taxonomy query schema', () => {
-  it('rejects unknown query keys and malformed/incorrect-level parent IDs', () => {
-    expect(openAlexTaxonomyQuerySchema.safeParse({ level: 'topic', unexpected: true }).success).toBe(false);
-    expect(openAlexTaxonomyQuerySchema.safeParse({ level: 'topic', parentId: parentDomain }).success).toBe(false);
-    expect(openAlexTaxonomyQuerySchema.safeParse({ level: 'domain', parentId: parentDomain }).success).toBe(false);
-    expect(openAlexTaxonomyQuerySchema.safeParse({ level: 'topic', parentId: 'https://openalex.org/T123' }).success).toBe(false);
-  });
-
-  it('bounds search, cursor, and page size', () => {
-    expect(openAlexTaxonomyQuerySchema.safeParse({ level: 'topic', search: 'x'.repeat(201) }).success).toBe(false);
-    expect(openAlexTaxonomyQuerySchema.safeParse({ level: 'topic', cursor: 'x'.repeat(5001) }).success).toBe(false);
-    expect(openAlexTaxonomyQuerySchema.safeParse({ level: 'topic', limit: '101' }).success).toBe(false);
-  });
-});
-
-describe('OpenAlexTaxonomyService', () => {
-  it('requests a topic page with an exact parent filter, opaque cursor, bounded limit, and server key', async () => {
-    const { service, get, acquireRateSlot } = createService({
-      meta: { next_cursor: 'provider-cursor' },
-      results: [{
-        id: 'https://openalex.org/T123',
-        display_name: 'Clinical research methods',
-        subfield: { id: parentSubfield, display_name: 'Research methods' },
-      }],
+      apiKey: 'server-key',
+      acquireRateSlot: async () => ({ granted: true, retryAtMs: 0 }),
     });
-
-    const page = await service.browse({
-      level: 'topic', parentId: parentSubfield, search: 'clinical', cursor: 'cursor-in', limit: 17,
+    await expect(service.browse({ level: 'domain', limit: 25 })).resolves.toEqual({
+      items: [{ id: 'https://openalex.org/domains/2', label: 'Social Sciences', level: 'domain', description: 'Description' }],
+      nextCursor: 'cursor-next',
     });
-
-    expect(get).toHaveBeenCalledOnce();
-    expect(get.mock.calls[0][0]).toBe('https://openalex.test/topics');
-    expect(get.mock.calls[0][1]).toMatchObject({
-      params: {
-        per_page: 17,
-        cursor: 'cursor-in',
-        search: 'clinical',
-        filter: 'subfield.id:1101',
-        api_key: 'server-only-test-key',
-      },
+    expect(get).toHaveBeenCalledWith('https://openalex.test/domains', expect.objectContaining({
+      params: { per_page: 25, cursor: '*', api_key: 'server-key' },
       maxContentLength: 1024 * 1024,
       maxRedirects: 0,
-    });
-    expect(acquireRateSlot).toHaveBeenCalledOnce();
-    expect(page).toEqual({
-      items: [{
-        id: 'https://openalex.org/T123',
-        label: 'Clinical research methods',
-        level: 'topic',
-        parent: { id: parentSubfield, label: 'Research methods', level: 'subfield' },
-      }],
-      nextCursor: 'provider-cursor',
+    }));
+  });
+
+  it('normalizes primary/alternative overlap by exact canonical ID, preserving first occurrence and order', () => {
+    expect(normalizeClassification(result, 'consent-1')).toMatchObject({
+      primaryTopic: { id: 'https://openalex.org/T1' },
+      alternatives: [
+        { id: 'https://openalex.org/T2', label: 'Alternative' },
+        { id: 'https://openalex.org/T3', label: 'Next' },
+      ],
+      keywords: [{ id: 'K1', provenance: 'openalex' }],
+      consentId: 'consent-1',
     });
   });
 
-  it('uses cursor paging from the first page and sends hierarchy-specific filters', async () => {
-    const domainService = createService({ meta: { next_cursor: null }, results: [] });
-    await domainService.service.browse({ level: 'domain' });
-    expect(domainService.get.mock.calls[0][1]).toMatchObject({ params: { cursor: '*', per_page: 25 } });
-
-    const fieldService = createService({
-      meta: { next_cursor: null },
-      results: [{ id: parentField, display_name: 'Medicine', domain: { id: parentDomain, display_name: 'Life Sciences' } }],
-    });
-    const page = await fieldService.service.browse({ level: 'field', parentId: parentDomain });
-    expect(fieldService.get.mock.calls[0][1]).toMatchObject({ params: { filter: 'domain.id:1' } });
-    expect(page.items[0].parent).toEqual({ id: parentDomain, label: 'Life Sciences', level: 'domain' });
+  it('rejects the complete classification result when any topic ID is malformed', () => {
+    expect(() => normalizeClassification({ ...result, topics: [...result.topics, { id: 'T99', label: 'Invalid' }] }, 'c'))
+      .toThrowError(expect.objectContaining({ code: 'OPENALEX_MALFORMED_RESPONSE' }));
   });
 
-  it('requires a configured key for cursor continuation and does not send an upstream request', async () => {
-    const { service, get } = createService({ meta: { next_cursor: null }, results: [] });
-    const noKeyService = new OpenAlexTaxonomyService({
-      get,
-      acquireRateSlot: async () => ({ granted: true, retryAtMs: 0 }),
-      apiKey: '',
-      baseUrl: 'https://openalex.test',
+  it('records fresh hash-only consent before invoking the classifier and also does so for a cache-backed classifier', async () => {
+    const order: string[] = [];
+    let consentRecord: Record<string, unknown> | undefined;
+    const service = new OpenAlexTaxonomyService({
+      textService: { classify: vi.fn(async () => { order.push('classify'); return result; }) },
+      consentStore: { record: vi.fn(async (_projectId, record) => { order.push('consent'); consentRecord = record; return 'consent-id'; }) },
       now: () => 1_000,
     });
-    await expect(noKeyService.browse({ level: 'topic', cursor: 'next-page' })).rejects.toMatchObject({ code: 'OPENALEX_CONFIGURATION' });
-    expect(get).not.toHaveBeenCalled();
-    expect(service).toBeDefined();
+    await service.classify('project-1', 'owner-1', {
+      title: 'A sufficiently detailed research title',
+      abstract: 'A sufficiently detailed research abstract for the classification task.',
+      consent: { accepted: true, disclosureVersion: 'openalex-2026-10' },
+    });
+    expect(order).toEqual(['consent', 'classify']);
+    expect(consentRecord).toMatchObject({
+      actorId: 'owner-1', disclosureVersion: 'openalex-2026-10', classifierVersion: '2',
+      acceptedAt: new Date(1_000), expiresAt: new Date(1_000 + 90 * 24 * 60 * 60 * 1000),
+    });
+    expect(consentRecord).not.toHaveProperty('title');
+    expect(consentRecord).not.toHaveProperty('abstract');
+    expect(consentRecord?.inputHash).toMatch(/^[a-f0-9]{64}$/);
   });
 
-  it('rejects malformed provider IDs and maps provider errors without exposing response bodies', async () => {
-    const malformed = createService({ meta: { next_cursor: null }, results: [{ id: 'https://openalex.org/not-a-topic', display_name: 'Bad' }] });
-    await expect(malformed.service.browse({ level: 'topic' })).rejects.toMatchObject({ statusCode: 502, code: 'OPENALEX_MALFORMED_RESPONSE' });
-
-    const upstreamError = createService({ secret: 'sensitive-provider-body' }, 429);
-    await expect(upstreamError.service.browse({ level: 'domain' })).rejects.toMatchObject({ statusCode: 429, code: 'OPENALEX_RATE_LIMITED' });
+  it('does not invoke classification when consent evidence cannot be stored', async () => {
+    const classify = vi.fn(async () => result);
+    const service = new OpenAlexTaxonomyService({
+      textService: { classify },
+      consentStore: { record: vi.fn(async () => { throw new Error('Firestore unavailable'); }) },
+    });
+    await expect(service.classify('p', 'owner', {
+      title: 'A sufficiently detailed research title',
+      abstract: 'A sufficiently detailed research abstract for classification.',
+      consent: { accepted: true, disclosureVersion: 'openalex-2026-10' },
+    })).rejects.toMatchObject({ statusCode: 503, code: 'CONSENT_EVIDENCE_UNAVAILABLE' });
+    expect(classify).not.toHaveBeenCalled();
   });
 
-  it('normalizes one primary plus deduplicated suggestions without changing T-03 output', () => {
-    const { service } = createService({ meta: { next_cursor: null }, results: [] });
-    const input = {
-      classifierVersion: '2' as const,
-      primaryTopic: { id: 'https://openalex.org/T1', label: 'Primary' },
-      topics: [
-        { id: 'https://openalex.org/T2', label: 'First alternative' },
-        { id: 'https://openalex.org/T1', label: 'Repeated primary' },
-        { id: 'https://openalex.org/T2', label: 'Repeated alternative' },
-        { id: 'https://openalex.org/T3', label: 'Second alternative' },
-      ],
-      keywords: [{ id: 'keyword-one', label: 'clinical trial' }],
-      providerNote: null,
-    };
-    const result = service.normalizeClassification(input);
-
-    expect(result.primaryTopic?.label).toBe('Primary');
-    expect(result.alternatives.map(({ id }) => id)).toEqual([
-      'https://openalex.org/T2',
-      'https://openalex.org/T3',
-    ]);
-    expect(result.keywords).toEqual([{ id: 'keyword-one', label: 'clinical trial', provenance: 'openalex' }]);
-    expect(input.topics).toHaveLength(4);
-  });
-
-  it('rejects the complete classification when any topic ID is not canonical', () => {
-    const { service } = createService({ meta: { next_cursor: null }, results: [] });
-    expect(() => service.normalizeClassification({
-      classifierVersion: '2',
-      primaryTopic: { id: 'https://openalex.org/T1', label: 'Primary' },
-      topics: [{ id: 'https://openalex.org/not-a-topic', label: 'Invalid' }],
-      keywords: [],
-      providerNote: null,
-    })).toThrowError(/invalid topic ID/i);
+  it('maps provider failures to safe stable HTTP codes', async () => {
+    const service = new OpenAlexTaxonomyService({
+      consentStore: { record: async () => 'consent-id' },
+      textService: { classify: async () => { throw new OpenAlexTextError('OPENALEX_TIMEOUT', 'timeout', true); } },
+    });
+    await expect(service.classify('p', 'owner', {
+      title: 'A sufficiently detailed research title',
+      abstract: 'A sufficiently detailed research abstract for classification.',
+      consent: { accepted: true, disclosureVersion: 'openalex-2026-10' },
+    })).rejects.toMatchObject({ statusCode: 504, code: 'OPENALEX_TIMEOUT', message: 'OpenAlex classification timed out' });
   });
 });

@@ -1,226 +1,207 @@
-import axios, { type AxiosResponse } from 'axios';
+import axios, { type AxiosInstance } from 'axios';
+import { randomUUID } from 'node:crypto';
+import type { Firestore } from 'firebase-admin/firestore';
+import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
-import { BadRequestError, AppError } from '../../shared/errors/app-error.js';
+import { AppError } from '../../shared/errors/app-error.js';
 import { FirestoreOpenAlexTextPersistence } from './openalex-text.persistence.js';
-import type { OpenAlexTextResult } from './openalex-text.schemas.js';
+import { createOpenAlexTextCacheKey, OpenAlexTextError, OpenAlexTextService } from './openalex-text.service.js';
+import { openAlexTextTopicSchema } from './openalex-text.schemas.js';
 import {
-  getOpenAlexFilterId,
-  isCanonicalTaxonomyId,
-  openAlexTaxonomyProviderItemSchema,
-  openAlexTaxonomyProviderResponseSchema,
-  openAlexTaxonomyQuerySchema,
-  type OpenAlexTaxonomyItem,
-  type OpenAlexTaxonomyLevel,
-  type OpenAlexTaxonomyPage,
-  type OpenAlexTaxonomyQuery,
-  picocWizardClassifyResultSchema,
-  type PicocWizardClassifyResult,
+  PICOC_WIZARD_CONSENT_RETENTION_MS,
+  taxonomyPageSchema,
+  type PicocWizardClassification,
+  type TaxonomyItem,
+  type TaxonomyQuery,
+  type TaxonomyLevel,
 } from './openalex-taxonomy.schemas.js';
 
-type OpenAlexTaxonomyGet = (url: string, options: {
-  params: Record<string, string | number>;
-  timeout: number;
-  maxContentLength: number;
-  maxRedirects: number;
-  validateStatus: () => boolean;
-}) => Promise<Pick<AxiosResponse<unknown>, 'data' | 'status'>>;
+type ProviderNode = { id: string; display_name: string; description?: string | null; domain?: ProviderNode; field?: ProviderNode; subfield?: ProviderNode };
+type ProviderPage = { results?: ProviderNode[]; meta?: { next_cursor?: string | null } };
 
-export interface OpenAlexTaxonomyServiceOptions {
-  get?: OpenAlexTaxonomyGet;
-  acquireRateSlot?: (nowMs: number) => Promise<{ granted: boolean; retryAtMs: number }>;
-  apiKey?: string;
-  baseUrl?: string;
-  timeoutMs?: number;
-  maxWaitMs?: number;
-  now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
+export interface ConsentStore {
+  record(projectId: string, record: {
+    actorId: string;
+    disclosureVersion: string;
+    inputHash: string;
+    classifierVersion: '2';
+    acceptedAt: Date;
+    expiresAt: Date;
+  }): Promise<string>;
 }
 
-const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-const defaultGet: OpenAlexTaxonomyGet = async (url, options) => {
-  const response = await axios.get<unknown>(url, options);
-  return { data: response.data, status: response.status };
-};
+export class FirestoreConsentStore implements ConsentStore {
+  constructor(private readonly firestore: Firestore = db) {}
 
-const endpointByLevel: Record<OpenAlexTaxonomyLevel, string> = {
-  domain: 'domains',
-  field: 'fields',
-  subfield: 'subfields',
-  topic: 'topics',
-};
-
-const parentFilterByLevel: Partial<Record<OpenAlexTaxonomyLevel, string>> = {
-  field: 'domain.id',
-  subfield: 'field.id',
-  topic: 'subfield.id',
-};
-
-const parentLevelByLevel: Partial<Record<OpenAlexTaxonomyLevel, OpenAlexTaxonomyLevel>> = {
-  field: 'domain',
-  subfield: 'field',
-  topic: 'subfield',
-};
-
-function toItem(value: unknown, level: OpenAlexTaxonomyLevel): OpenAlexTaxonomyItem {
-  const parsed = openAlexTaxonomyProviderItemSchema.parse(value);
-  if (!isCanonicalTaxonomyId(parsed.id, level)) throw new Error('Invalid taxonomy ID');
-  const parentLevel = parentLevelByLevel[level];
-  const parentRecord = level === 'field'
-    ? parsed.domain
-    : level === 'subfield'
-      ? parsed.field
-      : level === 'topic'
-        ? parsed.subfield
-        : undefined;
-  if (parentRecord && parentLevel && !isCanonicalTaxonomyId(parentRecord.id, parentLevel)) {
-    throw new Error('Invalid taxonomy parent ID');
+  async record(projectId: string, record: Parameters<ConsentStore['record']>[1]): Promise<string> {
+    const id = randomUUID();
+    await this.firestore.collection('projects').doc(projectId).collection('picocWizardConsents').doc(id).create(record);
+    return id;
   }
+}
+
+export interface OpenAlexTaxonomyServiceOptions {
+  client?: AxiosInstance;
+  baseUrl?: string;
+  apiKey?: string;
+  timeoutMs?: number;
+  textService?: Pick<OpenAlexTextService, 'classify'>;
+  consentStore?: ConsentStore;
+  now?: () => number;
+  acquireRateSlot?: () => Promise<{ granted: boolean; retryAtMs: number }>;
+}
+
+const levelToPath: Record<TaxonomyLevel, string> = {
+  domain: 'domains', field: 'fields', subfield: 'subfields', topic: 'topics',
+};
+const levelToParentFilter: Partial<Record<TaxonomyLevel, string>> = {
+  field: 'domain.id', subfield: 'field.id', topic: 'subfield.id',
+};
+const canonicalIdPattern = /^https:\/\/openalex\.org\/(?:domains\/[1-4]|fields\/\d+|subfields\/\d+|T\d+)$/;
+
+function providerError(error: unknown): AppError {
+  if (axios.isAxiosError(error) && error.code === 'ECONNABORTED') return new AppError('OpenAlex taxonomy request timed out', 504, 'OPENALEX_TIMEOUT');
+  if (axios.isAxiosError(error) && error.response?.status === 429) return new AppError('OpenAlex taxonomy is rate limited', 429, 'OPENALEX_RATE_LIMITED');
+  if (axios.isAxiosError(error) && error.response && error.response.status >= 400 && error.response.status < 500) return new AppError('OpenAlex rejected the taxonomy request', 502, 'OPENALEX_REJECTED');
+  if (axios.isAxiosError(error) && error.response) return new AppError('OpenAlex taxonomy is unavailable', 502, 'TAXONOMY_PROVIDER_ERROR');
+  if (error instanceof AppError) return error;
+  return new AppError('OpenAlex taxonomy is unavailable', 503, 'TAXONOMY_UNAVAILABLE');
+}
+
+function parentFor(node: ProviderNode, level: TaxonomyLevel): TaxonomyItem['parent'] {
+  const parent = level === 'field' ? node.domain : level === 'subfield' ? node.field : level === 'topic' ? node.subfield : undefined;
+  if (!parent || !canonicalIdPattern.test(parent.id) || !parent.display_name) return undefined;
+  return { id: parent.id, label: parent.display_name, level: level === 'field' ? 'domain' : level === 'subfield' ? 'field' : 'subfield' };
+}
+
+export function normalizeClassification(result: Awaited<ReturnType<OpenAlexTextService['classify']>>, consentId: string): PicocWizardClassification {
+  const topics = result.topics.map((topic) => {
+    const parsed = openAlexTextTopicSchema.safeParse(topic);
+    if (!parsed.success || !canonicalIdPattern.test(topic.id)) throw new AppError('OpenAlex returned an invalid topic identifier', 502, 'OPENALEX_MALFORMED_RESPONSE');
+    return parsed.data;
+  });
+  const primaryTopic = result.primaryTopic;
+  if (primaryTopic && (!openAlexTextTopicSchema.safeParse(primaryTopic).success || !canonicalIdPattern.test(primaryTopic.id))) {
+    throw new AppError('OpenAlex returned an invalid primary topic identifier', 502, 'OPENALEX_MALFORMED_RESPONSE');
+  }
+  const seen = new Set<string>();
+  const alternatives = topics.filter((topic) => {
+    if (primaryTopic?.id === topic.id || seen.has(topic.id)) return false;
+    seen.add(topic.id);
+    return true;
+  });
   return {
-    id: parsed.id,
-    label: parsed.display_name,
-    level,
-    ...(parsed.description === undefined ? {} : { description: parsed.description }),
-    ...(parentLevel && parentRecord ? {
-      parent: { id: parentRecord.id, label: parentRecord.display_name, level: parentLevel },
-    } : {}),
+    classifierVersion: result.classifierVersion,
+    primaryTopic,
+    alternatives,
+    keywords: result.keywords.map((keyword) => ({ ...keyword, provenance: 'openalex' as const })),
+    providerNote: result.providerNote,
+    consentId,
   };
 }
 
 export class OpenAlexTaxonomyService {
-  private readonly get: OpenAlexTaxonomyGet;
-  private readonly acquireRateSlot: NonNullable<OpenAlexTaxonomyServiceOptions['acquireRateSlot']>;
-  private readonly apiKey: string | undefined;
+  private readonly client: AxiosInstance;
   private readonly baseUrl: string;
+  private readonly apiKey?: string;
   private readonly timeoutMs: number;
-  private readonly maxWaitMs: number;
+  private readonly textService: Pick<OpenAlexTextService, 'classify'>;
+  private readonly consentStore: ConsentStore;
   private readonly now: () => number;
-  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly acquireRateSlot: () => Promise<{ granted: boolean; retryAtMs: number }>;
 
   constructor(options: OpenAlexTaxonomyServiceOptions = {}) {
-    const sharedPersistence = new FirestoreOpenAlexTextPersistence();
-    this.get = options.get ?? defaultGet;
-    this.acquireRateSlot = options.acquireRateSlot ?? ((nowMs) => sharedPersistence.acquireRateSlot(nowMs));
-    this.apiKey = options.apiKey ?? env.OPENALEX_API_KEY;
+    this.client = options.client ?? axios.create({ maxContentLength: 1024 * 1024, maxBodyLength: 1024 * 1024, maxRedirects: 0 });
     this.baseUrl = (options.baseUrl ?? env.OPENALEX_BASE_URL).replace(/\/+$/, '');
+    this.apiKey = options.apiKey ?? env.OPENALEX_API_KEY;
     this.timeoutMs = options.timeoutMs ?? env.OPENALEX_TEXT_TIMEOUT_MS;
-    this.maxWaitMs = options.maxWaitMs ?? env.OPENALEX_TEXT_MAX_WAIT_MS;
+    this.textService = options.textService ?? new OpenAlexTextService();
+    this.consentStore = options.consentStore ?? new FirestoreConsentStore();
     this.now = options.now ?? Date.now;
-    this.sleep = options.sleep ?? delay;
+    this.acquireRateSlot = options.acquireRateSlot ?? (() => new FirestoreOpenAlexTextPersistence().acquireRateSlot(this.now()));
   }
 
-  async browse(input: unknown): Promise<OpenAlexTaxonomyPage> {
-    const parsed = openAlexTaxonomyQuerySchema.safeParse(input);
-    if (!parsed.success) {
-      throw new BadRequestError('Invalid taxonomy query', 'PICOC_WIZARD_INVALID_TAXONOMY_QUERY');
-    }
-    return this.fetchPage(parsed.data);
-  }
-
-  normalizeClassification(result: OpenAlexTextResult): PicocWizardClassifyResult {
-    const allTopics = [
-      ...(result.primaryTopic ? [result.primaryTopic] : []),
-      ...result.topics,
-    ];
-    for (const topic of allTopics) {
-      if (!isCanonicalTaxonomyId(topic.id, 'topic')) {
-        throw new AppError('OpenAlex returned an invalid topic ID', 502, 'OPENALEX_MALFORMED_RESPONSE');
-      }
-    }
-
-    const primaryId = result.primaryTopic?.id;
-    const seen = new Set<string>();
-    const alternatives = result.topics.filter((topic) => {
-      if (topic.id === primaryId || seen.has(topic.id)) return false;
-      seen.add(topic.id);
-      return true;
-    });
-    return picocWizardClassifyResultSchema.parse({
-      classifierVersion: result.classifierVersion,
-      primaryTopic: result.primaryTopic,
-      alternatives,
-      keywords: result.keywords.map((keyword) => ({ ...keyword, provenance: 'openalex' })),
-      providerNote: result.providerNote,
-    });
-  }
-
-  private async fetchPage(query: OpenAlexTaxonomyQuery): Promise<OpenAlexTaxonomyPage> {
-    await this.reserveRateSlot();
-
-    const params: Record<string, string | number> = {
-      per_page: query.limit,
-      cursor: query.cursor ?? '*',
-    };
+  async browse(query: TaxonomyQuery) {
+    const params: Record<string, string | number> = { per_page: query.limit, cursor: query.cursor ?? '*' };
     if (query.search) params.search = query.search;
-    if (query.parentId) {
-      const filterName = parentFilterByLevel[query.level];
-      if (!filterName) throw new BadRequestError('This taxonomy level cannot have a parent', 'PICOC_WIZARD_INVALID_TAXONOMY_PARENT');
-      const parentLevel = parentLevelByLevel[query.level];
-      if (!parentLevel || !isCanonicalTaxonomyId(query.parentId, parentLevel)) {
-        throw new BadRequestError('Invalid parent taxonomy ID', 'PICOC_WIZARD_INVALID_TAXONOMY_PARENT');
-      }
-      params.filter = `${filterName}:${getOpenAlexFilterId(query.parentId)}`;
+    if (query.parentId && levelToParentFilter[query.level]) {
+      const parentNumericId = query.parentId.slice(query.parentId.lastIndexOf('/') + 1);
+      params.filter = `${levelToParentFilter[query.level]}:${parentNumericId}`;
     }
-    if (this.apiKey) params.api_key = this.apiKey;
-    else if (query.cursor) {
-      throw new AppError('OpenAlex API key is not configured for cursor continuation', 503, 'OPENALEX_CONFIGURATION');
-    }
-
-    let response: Pick<AxiosResponse<unknown>, 'data' | 'status'>;
+    if (!this.apiKey && query.cursor) throw new AppError('OpenAlex API key is required for taxonomy pagination', 503, 'OPENALEX_CONFIGURATION');
+    const slot = await this.acquireRateSlot();
+    if (!slot.granted) throw new AppError('OpenAlex taxonomy is rate limited; retry shortly', 429, 'OPENALEX_RATE_LIMITED');
     try {
-      response = await this.get(`${this.baseUrl}/${endpointByLevel[query.level]}`, {
-        params,
+      const response = await this.client.get<ProviderPage>(`${this.baseUrl}/${levelToPath[query.level]}`, {
+        params: { ...params, ...(this.apiKey ? { api_key: this.apiKey } : {}) },
         timeout: this.timeoutMs,
         maxContentLength: 1024 * 1024,
+        maxBodyLength: 1024 * 1024,
         maxRedirects: 0,
-        validateStatus: () => true,
       });
+      if (!Array.isArray(response.data?.results) || response.data.results.length > query.limit) throw new AppError('OpenAlex returned an invalid taxonomy page', 502, 'OPENALEX_MALFORMED_RESPONSE');
+      const items = response.data.results.map((node): TaxonomyItem => {
+        if (!node || typeof node.id !== 'string' || !canonicalIdPattern.test(node.id) || typeof node.display_name !== 'string' || node.display_name.length > 500) {
+          throw new AppError('OpenAlex returned an invalid taxonomy item', 502, 'OPENALEX_MALFORMED_RESPONSE');
+        }
+        return {
+          id: node.id,
+          label: node.display_name,
+          level: query.level,
+          ...(parentFor(node, query.level) ? { parent: parentFor(node, query.level) } : {}),
+          ...(typeof node.description === 'string' && node.description.length <= 2000 ? { description: node.description } : {}),
+        };
+      });
+      const page = taxonomyPageSchema.parse({ items, nextCursor: response.data.meta?.next_cursor ?? null });
+      if (Buffer.byteLength(JSON.stringify(page), 'utf8') > 256 * 1024) throw new AppError('OpenAlex taxonomy page exceeded its size limit', 502, 'OPENALEX_MALFORMED_RESPONSE');
+      return page;
     } catch (error) {
-      if (axios.isAxiosError(error) && (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT')) {
-        throw new AppError('OpenAlex taxonomy request timed out', 504, 'OPENALEX_TIMEOUT');
-      }
-      throw new AppError('OpenAlex taxonomy service is unavailable', 503, 'OPENALEX_UNAVAILABLE');
+      throw providerError(error);
     }
-
-    if (response.status === 429) throw new AppError('OpenAlex taxonomy rate limit was reached', 429, 'OPENALEX_RATE_LIMITED');
-    if (response.status < 200 || response.status >= 300) {
-      throw new AppError('OpenAlex rejected the taxonomy request', 502, 'OPENALEX_REJECTED');
-    }
-
-    const result = openAlexTaxonomyProviderResponseSchema.safeParse(response.data);
-    if (!result.success) throw new AppError('OpenAlex returned an invalid taxonomy response', 502, 'OPENALEX_MALFORMED_RESPONSE');
-
-    let items: OpenAlexTaxonomyItem[];
-    try {
-      items = result.data.results.map((row) => toItem(row, query.level));
-    } catch {
-      throw new AppError('OpenAlex returned an invalid taxonomy item', 502, 'OPENALEX_MALFORMED_RESPONSE');
-    }
-
-    const page = {
-      items,
-      nextCursor: result.data.meta?.next_cursor ?? null,
-    };
-    if (Buffer.byteLength(JSON.stringify(page), 'utf8') > 256 * 1024) {
-      throw new AppError('OpenAlex taxonomy page exceeded the response size limit', 502, 'OPENALEX_MALFORMED_RESPONSE');
-    }
-    return page;
   }
 
-  private async reserveRateSlot(): Promise<void> {
-    const deadline = this.now() + this.maxWaitMs;
-    while (true) {
-      let slot: { granted: boolean; retryAtMs: number };
-      try {
-        slot = await this.acquireRateSlot(this.now());
-      } catch {
-        throw new AppError('OpenAlex shared rate limiter is unavailable', 503, 'OPENALEX_RATE_LIMITER_UNAVAILABLE');
-      }
-      if (slot.granted) return;
-      const waitMs = Math.max(0, slot.retryAtMs - this.now());
-      if (this.now() + waitMs > deadline) {
-        throw new AppError('OpenAlex taxonomy request rate limit is busy', 429, 'OPENALEX_RATE_LIMITED');
-      }
-      await this.sleep(waitMs);
+  async classify(projectId: string, actorId: string, input: {
+    title: string; abstract: string; consent: { accepted: true; disclosureVersion: 'openalex-2026-10' };
+  }): Promise<PicocWizardClassification> {
+    const acceptedAt = new Date(this.now());
+    const normalizedTitle = input.title.trim().replace(/\s+/g, ' ');
+    const normalizedAbstract = input.abstract.trim().replace(/\s+/g, ' ');
+    const inputHash = createOpenAlexTextCacheKey(normalizedTitle, normalizedAbstract, '2');
+    let consentId: string;
+    try {
+      consentId = await this.consentStore.record(projectId, {
+        actorId,
+        disclosureVersion: input.consent.disclosureVersion,
+        inputHash,
+        classifierVersion: '2',
+        acceptedAt,
+        expiresAt: new Date(acceptedAt.getTime() + PICOC_WIZARD_CONSENT_RETENTION_MS),
+      });
+    } catch {
+      throw new AppError('Consent evidence could not be recorded; classification was not requested', 503, 'CONSENT_EVIDENCE_UNAVAILABLE');
     }
+    let result: Awaited<ReturnType<OpenAlexTextService['classify']>>;
+    try {
+      result = await this.textService.classify({ title: input.title, abstract: input.abstract });
+    } catch (error) {
+      if (!(error instanceof OpenAlexTextError)) throw error;
+      const status = error.code === 'OPENALEX_INVALID_INPUT' ? 400
+        : error.code === 'OPENALEX_RATE_LIMITED' ? 429
+          : error.code === 'OPENALEX_TIMEOUT' ? 504
+            : error.code === 'OPENALEX_CONFIGURATION' || error.code === 'OPENALEX_RATE_LIMITER_UNAVAILABLE' ? 503
+              : 502;
+      const messages: Record<string, string> = {
+        OPENALEX_INVALID_INPUT: 'Title and abstract are invalid for classification',
+        OPENALEX_CONFIGURATION: 'OpenAlex classification is not configured',
+        OPENALEX_RATE_LIMITED: 'OpenAlex classification is rate limited',
+        OPENALEX_RATE_LIMITER_UNAVAILABLE: 'OpenAlex classification is temporarily unavailable',
+        OPENALEX_TIMEOUT: 'OpenAlex classification timed out',
+        OPENALEX_UNAVAILABLE: 'OpenAlex classification is unavailable',
+        OPENALEX_REJECTED: 'OpenAlex rejected the classification request',
+        OPENALEX_MALFORMED_RESPONSE: 'OpenAlex returned an invalid classification response',
+      };
+      throw new AppError(messages[error.code], status, error.code);
+    }
+    return normalizeClassification(result, consentId);
   }
 }
