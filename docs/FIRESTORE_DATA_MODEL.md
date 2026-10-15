@@ -78,7 +78,7 @@ Instead of multiple collections for Research Questions, PICO, and Criteria, if t
 **Path:** `/projects/{projectId}/papers/{paperId}/extractionRecords/consensus`
 - **Purpose:** The leader's consensus draft and current final record for the assigned paper.
 - **Fields:** `projectId`, `paperId`, `templateId`, `templateVersion`, `reviewerIds`, `citation`, `values`, `findings`, `status` (`DRAFT`, `COMPLETED`, `REOPENED`), `version`, `createdAt`, `updatedAt`, optional `completedAt`.
-- Consensus reads and writes require both assigned reviewer records to be submitted. Finalization validates required fields; explicit `{isNotReported: true}` satisfies a required value, while blank required values are rejected. Findings must have no `PENDING` status to finalize.
+- Leader consensus reads may return a read-only preview with one submitted reviewer and the other reviewer marked `DRAFT`; consensus checks, draft writes and finalization require both assigned reviewer records to be submitted. Finalization validates required fields; explicit `{isNotReported: true}` satisfies a required value, while blank required values are rejected. Findings must have no `PENDING` status to finalize.
 
 ### Consensus version archive
 **Path:** `/projects/{projectId}/papers/{paperId}/extractionRecords/consensus/versions/{version}`

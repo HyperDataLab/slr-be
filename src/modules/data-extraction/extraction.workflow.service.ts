@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { Transaction } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import {
@@ -339,7 +340,21 @@ export class ExtractionWorkflowService {
     reviewerId: string,
     input: ExtractionRecordVersionInput,
   ): Promise<{ submissionId: string; status: 'SUBMITTED'; version: number }> {
-    const result = await this.writeReviewerRecord(projectId, paperId, reviewerId, input, true);
+    const result = await db.runTransaction((transaction) => this.submitReviewerRecordInTransaction(
+      transaction, projectId, paperId, reviewerId, input,
+    ));
+    if (!('submissionId' in result)) throw new Error('Reviewer submission transition returned an invalid result');
+    return result;
+  }
+
+  async submitReviewerRecordInTransaction(
+    transaction: Transaction,
+    projectId: string,
+    paperId: string,
+    reviewerId: string,
+    input: ExtractionRecordVersionInput,
+  ): Promise<{ submissionId: string; status: 'SUBMITTED'; version: number }> {
+    const result = await this.writeReviewerRecordInTransaction(transaction, projectId, paperId, reviewerId, input, true);
     if (!('submissionId' in result)) throw new Error('Reviewer submission transition returned an invalid result');
     return result;
   }
@@ -352,40 +367,53 @@ export class ExtractionWorkflowService {
     submit: boolean,
   ): Promise<{ draft: { values: Record<string, unknown> }; status: 'DRAFT'; version: number }
     | { submissionId: string; status: 'SUBMITTED'; version: number }> {
+    return db.runTransaction((transaction) => this.writeReviewerRecordInTransaction(
+      transaction, projectId, paperId, reviewerId, input, submit,
+    ));
+  }
+
+  private async writeReviewerRecordInTransaction(
+    transaction: Transaction,
+    projectId: string,
+    paperId: string,
+    reviewerId: string,
+    input: ExtractionRecordVersionInput,
+    submit: boolean,
+  ): Promise<{ draft: { values: Record<string, unknown> }; status: 'DRAFT'; version: number }
+    | { submissionId: string; status: 'SUBMITTED'; version: number }> {
     const projectRef = db.collection('projects').doc(projectId);
     const paperRef = projectRef.collection('papers').doc(paperId);
     const assignmentRef = projectRef.collection('extractionAssignments').doc(paperId);
     const recordRef = paperRef.collection('extractionRecords').doc(reviewerId);
-    return db.runTransaction(async (transaction) => {
-      const [paperSnapshot, assignmentSnapshot, recordSnapshot] = await Promise.all([
-        transaction.get(paperRef), transaction.get(assignmentRef), transaction.get(recordRef),
-      ]);
-      if (!paperSnapshot.exists || paperSnapshot.data()?.status !== 'INCLUDED') throw new NotFoundError('Extraction paper not found');
-      const assignment = assignmentSnapshot.exists
-        ? readExtractionAssignment(projectId, paperId, assignmentSnapshot.data())
-        : null;
-      if (!assignment || !assignment.reviewerIds.includes(reviewerId)) throw new NotFoundError('Extraction assignment not found');
+    const [paperSnapshot, assignmentSnapshot, recordSnapshot] = await Promise.all([
+      transaction.get(paperRef), transaction.get(assignmentRef), transaction.get(recordRef),
+    ]);
+    if (!paperSnapshot.exists || paperSnapshot.data()?.status !== 'INCLUDED') throw new NotFoundError('Extraction paper not found');
+    const assignment = assignmentSnapshot.exists
+      ? readExtractionAssignment(projectId, paperId, assignmentSnapshot.data())
+      : null;
+    if (!assignment || !assignment.reviewerIds.includes(reviewerId)) throw new NotFoundError('Extraction assignment not found');
 
-      const templateRef = projectRef.collection('extractionTemplates').doc(assignment.templateId);
-      const templateSnapshot = await transaction.get(extractionTemplateVersionRef(templateRef, assignment.templateVersion));
-      if (!templateSnapshot.exists) throw new ConflictError('Assigned template snapshot is unavailable', 'TEMPLATE_SNAPSHOT_NOT_FOUND');
-      const template = readExtractionTemplate(projectId, assignment.templateId, templateSnapshot.data());
-      if (input.templateVersion !== assignment.templateVersion) throw new ConflictError('Template version is stale', 'STALE_TEMPLATE_VERSION');
+    const templateRef = projectRef.collection('extractionTemplates').doc(assignment.templateId);
+    const templateSnapshot = await transaction.get(extractionTemplateVersionRef(templateRef, assignment.templateVersion));
+    if (!templateSnapshot.exists) throw new ConflictError('Assigned template snapshot is unavailable', 'TEMPLATE_SNAPSHOT_NOT_FOUND');
+    const template = readExtractionTemplate(projectId, assignment.templateId, templateSnapshot.data());
+    if (input.templateVersion !== assignment.templateVersion) throw new ConflictError('Template version is stale', 'STALE_TEMPLATE_VERSION');
 
-      const currentData = extractionData(recordSnapshot.data());
-      const currentVersion = recordVersion(currentData);
-      if (input.expectedVersion !== currentVersion) throw new ConflictError('Reviewer record version is stale', 'STALE_EXTRACTION_VERSION');
-      if (currentData.status === 'SUBMITTED') throw new ConflictError('Submitted records must be reopened before editing', 'EXTRACTION_ALREADY_SUBMITTED');
-      validateExtractionValues(template, input.values, submit);
+    const currentData = extractionData(recordSnapshot.data());
+    const currentVersion = recordVersion(currentData);
+    if (input.expectedVersion !== currentVersion) throw new ConflictError('Reviewer record version is stale', 'STALE_EXTRACTION_VERSION');
+    if (currentData.status === 'SUBMITTED') throw new ConflictError('Submitted records must be reopened before editing', 'EXTRACTION_ALREADY_SUBMITTED');
+    validateExtractionValues(template, input.values, submit);
 
-      const now = new Date().toISOString();
-      const priorRecord = reviewerRecord(currentData);
-      const nextVersion = currentVersion + 1;
-      const paper = extractionData(paperSnapshot.data());
-      const preservedValues = priorRecord?.values
-        ?? (isExtractionDocumentData(currentData.values) ? currentData.values : undefined);
-      const nextValues = submit ? mergeExtractionValues(preservedValues, input.values) : preservedValues;
-      const next: ExtractionReviewerWorkflowRecord = {
+    const now = new Date().toISOString();
+    const priorRecord = reviewerRecord(currentData);
+    const nextVersion = currentVersion + 1;
+    const paper = extractionData(paperSnapshot.data());
+    const preservedValues = priorRecord?.values
+      ?? (isExtractionDocumentData(currentData.values) ? currentData.values : undefined);
+    const nextValues = submit ? mergeExtractionValues(preservedValues, input.values) : preservedValues;
+    const next: ExtractionReviewerWorkflowRecord = {
         id: reviewerId,
         projectId,
         paperId,
@@ -404,31 +432,59 @@ export class ExtractionWorkflowService {
         createdAt: priorRecord?.createdAt || now,
         updatedAt: now,
       };
-      transaction.set(recordRef, next);
-      this.writeAudit(transaction, projectRef, {
-        paperId, actorId: reviewerId, action: submit ? 'REVIEWER_SUBMITTED' : 'REVIEWER_DRAFT_SAVED',
-        fieldIds: Object.keys(input.values), version: nextVersion, createdAt: now,
-      });
-      if (submit) return { submissionId: reviewerId, status: 'SUBMITTED', version: nextVersion };
-      return { draft: { values: input.values }, status: 'DRAFT', version: nextVersion };
+    transaction.set(recordRef, next);
+    this.writeAudit(transaction, projectRef, {
+      paperId, actorId: reviewerId, action: submit ? 'REVIEWER_SUBMITTED' : 'REVIEWER_DRAFT_SAVED',
+      fieldIds: Object.keys(input.values), version: nextVersion, createdAt: now,
     });
+    if (submit) return { submissionId: reviewerId, status: 'SUBMITTED', version: nextVersion };
+    return { draft: { values: input.values }, status: 'DRAFT', version: nextVersion };
   }
 
   async getConsensus(projectId: string, paperId: string) {
     const { assignment, template } = await loadExtractionPaperContext(projectId, paperId);
-    const [reviewer1, reviewer2] = await this.getReviewerSubmissions(projectId, paperId, assignment);
+    const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+    const reviewerSnapshots = await Promise.all(assignment.reviewerIds.map((reviewerId) => (
+      paperRef.collection('extractionRecords').doc(reviewerId).get()
+    )));
+    const reviewerRecords = reviewerSnapshots.map((snapshot) => reviewerRecord(snapshot.data()));
+    const submittedRecords = reviewerRecords.map((record) => (
+      record?.status === 'SUBMITTED' && record.values ? record : null
+    ));
+    const [reviewer1, reviewer2] = assignment.reviewerIds.map((reviewerId, index) => (
+      submittedRecords[index] ?? {
+        id: reviewerId,
+        projectId,
+        paperId,
+        reviewerId,
+        templateId: assignment.templateId,
+        templateVersion: assignment.templateVersion,
+        citation: { title: 'Not submitted', authors: [] },
+        draftValues: {},
+        status: 'DRAFT' as const,
+        version: 0,
+        createdAt: '',
+        updatedAt: '',
+      }
+    )) as [ExtractionReviewerWorkflowRecord, ExtractionReviewerWorkflowRecord];
+    const consensusReady = submittedRecords.every((record): record is ExtractionReviewerWorkflowRecord => !!record);
     const consensusSnapshot = await db.collection('projects').doc(projectId).collection('papers').doc(paperId)
       .collection('extractionRecords').doc('consensus').get();
     const leaderDraft = consensusRecord(consensusSnapshot.data());
     const persistedFindings = leaderDraft?.findings ?? [];
     const findingsByFieldId = new Map(persistedFindings.map((finding) => [finding.fieldId, finding]));
-    for (const finding of buildConsensusFindings(template, reviewer1, reviewer2)) {
-      if (!findingsByFieldId.has(finding.fieldId)) findingsByFieldId.set(finding.fieldId, finding);
+    if (consensusReady) {
+      for (const finding of buildConsensusFindings(template, reviewer1, reviewer2)) {
+        if (!findingsByFieldId.has(finding.fieldId)) findingsByFieldId.set(finding.fieldId, finding);
+      }
     }
     return {
       templateSnapshot: template,
       reviewer1Id: reviewer1.reviewerId,
       reviewer2Id: reviewer2.reviewerId,
+      reviewer1Status: reviewerRecords[0]?.status ?? 'DRAFT',
+      reviewer2Status: reviewerRecords[1]?.status ?? 'DRAFT',
+      consensusReady,
       reviewerSubmissions: [reviewer1, reviewer2],
       leaderDraft,
       findings: [...findingsByFieldId.values()],

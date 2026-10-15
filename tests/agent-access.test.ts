@@ -525,6 +525,9 @@ describe('reviewer-scoped AI agent access', () => {
     expect(task.status).toBe(201);
     expect(task.body.data.taskKind).toBe('extraction');
     const bearerToken = bearer(connected.body.data.accessToken);
+    const listed = await request(app).get('/api/agent/v1/tasks').set(bearerToken);
+    expect(listed.status).toBe(200);
+    expect(listed.body.data.items.map((item: any) => item.id)).toEqual([task.body.data.id]);
     const fullText = '# Extraction paper\n\nThe study reports a positive result.';
     vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: fullText });
     const context = await request(app).get(`/api/agent/v1/extraction/tasks/${task.body.data.id}/context`).set(bearerToken);
@@ -532,12 +535,18 @@ describe('reviewer-scoped AI agent access', () => {
     vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: fullText });
     const quote = 'The study reports a positive result.';
     const startOffset = fullText.indexOf(quote);
+    const sourceAssetId = 'slr-system/projects/project-1/papers/current.md';
+    const sourceRevision = `${sourceAssetId}:2026-10-13T00:00:00.000Z`;
+    const sourceHash = createHash('sha256').update(fullText).digest('hex');
     const draft = await request(app).put(`/api/agent/v1/extraction/tasks/${task.body.data.id}/draft`).set(bearerToken).send({
+      templateId: 'template-1',
       templateVersion: 1,
+      sourceAssetId,
+      sourceRevision,
+      sourceHash,
       values: { required: { stringValue: 'positive' } },
       evidence: [{
-        fieldId: 'required', sourceAssetId: 'slr-system/projects/project-1/papers/current.md',
-        sourceRevision: 'slr-system/projects/project-1/papers/current.md:2026-10-13T00:00:00.000Z', sourceHash: createHash('sha256').update(fullText).digest('hex'),
+        fieldId: 'required', sourceAssetId, sourceRevision, sourceHash,
         startOffset, endOffset: startOffset + quote.length, quote, quoteHash: createHash('sha256').update(quote).digest('hex'), paragraph: 1,
       }],
       expectedVersion: 0,
@@ -546,7 +555,8 @@ describe('reviewer-scoped AI agent access', () => {
     expect(draft.body.data.canonicalRecordUntouched).toBe(true);
     vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: fullText });
     const staleDraft = await request(app).put(`/api/agent/v1/extraction/tasks/${task.body.data.id}/draft`).set(bearerToken).send({
-      templateVersion: 1, sourceHash: '0'.repeat(64), values: { required: { stringValue: 'changed' } }, evidence: [], expectedVersion: 1,
+      templateId: 'template-1', templateVersion: 1, sourceAssetId, sourceRevision, sourceHash: '0'.repeat(64),
+      values: { required: { stringValue: 'changed' } }, evidence: [], expectedVersion: 1,
     });
     expect(staleDraft.status).toBe(409);
     expect(staleDraft.body.error.code).toBe('SOURCE_REVISION_MISMATCH');
@@ -561,19 +571,28 @@ describe('reviewer-scoped AI agent access', () => {
     vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: fullText });
     const challenge = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit-challenge`).set(bearerToken).send({});
     expect(challenge.status).toBe(200);
+    const incompleteSubmit = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit`).set(bearerToken)
+      .send({ challengeId: challenge.body.data.challengeId });
+    expect(incompleteSubmit.status).toBe(400);
+    expect(incompleteSubmit.body.error.message).toContain('payloadDigest: Required');
+    const missingIdempotency = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit`).set(bearerToken)
+      .send({ challengeId: challenge.body.data.challengeId, payloadDigest: challenge.body.data.payloadDigest });
+    expect(missingIdempotency.status).toBe(400);
+    expect(missingIdempotency.body.error.message).toContain('idempotencyKey is required after confirmation');
     vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: fullText });
     const submitted = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit`).set(bearerToken)
       .send({ challengeId: challenge.body.data.challengeId, payloadDigest: challenge.body.data.payloadDigest, idempotencyKey: 'submit-1' });
     expect(submitted.status).toBe(200);
-    expect(submitted.body.data.status).toBe('PENDING_HUMAN_PROMOTION');
-    expect(submitted.body.data.canonicalRecordUntouched).toBe(true);
-    expect(state.records.get(`projects/project-1/papers/paper-1/extractionRecords/reviewer-1`)).toBeUndefined();
-    expect(state.records.get(`projects/project-1/papers/paper-1/agentExtractionProposals/${challenge.body.data.challengeId}`)?.status)
-      .toBe('PENDING_HUMAN_PROMOTION');
+    expect(submitted.body.data.status).toBe('SUBMITTED');
+    expect(submitted.body.data.directSubmission).toBe(true);
+    expect(submitted.body.data.canonicalRecordUntouched).toBe(false);
+    expect(state.records.get(`projects/project-1/papers/paper-1/extractionRecords/reviewer-1`)?.status).toBe('SUBMITTED');
+    expect(state.records.get(`projects/project-1/papers/paper-1/agentExtractionProposals/${challenge.body.data.challengeId}`)).toBeUndefined();
+    expect(state.records.get(`agents/${agentId}/tasks/${task.body.data.id}`)?.status).toBe('COMPLETED');
     const replay = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit`).set(bearerToken)
       .send({ challengeId: challenge.body.data.challengeId, payloadDigest: challenge.body.data.payloadDigest, idempotencyKey: 'submit-1' });
     expect(replay.status).toBe(200);
-    expect(replay.body.data.proposalId).toBe(submitted.body.data.proposalId);
+    expect(replay.body.data.submissionId).toBe(submitted.body.data.submissionId);
     vi.restoreAllMocks();
   });
 });

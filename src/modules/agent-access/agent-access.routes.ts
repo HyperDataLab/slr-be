@@ -1089,8 +1089,11 @@ externalAgentRoutes.get('/tasks', wrap(async (req: AgentRequest, res) => {
     req.projectAccess!.reviewerId,
     async task => {
       if (req.projectAccess!.reviewerId) {
+        if (task.reviewerId !== req.projectAccess!.reviewerId) return false;
+        if (task.taskKind === 'extraction') {
+          return await reviewerHasExtractionAssignment(task.projectId, task.paperId, req.projectAccess!.reviewerId);
+        }
         return task.taskKind === 'screening'
-          && task.reviewerId === req.projectAccess!.reviewerId
           && await reviewerHasPaperAssignment(task.projectId, task.paperId, req.projectAccess!.reviewerId)
           && (task.status === 'COMPLETED' || await screeningTaskStageIsActive(task));
       }
