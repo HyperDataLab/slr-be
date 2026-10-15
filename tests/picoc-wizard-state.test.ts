@@ -191,6 +191,9 @@ class MemoryStore implements PicocWizardStateStore {
     return record;
   }
   async listEvents(_projectId: string, limit: number) { return this.eventDocs.slice(0, limit).flat(); }
+  semantic: any = null;
+  async getSemanticGates() { return this.semantic; }
+  async saveSemanticGates(_projectId: string, record: any) { this.semantic = record; }
 }
 
 function setup() {
@@ -296,7 +299,7 @@ describe('PICOC export/import (T-15)', () => {
     expect(exported.headers['content-disposition']).toContain('picoc-p1.json');
     expect(exported.body).toMatchObject({ schema_version: 'picoc-wizard/2', project_id: 'p1', picoc: { revision: 1 } });
     expect(exported.body.decision_log.length).toBeGreaterThan(0);
-    expect(exported.body.picoc.qualityGate).toHaveLength(5);
+    expect(exported.body.picoc.qualityGate.map((gate: any) => gate.gateId)).toEqual(['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7']);
 
     const { app: otherApp, store } = setup();
     const imported = await request(otherApp).post('/projects/p2/picoc-wizard/state/import').send({ expectedRevision: 0, document: exported.body });

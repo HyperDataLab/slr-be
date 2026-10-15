@@ -1,9 +1,17 @@
-import { BadRequestError } from '../../shared/errors/app-error.js';
+import { BadRequestError, ConflictError } from '../../shared/errors/app-error.js';
 import type { ProjectRole } from '../../middleware/role.middleware.js';
 import { createLogger } from '../../config/logger.js';
 import { mapLegacyWizardSources } from './picoc-wizard.compatibility.js';
 import { diffDecisionEvents, stampDraft } from './picoc-wizard-decision-log.js';
 import { evaluatePicocQualityGates } from './picoc-wizard-quality-gate.js';
+import { ProviderLlmClient, type LlmJsonClient } from './picoc-llm.client.js';
+import {
+  mergeSemanticGates,
+  PICOC_SEMANTIC_GATE_PROMPT_VERSION,
+  runSemanticGates,
+  semanticGatesNotRun,
+  type SemanticGateRecord,
+} from './picoc-semantic-gates.js';
 import {
   emptyPicocWizardDraft,
   PICOC_COMPONENTS,
@@ -110,25 +118,32 @@ export class PicocWizardStateService {
   constructor(
     private readonly store: PicocWizardStateStore = new FirestorePicocWizardStateStore(),
     private readonly now: () => Date = () => new Date(),
+    private readonly llm: LlmJsonClient = new ProviderLlmClient(),
   ) {}
 
-  private toRecord(draft: PicocWizardDraft, meta: Pick<PicocWizardRecord, 'revision' | 'initializedFrom' | 'createdAt' | 'updatedAt' | 'updatedBy'>): PicocWizardRecord {
+  /** G3/G5 come from the on-demand AI check and only count for the revision they evaluated. */
+  private toRecord(
+    draft: PicocWizardDraft,
+    meta: Pick<PicocWizardRecord, 'revision' | 'initializedFrom' | 'createdAt' | 'updatedAt' | 'updatedBy'>,
+    semantic: SemanticGateRecord | null = null,
+  ): PicocWizardRecord {
+    const semanticResults = semantic && meta.revision > 0 && semantic.revision === meta.revision ? semantic.results : semanticGatesNotRun();
     return {
       ...draft,
       ...meta,
       schemaVersion: 2,
       status: 'draft',
-      qualityGate: evaluatePicocQualityGates(draft),
+      qualityGate: mergeSemanticGates(evaluatePicocQualityGates(draft), semanticResults),
       qualityGateEvaluatedAt: this.now().toISOString(),
     };
   }
 
   /** Returns the saved wizard, or an unsaved revision-0 draft seeded from legacy PICOC data. */
   async get(projectId: string, role: ProjectRole): Promise<PicocWizardRecord> {
-    const stored = await this.store.get(projectId);
+    const [stored, semantic] = await Promise.all([this.store.get(projectId), this.store.getSemanticGates(projectId)]);
     if (stored) {
       const { revision, initializedFrom, createdAt, updatedAt, updatedBy } = stored;
-      return viewForRole(this.toRecord(draftOf(stored as never) as PicocWizardDraft, { revision, initializedFrom, createdAt, updatedAt, updatedBy }), role);
+      return viewForRole(this.toRecord(draftOf(stored as never) as PicocWizardDraft, { revision, initializedFrom, createdAt, updatedAt, updatedBy }, semantic), role);
     }
 
     let legacyDraft: PicocWizardDraft | null = null;
@@ -175,6 +190,27 @@ export class PicocWizardStateService {
         legacy: legacyPicocProjection(draft),
       };
     });
+  }
+
+  /**
+   * T-12 P1: runs the AI consistency gates (G3 semantic consistency, G5 outcome alignment) on the
+   * saved revision. Results are AI suggestions: Passed / Needs Review / Not Run, never Blocked.
+   */
+  async runSemanticCheck(projectId: string, expectedRevision: unknown): Promise<PicocWizardRecord> {
+    const stored = await this.store.get(projectId);
+    if (!stored) throw new BadRequestError('Save the PICOC before running the AI consistency check', 'PICOC_WIZARD_NOT_SAVED');
+    if (typeof expectedRevision === 'number' && expectedRevision !== stored.revision) {
+      throw new ConflictError('The PICOC changed since it was loaded. Reload before running the AI check.', 'PICOC_WIZARD_REVISION_CONFLICT');
+    }
+    const results = await runSemanticGates(this.llm, draftOf(stored as never) as PicocWizardDraft);
+    await this.store.saveSemanticGates(projectId, {
+      revision: stored.revision,
+      evaluatedAt: this.now().toISOString(),
+      model: this.llm.model,
+      promptVersion: PICOC_SEMANTIC_GATE_PROMPT_VERSION,
+      results,
+    });
+    return this.get(projectId, 'OWNER');
   }
 
   /** T-15: full OWNER export (schema-versioned) with the decision log. */

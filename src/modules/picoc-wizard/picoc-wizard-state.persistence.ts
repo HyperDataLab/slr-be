@@ -3,10 +3,12 @@ import { db } from '../../config/firebase.js';
 import { ConflictError } from '../../shared/errors/app-error.js';
 import type { LegacyWizardSources } from './picoc-wizard.compatibility.js';
 import type { DecisionEvent, PicocWizardRecord } from './picoc-wizard-state.schemas.js';
+import type { SemanticGateRecord } from './picoc-semantic-gates.js';
 
 /** Project-scoped T-04+ storage, separate from the legacy aiSetup/details and protocol/main documents. */
 export const PICOC_WIZARD_COLLECTION = 'picocWizard';
 export const PICOC_WIZARD_STATE_DOC = 'state';
+export const PICOC_WIZARD_SEMANTIC_GATES_DOC = 'semanticGates';
 /** One document per saved revision holding that save's decision events. */
 export const PICOC_WIZARD_EVENTS_COLLECTION = 'picocWizardEvents';
 
@@ -35,6 +37,8 @@ export interface PicocWizardStateStore {
     build: (current: PicocWizardRecord | null) => PicocWizardCommit,
   ): Promise<PicocWizardRecord>;
   listEvents(projectId: string, limit: number): Promise<DecisionEvent[]>;
+  getSemanticGates(projectId: string): Promise<SemanticGateRecord | null>;
+  saveSemanticGates(projectId: string, record: SemanticGateRecord): Promise<void>;
 }
 
 export const revisionConflict = (expected: number, current: number) =>
@@ -109,6 +113,19 @@ export class FirestorePicocWizardStateStore implements PicocWizardStateStore {
       }
       return record;
     });
+  }
+
+  private semanticRef(projectId: string) {
+    return this.projectRef(projectId).collection(PICOC_WIZARD_COLLECTION).doc(PICOC_WIZARD_SEMANTIC_GATES_DOC);
+  }
+
+  async getSemanticGates(projectId: string): Promise<SemanticGateRecord | null> {
+    const snapshot = await this.semanticRef(projectId).get();
+    return snapshot.exists ? (snapshot.data() as SemanticGateRecord) : null;
+  }
+
+  async saveSemanticGates(projectId: string, record: SemanticGateRecord): Promise<void> {
+    await this.semanticRef(projectId).set(record);
   }
 
   async listEvents(projectId: string, limit: number): Promise<DecisionEvent[]> {
