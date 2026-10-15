@@ -34,6 +34,7 @@ import paperPoolRoutes, { paperPoolTopLevelRoutes } from './modules/paper-pool/p
 import phaseCompatibilityRoutes from './modules/compatibility/phase-compatibility.routes.js';
 import picocWizardStateRoutes from './modules/picoc-wizard/picoc-wizard-state.routes.js';
 import picocSuggestionRoutes from './modules/picoc-wizard/picoc-suggestion.routes.js';
+import picocAnalyticsRoutes from './modules/picoc-wizard/picoc-analytics.js';
 import { PaperFulltextController } from './modules/papers/paper-fulltext.controller.js';
 import { ScreeningController } from './modules/screening/screening.controller.js';
 import { PapersController } from './modules/papers/papers.controller.js';
@@ -204,5 +205,6 @@ router.use('/projects/:projectId/search', searchRoutes);
 // PICOC Wizard draft state (T-01/T-12/T-13).
 router.use('/projects/:projectId/picoc-wizard', picocWizardStateRoutes);
 router.use('/projects/:projectId/picoc-wizard', picocSuggestionRoutes);
+router.use('/projects/:projectId/picoc-wizard', picocAnalyticsRoutes);
 
 export default router;
