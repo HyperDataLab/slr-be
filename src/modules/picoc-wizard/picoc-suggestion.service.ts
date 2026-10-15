@@ -19,7 +19,7 @@ export const PICOC_SUGGESTION_PROMPT_VERSION = 'picoc-suggest-v1';
 const MIN_SUGGESTIONS = 5;
 const MAX_SUGGESTIONS = 8;
 
-const COMPONENT_GUIDE: Record<PicocComponent, string> = {
+export const COMPONENT_GUIDE: Record<PicocComponent, string> = {
   context: 'Context = the environment, setting, or conditions in which the studies take place (e.g. deployment setting, constraints, domain of application). Not the people/objects studied and not the method.',
   population: 'Population = the subjects or objects being studied (people, systems, devices, organizations, artefacts). Not the setting and not the method.',
   intervention: 'Intervention = the method, technique, approach, tool, or treatment whose use is investigated.',
@@ -30,7 +30,7 @@ const COMPONENT_GUIDE: Record<PicocComponent, string> = {
 const WIZARD_ORDER: PicocComponent[] = ['context', 'population', 'intervention', 'outcome', 'comparison'];
 
 // Fabricated-evidence guard: suggestions must not cite papers, authors, DOIs, URLs, or years.
-const CITATION_PATTERN = /\b10\.\d{4,9}\/\S+|https?:\/\/|www\.|\bdoi\b|\bet al\b|\(\s*(19|20)\d{2}[a-z]?\s*\)|\b(19|20)\d{2}[a-z]?\)/i;
+export const CITATION_PATTERN = /\b10\.\d{4,9}\/\S+|https?:\/\/|www\.|\bdoi\b|\bet al\b|\(\s*(19|20)\d{2}[a-z]?\s*\)|\b(19|20)\d{2}[a-z]?\)/i;
 
 export function normalizeTerm(value: string): string {
   return value

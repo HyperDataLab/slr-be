@@ -39,7 +39,7 @@
 | T-09 Màn chọn thành phần | P0 | ✅ | FE | |
 | T-10 Comparison / N/A | P0 | ✅ | BE t01 + FE | |
 | T-11 Live Canvas | P0 | ✅ | FE | |
-| T-12 Quality Gate | P0 | ✅ (G1, G2, G4, G6, G7) | BE t01 | G3, G5 (P1, dùng LLM) chưa làm. |
+| T-12 Quality Gate | P0 + P1 | ✅ (G1–G7) | BE t01 + `thuy/feat/picoc-wizard-followups` | G3/G5 do AI kiểm khi bấm nút ở bước Review, chỉ Passed / Needs Review / Not Run; sửa PICOC thì quay về Not Run. |
 | T-13 Lưu + Decision Log | P0 | ✅ | BE t01 | Autosave, `expectedRevision` → 409 khi xung đột. |
 | T-14 Bản nháp phụ trợ | P1 | ⏭ Không làm (Q6) | — | |
 | T-15 Export/Import | P1 | ✅ | BE `thuy/feat/picoc-wizard-t15-export` | |
@@ -79,4 +79,6 @@ Thứ tự merge BE (các branch chồng lên nhau): t04 → t01 → t06 → t16
 - **Hai giao diện xác nhận lĩnh vực ở FE:** `PicocFieldConfirmation` (T-04, trong bước Review Protocol, không lưu) và bước Field của wizard (lưu vào PICOC). Nên giữ một.
 - **Snapshot title/abstract:** hiện không lưu (BE bỏ `inputSnapshot` trước khi ghi) cho tới khi chính sách retention được duyệt. Khi được duyệt, chỉ cần bỏ bước lọc trong `picoc-wizard-state.service.ts`.
 - **Q7** cần người bàn giao xác nhận.
-- **T-12 G3/G5** (P1) chưa làm.
+- **Đồng bộ cho các phase sau:** mỗi lần lưu, các thuật ngữ đã chọn được ghi (merge) vào `protocol/main.pico` và `aiSetup/details.picoc`. Nếu ai đó sửa PICO bằng form cũ sau đó, wizard không tự cập nhật theo.
+- **TTL Firestore:** `picocWizardConsents`, `openalexTextCache`, `openalexTaxonomyCache` tự xoá theo `expiresAt` sau khi chạy `firebase deploy --only firestore:indexes`.
+- **Chưa làm từ decision log T-04:** idempotency key 24 giờ (P-08). P-03 (xoá nháp sau 30 ngày) áp dụng cho nháp xác nhận lĩnh vực của T-04, không áp dụng cho PICOC đã lưu của dự án.

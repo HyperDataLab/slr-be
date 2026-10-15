@@ -125,7 +125,7 @@ export const GATE_STATUSES = ['passed', 'needs_review', 'blocked', 'not_run'] as
 export type GateStatus = typeof GATE_STATUSES[number];
 
 export interface QualityGateResult {
-  gateId: 'G1' | 'G2' | 'G4' | 'G6' | 'G7';
+  gateId: 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6' | 'G7';
   name: string;
   status: GateStatus;
   reason: string;
