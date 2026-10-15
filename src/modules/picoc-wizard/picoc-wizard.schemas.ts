@@ -8,8 +8,9 @@ const MAX_PICOC_TERM_LENGTH = 500;
 const MAX_RESEARCH_QUESTIONS = 100;
 const MAX_RESEARCH_QUESTION_LENGTH = 1000;
 
-// Empty strings are preserved for the existing scalar setup fields. An empty PICOC terms array or
-// researchQuestions array explicitly clears that collection of values.
+// Omitted fields and null are invalid in canonical data. Empty strings are preserved for the
+// existing scalar setup fields. An empty PICOC terms array or researchQuestions array explicitly
+// clears that collection of values; a term itself may not be null.
 const setupText = (maximum: number) => z.string().max(maximum);
 
 export const picocTermsSchema = z.array(z.string().max(MAX_PICOC_TERM_LENGTH)).max(MAX_PICOC_TERMS_PER_COMPONENT);
