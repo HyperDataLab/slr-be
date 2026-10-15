@@ -1075,7 +1075,131 @@ projectAgentRoutes.delete('/:agentId/tasks/:taskId', wrap(async (req, res) => {
 export const externalAgentRoutes = Router();
 externalAgentRoutes.use(requireAgentToken);
 
+/**
+ * Provision server-owned extraction tasks for the leader only after both
+ * assigned human reviewers have submitted. This keeps the task id internal to
+ * the agent workflow: the MCP client can discover it without asking a leader
+ * to copy an opaque id from the UI.
+ */
+async function ensureLeaderExtractionTasks(agent: Agent, access: ProjectAccess): Promise<Array<{
+  paperId: string;
+  paperTitle: string;
+  reviewerIds: string[];
+  submittedReviewerIds: string[];
+  missingReviewers: Array<{ slot: 'R1' | 'R2'; reviewerId: string }>;
+  status: 'READY' | 'WAITING_FOR_REVIEWERS';
+}>> {
+  if (access.reviewerId || !access.agentCapabilities?.includes('extraction:leader')) return [];
+
+  const projectRef = db.collection('projects').doc(access.projectId);
+  const [projectSnapshot, protocolSnapshot, assignmentsSnapshot, existingTasksSnapshot] = await Promise.all([
+    projectRef.get(),
+    projectRef.collection('protocol').doc('main').get(),
+    projectRef.collection('extractionAssignments').get(),
+    agentRef(agent.id).collection('tasks').get(),
+  ]);
+  if (!projectSnapshot.exists) return [];
+
+  const existingLeaderPapers = new Set(existingTasksSnapshot.docs
+    .map(snapshot => snapshot.data() as AgentTask)
+    .filter(task => task.projectId === access.projectId
+      && !task.reviewerId
+      && task.taskKind === 'extraction'
+      && task.agentCapability === 'extraction:leader')
+    .map(task => task.paperId));
+  const protocolData = protocolSnapshot.data() || {};
+  const projectData = projectSnapshot.data() || {};
+  const readiness: Array<{
+    paperId: string;
+    paperTitle: string;
+    reviewerIds: string[];
+    submittedReviewerIds: string[];
+    missingReviewers: Array<{ slot: 'R1' | 'R2'; reviewerId: string }>;
+    status: 'READY' | 'WAITING_FOR_REVIEWERS';
+  }> = [];
+
+  for (const assignmentSnapshot of assignmentsSnapshot.docs) {
+    const assignment = assignmentSnapshot.data() as { paperId?: string; reviewerIds?: unknown };
+    const paperId = assignment.paperId || assignmentSnapshot.id;
+    const reviewerIds = Array.isArray(assignment.reviewerIds)
+      ? assignment.reviewerIds.map(String).filter(Boolean)
+      : [];
+    const paperRef = projectRef.collection('papers').doc(paperId);
+    const [paperSnapshot, reviewerSnapshots] = await Promise.all([
+      paperRef.get(),
+      Promise.all(reviewerIds.slice(0, 2).map(reviewerId => paperRef.collection('extractionRecords').doc(reviewerId).get())),
+    ]);
+    if (!paperSnapshot.exists) continue;
+
+    const assignedReviewerIds = reviewerIds.slice(0, 2);
+    const submittedReviewerIds = assignedReviewerIds.filter((_, index) => {
+      const snapshot = reviewerSnapshots[index];
+      return Boolean(snapshot?.exists && snapshot.data()?.status === 'SUBMITTED');
+    });
+    const missingReviewers = assignedReviewerIds
+      .map((reviewerId, index) => ({ slot: index === 0 ? 'R1' as const : 'R2' as const, reviewerId }))
+      .filter(({ reviewerId }) => !submittedReviewerIds.includes(reviewerId));
+    const paperData = paperSnapshot.data() || {};
+    readiness.push({
+      paperId,
+      paperTitle: paperData.title || paperData.pdfFileName || paperId,
+      reviewerIds: assignedReviewerIds,
+      submittedReviewerIds,
+      missingReviewers,
+      status: assignedReviewerIds.length === 2 && missingReviewers.length === 0
+        ? 'READY'
+        : 'WAITING_FOR_REVIEWERS',
+    });
+    if (assignedReviewerIds.length < 2 || missingReviewers.length > 0 || existingLeaderPapers.has(paperId)) continue;
+
+    // Reuse the same eligibility checks used by the extraction workflow.
+    try { await loadExtractionPaperContext(access.projectId, paperId); } catch { continue; }
+
+    const taskId = `leader-consensus-${hash(`${access.projectId}:${paperId}`).slice(0, 32)}`;
+    const taskReference = taskRef(agent.id, taskId);
+    const existing = await taskReference.get();
+    if (existing.exists) {
+      existingLeaderPapers.add(paperId);
+      continue;
+    }
+    const createdAt = new Date().toISOString();
+    const task: AgentTask = {
+      id: taskId,
+      agentId: agent.id,
+      projectId: access.projectId,
+      paperId,
+      taskKind: 'extraction',
+      agentCapability: 'extraction:leader',
+      stage: 'FULL_TEXT',
+      protocolSnapshot: {
+        version: String(protocolData.version || protocolData.updatedAt || protocolData.createdAt || 'unversioned'),
+        capturedAt: createdAt,
+        researchQuestions: protocolData.researchQuestions || [],
+        inclusionCriteria: protocolData.inclusionCriteria || [],
+        exclusionCriteria: protocolData.exclusionCriteria || [],
+      },
+      projectName: projectData.name || projectData.title || access.projectId,
+      paperTitle: paperData.title || paperData.pdfFileName || paperId,
+      instructions: 'Compare the two submitted reviewer extraction records and prepare the project consensus.',
+      status: 'ASSIGNED',
+      createdAt,
+      createdBy: 'system:leader-consensus',
+    };
+    try {
+      await taskReference.create(task);
+      existingLeaderPapers.add(paperId);
+    } catch (error) {
+      // A concurrent list call may have won the create race; surface other
+      // failures instead of silently hiding provisioning problems.
+      const code = (error as { code?: number | string }).code;
+      if (code !== 6 && code !== '6' && code !== 'ALREADY_EXISTS') throw error;
+    }
+  }
+  return readiness;
+}
+
 externalAgentRoutes.get('/tasks', wrap(async (req: AgentRequest, res) => {
+  await ensureLeaderExtractionTasks(req.agent!, req.projectAccess!);
   const projectCapabilities = req.projectAccess!.agentCapabilities || [];
   if (req.query.stage !== undefined
     && !req.projectAccess!.reviewerId
@@ -1108,6 +1232,24 @@ externalAgentRoutes.get('/tasks', wrap(async (req: AgentRequest, res) => {
   );
   const enrichedPage = await hydrateTaskPage(req.projectAccess!.projectId, page.items);
   send(res, { ...page, ...enrichedPage });
+}));
+
+externalAgentRoutes.get('/extraction/consensus-tasks', wrap(async (req: AgentRequest, res) => {
+  if (req.projectAccess!.reviewerId || !req.projectAccess!.agentCapabilities?.includes('extraction:leader')) {
+    throw new ForbiddenError('Consensus task discovery requires a leader-scoped agent token', 'LEADER_CAPABILITY_REQUIRED');
+  }
+  const readiness = await ensureLeaderExtractionTasks(req.agent!, req.projectAccess!);
+  const page = await listTasks(
+    req.agent!.id,
+    req.query,
+    req.projectAccess!.projectId,
+    undefined,
+    async task => !task.reviewerId
+      && task.taskKind === 'extraction'
+      && task.agentCapability === 'extraction:leader',
+  );
+  const enrichedPage = await hydrateTaskPage(req.projectAccess!.projectId, page.items);
+  send(res, { ...page, ...enrichedPage, capability: 'extraction:leader', readiness });
 }));
 
 externalAgentRoutes.get('/tasks/:taskId', wrap(async (req: AgentRequest, res) => {

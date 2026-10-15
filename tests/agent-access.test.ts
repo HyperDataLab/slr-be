@@ -625,6 +625,18 @@ describe('reviewer-scoped AI agent access', () => {
     const leaderAccess = await request(app).post(`/api/projects/project-1/agents/${agentId}/leader-access`);
     expect(leaderAccess.status).toBe(201);
     const leaderToken = bearer(leaderAccess.body.data.accessToken);
+    const reviewerCannotDiscoverConsensusTasks = await request(app)
+      .get('/api/agent/v1/extraction/consensus-tasks')
+      .set(bearer(reviewerAccess.body.data.accessToken));
+    expect(reviewerCannotDiscoverConsensusTasks.status).toBe(403);
+    const beforeBothReviewers = await request(app).get('/api/agent/v1/extraction/consensus-tasks').set(leaderToken);
+    expect(beforeBothReviewers.status).toBe(200);
+    expect(beforeBothReviewers.body.data.items.filter((item: any) => item.taskKind === 'extraction')).toHaveLength(0);
+    expect(beforeBothReviewers.body.data.readiness).toEqual([expect.objectContaining({
+      paperId: 'paper-1',
+      status: 'WAITING_FOR_REVIEWERS',
+      missingReviewers: [expect.objectContaining({ slot: 'R2', reviewerId: 'reviewer-2' })],
+    })]);
     const leaderTask = await request(app).post(`/api/projects/project-1/agents/${agentId}/leader-tasks`)
       .send({ paperId: 'paper-1' });
     expect(leaderTask.status).toBe(201);
@@ -644,12 +656,21 @@ describe('reviewer-scoped AI agent access', () => {
       citation: { title: 'Consensus paper', authors: [] }, values: { required: { stringValue: 'same result' } }, evidence: [],
       status: 'SUBMITTED', version: 2, createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z', submittedAt: '2026-10-13T01:01:00.000Z',
     });
+    state.records.delete(`agents/${agentId}/tasks/${taskId}`);
+    const provisionedTasks = await request(app).get('/api/agent/v1/extraction/consensus-tasks').set(leaderToken);
+    expect(provisionedTasks.status).toBe(200);
+    const provisionedLeaderTask = provisionedTasks.body.data.items.find((item: any) => item.taskKind === 'extraction');
+    expect(provisionedLeaderTask).toMatchObject({ agentCapability: 'extraction:leader', paperId: 'paper-1' });
+    expect(provisionedTasks.body.data.readiness).toEqual([expect.objectContaining({
+      paperId: 'paper-1', status: 'READY', missingReviewers: [],
+    })]);
+    const provisionedTaskId = provisionedLeaderTask.id as string;
     const fullText = '# Consensus paper\n\nThe study reports the same result.';
     const sourceAssetId = 'slr-system/projects/project-1/papers/current.md';
     const sourceRevision = `${sourceAssetId}:2026-10-13T00:00:00.000Z`;
     const sourceHash = createHash('sha256').update(fullText).digest('hex');
     vi.spyOn(axios, 'get').mockResolvedValue({ data: fullText });
-    const ready = await request(app).get(`/api/agent/v1/extraction/tasks/${taskId}/consensus`).set(leaderToken);
+    const ready = await request(app).get(`/api/agent/v1/extraction/tasks/${provisionedTaskId}/consensus`).set(leaderToken);
     expect(ready.status).toBe(200);
     expect(ready.body.data.status).toBe('READY');
     expect(ready.body.data.analysis.fields[0]).toMatchObject({
@@ -658,10 +679,10 @@ describe('reviewer-scoped AI agent access', () => {
     expect(ready.body.data.analysis.fields[0].checks).toContain('VALUE_EXACT_MATCH');
 
     const analysis = ready.body.data.analysis;
-    const draftChallenge = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-draft-challenge`)
+    const draftChallenge = await request(app).post(`/api/agent/v1/extraction/tasks/${provisionedTaskId}/consensus-draft-challenge`)
       .set(leaderToken).send({ expectedVersion: 0, values: { required: { stringValue: 'same result' } }, findings: [], analysis });
     expect(draftChallenge.status).toBe(200);
-    const draftSaved = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-draft`).set(leaderToken).send({
+    const draftSaved = await request(app).post(`/api/agent/v1/extraction/tasks/${provisionedTaskId}/consensus-draft`).set(leaderToken).send({
       challengeId: draftChallenge.body.data.challengeId,
       payloadDigest: draftChallenge.body.data.payloadDigest,
       idempotencyKey: 'leader-draft-1',
@@ -675,7 +696,7 @@ describe('reviewer-scoped AI agent access', () => {
     });
 
     vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: `${fullText}\nChanged after draft` });
-    const staleOfficialChallenge = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-submit-challenge`)
+    const staleOfficialChallenge = await request(app).post(`/api/agent/v1/extraction/tasks/${provisionedTaskId}/consensus-submit-challenge`)
       .set(leaderToken).send({ expectedVersion: draftSaved.body.data.version });
     expect(staleOfficialChallenge.status).toBe(409);
     expect(staleOfficialChallenge.body.error.code).toBe('SOURCE_REVISION_MISMATCH');
@@ -687,23 +708,23 @@ describe('reviewer-scoped AI agent access', () => {
       ...savedConsensus,
       findings: [{ findingId: 'pending-1', fieldId: 'required', kind: 'VALUE_DISAGREEMENT', status: 'PENDING' }],
     });
-    const pendingFindingChallenge = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-submit-challenge`)
+    const pendingFindingChallenge = await request(app).post(`/api/agent/v1/extraction/tasks/${provisionedTaskId}/consensus-submit-challenge`)
       .set(leaderToken).send({ expectedVersion: draftSaved.body.data.version });
     expect(pendingFindingChallenge.status).toBe(409);
     expect(pendingFindingChallenge.body.error.code).toBe('CONSENSUS_FINDINGS_INCOMPLETE');
     state.records.set(consensusRef, savedConsensus);
 
-    const submitChallenge = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-submit-challenge`)
+    const submitChallenge = await request(app).post(`/api/agent/v1/extraction/tasks/${provisionedTaskId}/consensus-submit-challenge`)
       .set(leaderToken).send({ expectedVersion: draftSaved.body.data.version });
     expect(submitChallenge.status).toBe(200);
-    const tamperedOfficial = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-submit`).set(leaderToken).send({
+    const tamperedOfficial = await request(app).post(`/api/agent/v1/extraction/tasks/${provisionedTaskId}/consensus-submit`).set(leaderToken).send({
       challengeId: submitChallenge.body.data.challengeId,
       payloadDigest: '0'.repeat(64),
       idempotencyKey: 'leader-official-tampered',
     });
     expect(tamperedOfficial.status).toBe(409);
     expect(tamperedOfficial.body.error.code).toBe('CONFIRMATION_MISMATCH');
-    const official = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-submit`).set(leaderToken).send({
+    const official = await request(app).post(`/api/agent/v1/extraction/tasks/${provisionedTaskId}/consensus-submit`).set(leaderToken).send({
       challengeId: submitChallenge.body.data.challengeId,
       payloadDigest: submitChallenge.body.data.payloadDigest,
       idempotencyKey: 'leader-official-1',
@@ -711,7 +732,7 @@ describe('reviewer-scoped AI agent access', () => {
     expect(official.status).toBe(200);
     expect(official.body.data.canonicalConsensusFinalized).toBe(true);
     expect(state.records.get('projects/project-1/papers/paper-1/extractionRecords/consensus')?.status).toBe('COMPLETED');
-    const replayOfficial = await request(app).post(`/api/agent/v1/extraction/tasks/${taskId}/consensus-submit`).set(leaderToken).send({
+    const replayOfficial = await request(app).post(`/api/agent/v1/extraction/tasks/${provisionedTaskId}/consensus-submit`).set(leaderToken).send({
       challengeId: submitChallenge.body.data.challengeId,
       payloadDigest: submitChallenge.body.data.payloadDigest,
       idempotencyKey: 'leader-official-1',
