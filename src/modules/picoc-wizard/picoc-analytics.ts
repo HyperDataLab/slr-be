@@ -29,7 +29,7 @@ export const picocAnalyticsEventSchema = z.object({
   event: z.enum(PICOC_ANALYTICS_EVENTS),
   properties: z.object({
     component: z.enum(PICOC_COMPONENTS).optional(),
-    source: z.enum(['ai', 'openalex', 'user', 'openalex_fallback']).optional(),
+    source: z.enum(['ai', 'openalex', 'storage', 'default', 'user', 'openalex_fallback', 'storage_fallback', 'default_fallback']).optional(),
     count: z.number().int().min(0).max(1000).optional(),
     gateId: z.enum(['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7']).optional(),
     gateStatus: z.enum(['passed', 'needs_review', 'blocked', 'not_run']).optional(),

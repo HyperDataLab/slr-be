@@ -49,7 +49,7 @@ const COMPONENT_TITLES = {
   outcome: 'Outcome',
   context: 'Context',
 } as const;
-const ORIGIN_LABELS = { openalex: 'OpenAlex', ai: 'AI suggestion', user: 'Added by researcher' } as const;
+const ORIGIN_LABELS = { openalex: 'OpenAlex', ai: 'AI suggestion', storage: 'Saved suggestion', default: 'General starter term', user: 'Added by researcher' } as const;
 const STATUS_LABELS = { passed: 'Passed', needs_review: 'Needs Review', blocked: 'Blocked', not_run: 'Not Run' } as const;
 
 const escapeCell = (value: string) => value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');

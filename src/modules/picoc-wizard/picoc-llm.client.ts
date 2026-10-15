@@ -13,7 +13,7 @@ export class LlmError extends Error {
 
 export interface LlmJsonClient {
   readonly model: string | null;
-  generateJson(prompt: string): Promise<unknown>;
+  generateJson(prompt: string, options?: { maxOutputTokens?: number; maxRetries?: number; temperature?: number; thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high' }): Promise<unknown>;
 }
 
 type Provider = typeof env.AI_PROVIDER;
@@ -73,19 +73,20 @@ export class ProviderLlmClient implements LlmJsonClient {
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
-  async generateJson(prompt: string): Promise<unknown> {
+  async generateJson(prompt: string, options: { maxOutputTokens?: number; maxRetries?: number; temperature?: number; thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high' } = {}): Promise<unknown> {
     if (!this.apiKey) throw new LlmError('AI_NOT_CONFIGURED', 'AI_API_KEY is not configured');
 
     let data: unknown;
     for (let attempt = 0; ; attempt += 1) {
       try {
-        data = await this.send(prompt);
+        data = await this.send(prompt, options);
         break;
       } catch (error) {
         const status = axios.isAxiosError(error) ? error.response?.status : undefined;
         const timedOut = axios.isAxiosError(error) && (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT');
         // Overloaded/rate-limited providers (e.g. Gemini 503 "high demand") usually recover within seconds.
-        if (!timedOut && isRetryableStatus(status) && attempt < this.maxRetries) {
+        const retryLimit = options.maxRetries ?? this.maxRetries;
+        if (!timedOut && isRetryableStatus(status) && attempt < retryLimit) {
           await this.sleep(1000 * 2 ** attempt);
           continue;
         }
@@ -104,14 +105,14 @@ export class ProviderLlmClient implements LlmJsonClient {
     return parseJsonText(text);
   }
 
-  private async send(prompt: string): Promise<unknown> {
+  private async send(prompt: string, options: { maxOutputTokens?: number; temperature?: number; thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high' } = {}): Promise<unknown> {
     const apiKey = this.apiKey!;
     if (this.provider === 'gemini') {
       const { data } = await this.post(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model ?? '')}:generateContent`,
         {
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.4 },
+          generationConfig: { responseMimeType: 'application/json', temperature: options.temperature ?? 0.4, ...(options.maxOutputTokens ? { maxOutputTokens: options.maxOutputTokens } : {}), ...(options.thinkingLevel ? { thinkingConfig: { thinkingLevel: options.thinkingLevel } } : {}) },
         },
         { headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, timeout: this.timeoutMs },
       );
@@ -123,7 +124,8 @@ export class ProviderLlmClient implements LlmJsonClient {
         model: this.model,
         messages: [{ role: 'user', content: prompt }],
         response_format: { type: 'json_object' },
-        temperature: 0.4,
+        temperature: options.temperature ?? 0.4,
+        ...(options.maxOutputTokens ? { max_tokens: options.maxOutputTokens } : {}),
       },
       { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` }, timeout: this.timeoutMs },
     );
