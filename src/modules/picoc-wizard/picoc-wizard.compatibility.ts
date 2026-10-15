@@ -124,6 +124,16 @@ export const mapWizardToLegacyProtocol = (
   existingProtocol: LegacyRecord,
 ) => {
   const existingPicoc = recordOf(existingProtocol.pico) ?? {};
+  const existingQuestions = Array.isArray(existingProtocol.researchQuestions)
+    ? existingProtocol.researchQuestions
+        .map((question) => recordOf(question))
+        .filter((question): question is LegacyRecord => question !== undefined)
+    : [];
+  const existingQuestionsById = new Map(
+    existingQuestions
+      .map((question) => [question.id || question.code, question] as const)
+      .filter(([id]) => typeof id === 'string' && id.length > 0),
+  );
 
   return {
     ...existingProtocol,
@@ -135,11 +145,16 @@ export const mapWizardToLegacyProtocol = (
       outcome: [...wizard.picoc.outcome],
       context: [...wizard.picoc.context],
     },
-    researchQuestions: wizard.researchQuestions.map(({ id, questionText }, index) => ({
-      id: id || `rq_${index + 1}`,
-      code: `RQ${index + 1}`,
-      question: questionText,
-      rationale: '',
-    })),
+    researchQuestions: wizard.researchQuestions.map(({ id, questionText }, index) => {
+      const questionId = id || `rq_${index + 1}`;
+      const existingQuestion = existingQuestionsById.get(questionId);
+      return {
+        ...existingQuestion,
+        id: questionId,
+        code: `RQ${index + 1}`,
+        question: questionText,
+        rationale: existingQuestion?.rationale ?? '',
+      };
+    }),
   };
 };
