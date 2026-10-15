@@ -64,6 +64,7 @@ const envSchema = z.object({
   AI_PROVIDER: z.enum(['gemini', 'openai', 'groq', 'openrouter']).default('gemini'),
   AI_API_KEY: z.string().optional(),
   AI_MODEL: z.string().default('gemini-1.5-flash'),
+  AI_SUGGESTION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(20000),
 
   // Cloudinary Storage
   CLOUDINARY_CLOUD_NAME: z.string().optional(),

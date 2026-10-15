@@ -554,7 +554,7 @@ export class ProjectsService {
     }
 
     // PICOC Wizard data (incl. the title/abstract snapshot and consent evidence) is deleted with the project.
-    await Promise.all(['picocWizard', 'picocWizardEvents', 'picocWizardConsents'].map(
+    await Promise.all(['picocWizard', 'picocWizardEvents', 'picocWizardConsents', 'picocWizardRecommendations'].map(
       (collection) => db.recursiveDelete(projectRef.collection(collection)),
     ));
     await projectRef.delete();
