@@ -53,6 +53,10 @@ const envSchema = z.object({
   CROSSREF_MAILTO: z.string().email().optional(),
   OPENALEX_BASE_URL: z.string().url().default('https://api.openalex.org'),
   OPENALEX_MAILTO: z.string().email().optional(),
+  OPENALEX_API_KEY: z.string().trim().min(1).optional(),
+  OPENALEX_TEXT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000),
+  OPENALEX_TEXT_MAX_WAIT_MS: z.coerce.number().int().min(0).max(30000).default(10000),
+  OPENALEX_TEXT_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(2),
   SEMANTIC_SCHOLAR_API_KEY: z.string().optional(),
   SEMANTIC_SCHOLAR_BASE_URL: z.string().url().default('https://api.semanticscholar.org/graph/v1/paper/search'),
 
