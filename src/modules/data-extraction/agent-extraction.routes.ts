@@ -38,10 +38,11 @@ const evidenceSchema = z.object({
   pdfPage: z.number().int().min(1).optional(),
 }).strict();
 const draftSchema = z.object({
+  templateId: z.string().trim().min(1),
   templateVersion: z.number().int().min(1),
-  sourceAssetId: z.string().trim().min(1).optional(),
-  sourceRevision: z.string().trim().min(1).optional(),
-  sourceHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  sourceAssetId: z.string().trim().min(1),
+  sourceRevision: z.string().trim().min(1),
+  sourceHash: z.string().regex(/^[a-f0-9]{64}$/),
   values: valuesSchema,
   evidence: z.array(evidenceSchema).max(500).default([]),
   expectedVersion: z.number().int().min(0),
@@ -75,6 +76,7 @@ type AgentExtractionDraft = {
   reviewerId: string;
   projectId: string;
   paperId: string;
+  templateId: string;
   templateVersion: number;
   values: Record<string, unknown>;
   evidence: Evidence[];
@@ -112,7 +114,12 @@ const wrap = (handler: (req: AgentRequest, res: Response) => Promise<unknown>) =
 };
 const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
   const result = schema.safeParse(value);
-  if (!result.success) throw new BadRequestError(result.error.issues.map(issue => issue.message).join('; '));
+  if (!result.success) {
+    throw new BadRequestError(result.error.issues.map(issue => {
+      const path = issue.path.length ? `${issue.path.join('.')}: ` : '';
+      return `${path}${issue.message}`;
+    }).join('; '));
+  }
   return result.data;
 };
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
@@ -212,6 +219,7 @@ async function loadFullText(projectId: string, paperId: string) {
   const sourceRevision = `${assetId}:${String(paper.updatedAt || extractionData(pdf.fullText).extractedAt || sourceHash)}`;
   return {
     status: 'COMPLETED' as const,
+    templateId: context.assignment.templateId,
     templateVersion: context.assignment.templateVersion,
     markdown,
     sourceAssetId: assetId,
@@ -316,7 +324,9 @@ router.put('/tasks/:taskId/draft', wrap(async (req, res) => {
   const input = parse(draftSchema, req.body);
   const evidence = input.evidence ?? [];
   const context = await loadExtractionPaperContext(task.projectId, task.paperId);
-  if (input.templateVersion !== context.assignment.templateVersion) throw new ConflictError('Template version is stale', 'STALE_TEMPLATE_VERSION');
+  if (input.templateId !== context.assignment.templateId || input.templateVersion !== context.assignment.templateVersion) {
+    throw new ConflictError('Extraction template is stale', 'STALE_TEMPLATE_VERSION');
+  }
   validateExtractionValues(context.template, input.values, true);
   const fullText = await loadFullText(task.projectId, task.paperId);
   if ('blocked' in fullText) throw new ConflictError('Full-text is not ready for extraction', 'FULLTEXT_UNAVAILABLE');
@@ -338,6 +348,7 @@ router.put('/tasks/:taskId/draft', wrap(async (req, res) => {
   const now = new Date().toISOString();
   const next: AgentExtractionDraft = {
     taskId: task.id, agentId: task.agentId, reviewerId: task.reviewerId!, projectId: task.projectId, paperId: task.paperId,
+    templateId: input.templateId,
     templateVersion: input.templateVersion, values: input.values, evidence,
     sourceAssetId: fullText.sourceAssetId, sourceRevision: fullText.sourceRevision, sourceHash: fullText.sourceHash,
     baseVersion: current?.baseVersion ?? await currentCanonicalVersion(task.projectId, task.paperId, task.reviewerId!),
@@ -352,7 +363,7 @@ router.post('/tasks/:taskId/check', wrap(async (req, res) => {
   const draft = await getDraft(task);
   const context = await loadExtractionPaperContext(task.projectId, task.paperId);
   const issues: Array<{ code: string; severity: 'WARN' | 'BLOCK'; message: string }> = [];
-  if (draft.templateVersion !== context.assignment.templateVersion) {
+  if (draft.templateId !== context.assignment.templateId || draft.templateVersion !== context.assignment.templateVersion) {
     issues.push({ code: 'STALE_TEMPLATE_VERSION', severity: 'BLOCK', message: 'Draft template version is stale' });
   }
   try { validateExtractionValues(context.template, draft.values, true); } catch (error) {
@@ -385,7 +396,9 @@ router.post('/tasks/:taskId/submit-challenge', wrap(async (req, res) => {
   }
   const fullText = await loadFullText(task.projectId, task.paperId);
   if ('blocked' in fullText) throw new ConflictError('Full-text is not ready for submission', 'FULLTEXT_UNAVAILABLE');
-  if (draft.templateVersion !== fullText.templateVersion) throw new ConflictError('Draft template version is stale', 'STALE_TEMPLATE_VERSION');
+  if (draft.templateId !== fullText.templateId || draft.templateVersion !== fullText.templateVersion) {
+    throw new ConflictError('Draft template is stale', 'STALE_TEMPLATE_VERSION');
+  }
   if (draft.sourceAssetId !== fullText.sourceAssetId || draft.sourceRevision !== fullText.sourceRevision || draft.sourceHash !== fullText.sourceHash) {
     throw new ConflictError('Draft source revision is stale', 'SOURCE_REVISION_MISMATCH');
   }
@@ -449,7 +462,7 @@ router.post('/tasks/:taskId/submit', wrap(async (req, res) => {
     const assignment = extractionData(assignmentSnapshot.data());
     const canonicalVersion = typeof extractionData(canonicalSnapshot.data()).version === 'number'
       ? Number(extractionData(canonicalSnapshot.data()).version) : 0;
-    if (draft.templateVersion !== assignment.templateVersion || !Array.isArray(assignment.reviewerIds)
+    if (draft.templateId !== assignment.templateId || draft.templateVersion !== assignment.templateVersion || !Array.isArray(assignment.reviewerIds)
       || !assignment.reviewerIds.includes(task.reviewerId) || draft.templateVersion !== currentSource.templateVersion) {
       throw new ConflictError('Draft template version is stale', 'STALE_TEMPLATE_VERSION');
     }
