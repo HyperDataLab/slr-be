@@ -596,6 +596,38 @@ async function getReviewerAccess(agentId: string, projectId: string, reviewerId:
   return snapshot.data() as ProjectAccess;
 }
 
+type ReviewerTokenResult = {
+  access: ProjectAccess;
+  accessToken: string;
+  repaired: boolean;
+};
+
+/**
+ * Reissue a reviewer-scoped token without reading the old ciphertext.
+ * This is the recovery path for records encrypted with a previous backend key.
+ */
+async function reissueReviewerToken(access: ProjectAccess): Promise<ReviewerTokenResult> {
+  const accessToken = issueToken(access.agentId, access.id);
+  const updatedAt = new Date().toISOString();
+  const tokenCiphertext = encryptToken(`${access.agentId}:${access.id}`, accessToken);
+  const updates = {
+    tokenHash: hash(accessToken),
+    tokenCiphertext,
+    updatedAt,
+  };
+  await reviewerAccessRef(access.agentId, access.projectId, access.reviewerId!).update(updates);
+  return { access: { ...access, ...updates }, accessToken, repaired: true };
+}
+
+async function revealReviewerToken(access: ProjectAccess): Promise<ReviewerTokenResult> {
+  try {
+    return { access, accessToken: decryptToken(access), repaired: false };
+  } catch (error) {
+    if (!(error instanceof AppError) || error.code !== 'AGENT_TOKEN_DECRYPT_FAILED') throw error;
+    return reissueReviewerToken(access);
+  }
+}
+
 reviewerAgentRoutes.get('/agents', wrap(async (req: AuthenticatedRequest, res) => {
   const reviewerId = reviewerUid(req);
   const projectId = req.params.projectId;
@@ -678,26 +710,23 @@ reviewerAgentRoutes.post('/agents', wrap(async (req: AuthenticatedRequest, res) 
   resSetNoStore(res);
   send(res, {
     access: publicAccess(connected.access),
-    accessToken: connected.accessToken || decryptToken(connected.access),
+    accessToken: connected.accessToken || (await revealReviewerToken(connected.access)).accessToken,
   }, connected.created ? 201 : 200);
 }));
 
 reviewerAgentRoutes.get('/agents/:agentId/token', wrap(async (req: AuthenticatedRequest, res) => {
   const access = await getReviewerAccess(req.params.agentId, req.params.projectId, reviewerUid(req));
+  const revealed = await revealReviewerToken(access);
   resSetNoStore(res);
-  send(res, { accessToken: decryptToken(access) });
+  if (revealed.repaired) res.set('X-Agent-Token-Repaired', 'true');
+  send(res, { accessToken: revealed.accessToken, repaired: revealed.repaired });
 }));
 
 reviewerAgentRoutes.post('/agents/:agentId/rotate-token', wrap(async (req: AuthenticatedRequest, res) => {
   const access = await getReviewerAccess(req.params.agentId, req.params.projectId, reviewerUid(req));
-  const accessToken = issueToken(access.agentId, access.id);
-  await reviewerAccessRef(access.agentId, access.projectId, access.reviewerId!).update({
-    tokenHash: hash(accessToken),
-    tokenCiphertext: encryptToken(`${access.agentId}:${access.id}`, accessToken),
-    updatedAt: new Date().toISOString(),
-  });
+  const rotated = await reissueReviewerToken(access);
   resSetNoStore(res);
-  send(res, { access: publicAccess(await getReviewerAccess(access.agentId, access.projectId, access.reviewerId!)), accessToken });
+  send(res, { access: publicAccess(rotated.access), accessToken: rotated.accessToken });
 }));
 
 reviewerAgentRoutes.patch('/agents/:agentId', wrap(async (req: AuthenticatedRequest, res) => {

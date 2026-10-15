@@ -401,18 +401,27 @@ describe('reviewer-scoped AI agent access', () => {
     expect(staleResult.body.error.code).toBe('TASK_STAGE_INACTIVE');
   });
 
-  it('requires a stable encryption key to issue and reveal reviewer-scoped tokens', async () => {
+  it('requires a stable encryption key and repairs reviewer ciphertext after a key mismatch', async () => {
     const agentId = await createAgent();
     state.encryptionKey = '';
     expect((await connect(agentId, 'project-1')).status).toBe(503);
     state.encryptionKey = Buffer.alloc(32, 7).toString('base64url');
     const connected = await connect(agentId, 'project-1');
+    const originalToken = connected.body.data.accessToken as string;
     expect(connected.status).toBe(201);
     state.encryptionKey = Buffer.alloc(32, 8).toString('base64url');
     const reveal = await reviewer.get(`/api/projects/project-1/ai-review/agents/${agentId}/token`);
-    expect(reveal.status).toBe(503);
-    expect(reveal.body.error.code).toBe('AGENT_TOKEN_DECRYPT_FAILED');
-    expect((await request(app).get('/api/agent/v1/tasks').set(bearer(connected.body.data.accessToken))).status).toBe(200);
+    expect(reveal.status).toBe(200);
+    expect(reveal.headers['x-agent-token-repaired']).toBe('true');
+    expect(reveal.body.data.repaired).toBe(true);
+    const repairedToken = reveal.body.data.accessToken as string;
+    expect(repairedToken).not.toBe(originalToken);
+    expect((await request(app).get('/api/agent/v1/tasks').set(bearer(originalToken))).status).toBe(401);
+    expect((await request(app).get('/api/agent/v1/tasks').set(bearer(repairedToken))).status).toBe(200);
+    const secondReveal = await reviewer.get(`/api/projects/project-1/ai-review/agents/${agentId}/token`);
+    expect(secondReveal.status).toBe(200);
+    expect(secondReveal.body.data.repaired).toBe(false);
+    expect(secondReveal.body.data.accessToken).toBe(repairedToken);
   });
 
   it('serves Markdown only for assigned full-text tasks and respects extraction readiness', async () => {
