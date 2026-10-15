@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import axios from 'axios';
+import { FieldValue } from 'firebase-admin/firestore';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { db } from '../../config/firebase.js';
@@ -19,9 +20,11 @@ import {
   loadExtractionPaperContext,
   validateExtractionValues,
 } from './extraction.workflow.shared.js';
+import { ExtractionWorkflowService } from './extraction.workflow.service.js';
 
 const router = Router();
 router.use(requireAgentToken);
+const extractionWorkflow = new ExtractionWorkflowService();
 
 const valuesSchema = z.record(z.unknown());
 const evidenceSchema = z.object({
@@ -87,6 +90,7 @@ type AgentExtractionDraft = {
   sourceRevision: string;
   sourceHash: string;
   lastProposalId?: string;
+  lastSubmittedVersion?: number;
   lastCheck?: { draftVersion: number; status: 'PASS' | 'WARN' | 'BLOCK'; checkedAt: string };
   createdAt: string;
   updatedAt: string;
@@ -477,22 +481,33 @@ router.post('/tasks/:taskId/submit', wrap(async (req, res) => {
     };
     if (stablePayloadDigest(currentPayload) !== input.payloadDigest) throw new ConflictError('Draft changed after confirmation; create a new challenge', 'CONFIRMATION_MISMATCH');
     const now = new Date().toISOString();
+    const canonicalResult = await extractionWorkflow.submitReviewerRecordInTransaction(
+      transaction,
+      task.projectId,
+      task.paperId,
+      task.reviewerId!,
+      {
+        templateVersion: draft.templateVersion,
+        values: draft.values,
+        evidence: draft.evidence,
+        expectedVersion: draft.baseVersion,
+      },
+    );
     const response = {
-      proposalId: challenge.id, taskId: task.id, status: 'PENDING_HUMAN_PROMOTION' as const,
+      submissionId: canonicalResult.submissionId, taskId: task.id, status: canonicalResult.status,
+      version: canonicalResult.version,
       draftVersion: draft.version, baseVersion: draft.baseVersion, evidence: draft.evidence, confirmationConsumed: true,
-      canonicalRecordUntouched: true, requiresHumanFinalize: true,
+      canonicalRecordUntouched: false, requiresHumanFinalize: false, directSubmission: true,
     };
-    transaction.set(proposalRef(task.projectId, task.paperId, challenge.id), {
-      ...response, kind: 'REVIEWER_SUBMISSION', action: 'SUBMIT', agentId: task.agentId, reviewerId: task.reviewerId,
-      projectId: task.projectId, paperId: task.paperId, templateVersion: draft.templateVersion,
-      sourceAssetId: draft.sourceAssetId, sourceRevision: draft.sourceRevision, sourceHash: draft.sourceHash,
-      values: draft.values, evidence: draft.evidence, idempotencyKey: input.idempotencyKey,
-      createdAt: now, updatedAt: now,
-    });
     transaction.update(reference, { usedAt: now, idempotencyKey: input.idempotencyKey, result: response });
     transaction.set(receiptReference, { taskId: task.id, action: 'SUBMIT', payloadDigest: input.payloadDigest, idempotencyKey: input.idempotencyKey, result: response, createdAt: now });
-    transaction.update(draftReference, { lastProposalId: challenge.id, updatedAt: now });
-    transaction.update(agentTaskRef(task.agentId, task.id), { agentProposalStatus: 'PENDING_HUMAN_PROMOTION', agentProposalId: challenge.id });
+    transaction.update(draftReference, { lastSubmittedVersion: draft.version, updatedAt: now });
+    transaction.update(agentTaskRef(task.agentId, task.id), {
+      status: 'COMPLETED',
+      completedAt: now,
+      agentProposalStatus: FieldValue.delete(),
+      agentProposalId: FieldValue.delete(),
+    });
     return response;
   });
   return send(res, result);

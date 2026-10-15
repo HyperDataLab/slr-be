@@ -316,6 +316,10 @@ describe('Phase 2 extraction workflow', () => {
     });
     const readAfterSubmit = await request(app).get(`${base}/papers/p1/reviewer`).set('x-user', 'r1');
     expect(JSON.stringify(readAfterSubmit.body)).not.toContain('private draft B');
+    expect(readAfterSubmit.body.data.ownSubmission).toMatchObject({
+      values: { required: { stringValue: 'official A' } }, version: 2,
+    });
+    expect(readAfterSubmit.body.data.ownDraft.status).toBe('SUBMITTED');
   });
 
   it('rejects reviewer access without canonical assignment even if an old paper field lists the user', async () => {
@@ -326,10 +330,15 @@ describe('Phase 2 extraction workflow', () => {
     expect(state.records.has(recordPath('outsider'))).toBe(false);
   });
 
-  it('does not expose consensus until both assigned reviewers submit', async () => {
+  it('exposes a read-only leader preview before both assigned reviewers submit', async () => {
     await submitValid('r1');
     const response = await request(app).get(`${base}/papers/p1/consensus`).set('x-user', 'lecturer');
-    expect(response.status).toBe(409);
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({
+      reviewer1Status: 'SUBMITTED', reviewer2Status: 'DRAFT', consensusReady: false,
+    });
+    expect(response.body.data.sections[0].fields[0].answers[0].reviewer1Answer).not.toBeNull();
+    expect(response.body.data.sections[0].fields[0].answers[0].reviewer2Answer).toBeNull();
     expect(state.records.has(recordPath('consensus'))).toBe(false);
   });
 

@@ -583,15 +583,16 @@ describe('reviewer-scoped AI agent access', () => {
     const submitted = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit`).set(bearerToken)
       .send({ challengeId: challenge.body.data.challengeId, payloadDigest: challenge.body.data.payloadDigest, idempotencyKey: 'submit-1' });
     expect(submitted.status).toBe(200);
-    expect(submitted.body.data.status).toBe('PENDING_HUMAN_PROMOTION');
-    expect(submitted.body.data.canonicalRecordUntouched).toBe(true);
-    expect(state.records.get(`projects/project-1/papers/paper-1/extractionRecords/reviewer-1`)).toBeUndefined();
-    expect(state.records.get(`projects/project-1/papers/paper-1/agentExtractionProposals/${challenge.body.data.challengeId}`)?.status)
-      .toBe('PENDING_HUMAN_PROMOTION');
+    expect(submitted.body.data.status).toBe('SUBMITTED');
+    expect(submitted.body.data.directSubmission).toBe(true);
+    expect(submitted.body.data.canonicalRecordUntouched).toBe(false);
+    expect(state.records.get(`projects/project-1/papers/paper-1/extractionRecords/reviewer-1`)?.status).toBe('SUBMITTED');
+    expect(state.records.get(`projects/project-1/papers/paper-1/agentExtractionProposals/${challenge.body.data.challengeId}`)).toBeUndefined();
+    expect(state.records.get(`agents/${agentId}/tasks/${task.body.data.id}`)?.status).toBe('COMPLETED');
     const replay = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit`).set(bearerToken)
       .send({ challengeId: challenge.body.data.challengeId, payloadDigest: challenge.body.data.payloadDigest, idempotencyKey: 'submit-1' });
     expect(replay.status).toBe(200);
-    expect(replay.body.data.proposalId).toBe(submitted.body.data.proposalId);
+    expect(replay.body.data.submissionId).toBe(submitted.body.data.submissionId);
     vi.restoreAllMocks();
   });
 });
