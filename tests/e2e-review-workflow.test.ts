@@ -34,7 +34,10 @@ const users = {
 
 type Body = Record<string, unknown> | unknown[];
 
-describe('systematic review, end to end', () => {
+// Several steps cast dozens of votes one request at a time against the emulator; the 5s default is too tight.
+const STEP_TIMEOUT_MS = 30_000;
+
+describe('systematic review, end to end', { timeout: STEP_TIMEOUT_MS }, () => {
   let app: Parameters<typeof request>[0];
   let db: typeof import('../src/config/firebase.js').db;
   let projectId = '';
