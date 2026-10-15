@@ -6,7 +6,9 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { env } from './env.js';
-import { logger } from './logger.js';
+import { createLogger } from './logger.js';
+
+const logger = createLogger('DATABASE');
 
 dns.setDefaultResultOrder('ipv4first');
 process.env.GRPC_DNS_RESOLVER = 'native';

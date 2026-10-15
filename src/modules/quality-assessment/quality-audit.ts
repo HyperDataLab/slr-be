@@ -1,5 +1,7 @@
-import { logger } from '../../config/logger.js';
+import { createLogger } from '../../config/logger.js';
 import { AuditService } from '../audit/audit.service.js';
+
+const logger = createLogger('QUALITY_ASSESSMENT');
 
 const audit = new AuditService();
 

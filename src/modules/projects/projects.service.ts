@@ -1,5 +1,5 @@
 import { db } from '../../config/firebase.js';
-import { logger } from '../../config/logger.js';
+import { createLogger } from '../../config/logger.js';
 import { NotFoundError, ForbiddenError } from '../../shared/errors/app-error.js';
 import { normalizeProjectRole, ProjectRole } from '../../middleware/role.middleware.js';
 import { mergeProjectMemberIds } from './project-membership.js';
@@ -12,6 +12,8 @@ import type {
   QuerySnapshot,
   Transaction,
 } from 'firebase-admin/firestore';
+
+const logger = createLogger('PROJECTS');
 
 export interface ProjectData {
   id: string;
@@ -457,7 +459,7 @@ export class ProjectsService {
         }
       }
     } catch (error) {
-      console.warn(`[ProjectsService] Failed to sync aiSetup details for project ${projectId}:`, error);
+      logger.warn({ err: error, projectId }, 'Failed to sync aiSetup details');
     }
 
     return formatProject({ ...(doc.data() as ProjectData), ...updates, id: doc.id });

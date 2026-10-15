@@ -1,7 +1,9 @@
 import axios from 'axios';
 import { env } from '../../config/env.js';
-import { logger } from '../../config/logger.js';
+import { createLogger } from '../../config/logger.js';
 import { SearchResultPaper } from './search.types.js';
+
+const logger = createLogger('SEARCH');
 
 export class SearchService {
   private apiKey = env.SEMANTIC_SCHOLAR_API_KEY;

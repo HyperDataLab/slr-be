@@ -1,6 +1,8 @@
 import { storage } from './firebase.js';
-import { logger } from './logger.js';
+import { createLogger } from './logger.js';
 import { env } from './env.js';
+
+const logger = createLogger('STORAGE');
 
 interface UploadResult {
   public_id: string; // Keep same interface as Cloudinary for compatibility

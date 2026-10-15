@@ -2,9 +2,11 @@ import { Response, NextFunction } from 'express';
 import { auth, db } from '../config/firebase.js';
 import { UnauthorizedError } from '../shared/errors/app-error.js';
 import { AuthenticatedRequest } from '../shared/types/common.types.js';
-import { logger } from '../config/logger.js';
+import { createLogger } from '../config/logger.js';
 import { env } from '../config/env.js';
 import { findDevAuthAccountByLogin, findDevAuthAccountByUid } from '../modules/auth/dev-auth.js';
+
+const logger = createLogger('AUTH');
 
 const createDevUser = (uid?: string) => {
   if (!env.DEV_AUTH_ENABLED || env.NODE_ENV === 'production') {

@@ -3,7 +3,9 @@ import type { UploadApiResponse, UploadApiOptions } from 'cloudinary';
 const cloudinary = (pkg as any).v2 || pkg;
 import { Readable } from 'stream';
 import { env } from './env.js';
-import { logger } from './logger.js';
+import { createLogger } from './logger.js';
+
+const logger = createLogger('CLOUDINARY');
 
 // Configure Cloudinary
 if (env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET) {

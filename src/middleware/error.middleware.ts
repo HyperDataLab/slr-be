@@ -1,7 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
 import { AppError } from '../shared/errors/app-error.js';
-import { logger } from '../config/logger.js';
+import { createLogger } from '../config/logger.js';
 import { env } from '../config/env.js';
+
+const logger = createLogger('API');
 
 export const errorHandler = (
   err: Error | AppError,
@@ -9,7 +11,13 @@ export const errorHandler = (
   res: Response,
   _next: NextFunction
 ) => {
-  const errorContext = { err, url: req.originalUrl, method: req.method, ip: req.ip };
+  const errorContext = {
+    err,
+    requestId: req.id,
+    path: req.path,
+    method: req.method,
+    statusCode: err instanceof AppError ? err.statusCode : 500,
+  };
   if (err instanceof AppError && err.statusCode < 500) {
     logger.warn(errorContext, 'Client request rejected');
   } else {

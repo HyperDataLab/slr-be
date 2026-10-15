@@ -52,6 +52,31 @@ backend/
    \`\`\`
 4. Provide your Firebase Service Account JSON values inside the `.env` file (or use Emulator variables).
 
+### Logging
+
+The backend uses the shared Pino logger. In development, logs are pretty printed
+with readable timestamps, levels, and module context. Production writes
+structured JSON to stdout for Docker and log collectors. Configure the level and
+format with `LOG_LEVEL` (`fatal`, `error`, `warn`, `info`, `debug`, `trace`, or
+`silent`) and `LOG_PRETTY` (`true` or `false`). Defaults are `debug` plus pretty
+output in development, and `info` plus JSON in production. Tests default to
+silent logging.
+
+Use a module child logger for new code:
+
+```typescript
+import { createLogger } from './config/logger.js';
+
+const logger = createLogger('AUTH');
+logger.info({ userId }, 'User authenticated');
+logger.error({ err: error }, 'Authentication failed');
+```
+
+The Express request logger assigns or accepts a UUID request ID, returns it in
+the `X-Request-Id` response header, and writes one completion log with method,
+path, status, and duration. It omits query strings, headers, and request bodies;
+the shared logger also redacts common credential fields.
+
 ### Development-only compatibility and auth
 
 Development auth and legacy compatibility routes are opt-in. Configure the following only in a local `.env` file:

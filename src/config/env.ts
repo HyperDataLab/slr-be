@@ -6,10 +6,15 @@ import { z } from 'zod';
 const booleanEnv = z.enum(['true', 'false']).default('false').transform((value) => value === 'true');
 
 const booleanEnvDefaultTrue = z.enum(['true', 'false']).default('true').transform((value) => value === 'true');
+const optionalBooleanEnv = z.enum(['true', 'false']).optional().transform((value) =>
+  value === undefined ? undefined : value === 'true',
+);
 
 const envSchema = z.object({
   // Missing deployment configuration must never enable development auth.
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
+  LOG_PRETTY: optionalBooleanEnv,
   PORT: z.coerce.number().default(5000),
   DEV_AUTH_ENABLED: booleanEnv,
   DEV_AUTH_UID: z.string().optional(),

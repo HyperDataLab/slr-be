@@ -3,14 +3,16 @@ dns.setDefaultResultOrder('ipv4first');
 
 import { createApp } from './app.js';
 import { env } from './config/env.js';
-import { logger } from './config/logger.js';
+import { createLogger } from './config/logger.js';
 import { pdfProcessingWorker } from './modules/pdf-processing/index.js';
 // Reloaded with local Firebase Emulator
+
+const logger = createLogger('SERVER');
 
 const app = createApp();
 
 const server = app.listen(env.PORT, () => {
-  logger.info(`🚀 Systematic Literature Review Backend running on port ${env.PORT} in ${env.NODE_ENV} mode`);
+  logger.info({ port: env.PORT, nodeEnv: env.NODE_ENV }, 'Server listening');
   pdfProcessingWorker.start();
 });
 
@@ -21,7 +23,7 @@ const gracefulShutdown = () => {
   const workerStopped = pdfProcessingWorker.stop().catch((error) => logger.error({ err: error }, 'Worker stop failed'));
   server.close(() => {
     logger.info('Closed out remaining connections');
-    void workerStopped.finally(() => process.exit(0));
+    void workerStopped.finally(() => logger.flush(() => process.exit(0)));
   });
 };
 

@@ -1,6 +1,8 @@
 import { db, auth } from '../config/firebase.js';
-import { logger } from '../config/logger.js';
+import { createLogger } from '../config/logger.js';
 import { env } from '../config/env.js';
+
+const logger = createLogger('SEED');
 
 export async function seedDatabase() {
   logger.info('🌱 Starting database seeding with comprehensive mock data for UI testing...');

@@ -1,8 +1,10 @@
 import axios from 'axios';
 import { env } from '../../config/env.js';
-import { logger } from '../../config/logger.js';
+import { createLogger } from '../../config/logger.js';
 import { PdfProcessingError } from './grobid.errors.js';
 import { assertPdfBuffer } from './pdf-validation.js';
+
+const logger = createLogger('GROBID');
 
 export interface ParsedGrobidHeader {
   title?: string;

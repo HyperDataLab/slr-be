@@ -2,9 +2,11 @@ import axios from 'axios';
 import type { UploadApiResponse } from 'cloudinary';
 import { cloudinary, deleteFromCloudinary, uploadToCloudinary } from '../../config/cloudinary.js';
 import { env } from '../../config/env.js';
-import { logger } from '../../config/logger.js';
+import { createLogger } from '../../config/logger.js';
 import { AppError, BadRequestError } from '../../shared/errors/app-error.js';
 import { renderPaperMarkdown } from './paper-markdown.js';
+
+const logger = createLogger('PAPER_ASSETS');
 import type { Paper } from './papers.types.js';
 
 export type PaperBibliography = Pick<

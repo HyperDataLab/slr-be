@@ -1,6 +1,8 @@
 import axios from 'axios';
 import { env } from '../../config/env.js';
-import { logger } from '../../config/logger.js';
+import { createLogger } from '../../config/logger.js';
+
+const logger = createLogger('AI');
 
 export interface AIScreeningRecommendation {
   decision: 'INCLUDE' | 'EXCLUDE' | 'UNCERTAIN';
