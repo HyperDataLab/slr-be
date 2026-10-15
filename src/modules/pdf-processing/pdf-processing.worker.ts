@@ -1,4 +1,3 @@
-import axios from 'axios';
 import { randomUUID } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
@@ -10,11 +9,12 @@ import { GrobidService } from '../grobid/grobid.service.js';
 import { assertPdfBuffer } from '../grobid/pdf-validation.js';
 import { parseTei, type TeiDocument } from '../grobid/tei-parser.js';
 import {
-  hydratePaper, paperBibliography, paperPdfDeliveryUrl, removePaperAsset, uploadProcessedPaperMarkdown,
+  hydratePaper, paperBibliography, removePaperAsset, uploadProcessedPaperMarkdown,
   type PaperAsset, type PaperBibliography,
 } from '../papers/paper-assets.js';
 import { buildFullTextInfo, renderPaperMarkdown } from '../papers/paper-markdown.js';
 import type { Paper } from '../papers/papers.types.js';
+import { downloadPaperPdf, PDF_DOWNLOAD_TIMEOUT_MS } from './pdf-download.js';
 import {
   PDF_JOBS_COLLECTION,
   type PdfJobError,
@@ -27,7 +27,6 @@ const RETRY_BASE_DELAY_MS = 30_000;
 const LEASE_GRACE_MS = 180_000;
 const POLL_INTERVAL_MS = 60_000;
 const SHUTDOWN_WAIT_MS = 10_000;
-const DOWNLOAD_TIMEOUT_MS = 60_000;
 
 const deduplicationService = new DeduplicationService();
 
@@ -189,7 +188,7 @@ export class PdfProcessingWorker {
         return { kind: 'exhausted', job: failed };
       }
 
-      const leaseUntil = new Date(nowMs + DOWNLOAD_TIMEOUT_MS + env.GROBID_FULLTEXT_TIMEOUT_MS + LEASE_GRACE_MS).toISOString();
+      const leaseUntil = new Date(nowMs + PDF_DOWNLOAD_TIMEOUT_MS + env.GROBID_FULLTEXT_TIMEOUT_MS + LEASE_GRACE_MS).toISOString();
       const claimed: PdfProcessingJob = {
         ...job,
         status: 'PROCESSING',
@@ -236,28 +235,6 @@ export class PdfProcessingWorker {
     });
   }
 
-  private async downloadPdf(publicId: string): Promise<Buffer> {
-    try {
-      const response = await axios.get<ArrayBuffer>(paperPdfDeliveryUrl(publicId), {
-        responseType: 'arraybuffer',
-        timeout: DOWNLOAD_TIMEOUT_MS,
-        maxContentLength: env.PDF_PROCESSING_MAX_BYTES,
-        maxRedirects: 3,
-      });
-      return Buffer.from(response.data);
-    } catch (error) {
-      const status = (error as { response?: { status?: number } })?.response?.status;
-      const code = (error as { code?: string })?.code;
-      if (status === 404) {
-        throw new PdfProcessingError('PDF_NOT_FOUND', 'The uploaded PDF could not be found in storage', false, { cause: error });
-      }
-      if (code === 'ERR_FR_MAX_BODY_LENGTH_EXCEEDED' || /maxContentLength/i.test((error as Error)?.message || '')) {
-        throw new PdfProcessingError('INVALID_PDF', 'The PDF file exceeds the size limit', false, { cause: error });
-      }
-      throw new PdfProcessingError('PDF_DOWNLOAD_FAILED', 'Could not download the PDF from storage', true, { cause: error });
-    }
-  }
-
   async processJob(jobId: string): Promise<void> {
     const claim = await this.claim(jobId);
     if (claim.kind === 'skipped') return;
@@ -294,7 +271,7 @@ export class PdfProcessingWorker {
       const hydrated = await hydratePaper(paper);
       const current = paperBibliography(hydrated);
 
-      const pdfBuffer = await this.downloadPdf(job.pdfPublicId);
+      const pdfBuffer = await downloadPaperPdf(job.pdfPublicId);
       assertPdfBuffer(pdfBuffer);
       const tei = await this.grobid.processFulltext(pdfBuffer);
       const doc = parseTei(tei);

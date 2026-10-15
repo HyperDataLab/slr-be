@@ -17,6 +17,7 @@ import qualityRoutes from './modules/quality-assessment/quality.routes.js';
 import qualityProcessRoutes from './modules/quality-assessment/quality-process.routes.js';
 import extractionRoutes from './modules/data-extraction/extraction.routes.js';
 import synthesisRoutes from './modules/synthesis/synthesis.routes.js';
+import { synthesisExecutionRoutes, synthesisStrategyRoutes } from './modules/synthesis/synthesis-process.routes.js';
 import prismaRoutes from './modules/prisma/prisma.routes.js';
 import aiRoutes from './modules/ai/ai.routes.js';
 import aiSetupRoutes from './modules/ai-setup/ai-setup.routes.js';
@@ -36,7 +37,6 @@ import picocWizardStateRoutes from './modules/picoc-wizard/picoc-wizard-state.ro
 import picocSuggestionRoutes from './modules/picoc-wizard/picoc-suggestion.routes.js';
 import picocAnalyticsRoutes from './modules/picoc-wizard/picoc-analytics.js';
 import { PaperFulltextController } from './modules/papers/paper-fulltext.controller.js';
-import { ScreeningController } from './modules/screening/screening.controller.js';
 import { PapersController } from './modules/papers/papers.controller.js';
 import { upload } from './middleware/upload.middleware.js';
 import { requireAuth } from './middleware/auth.middleware.js';
@@ -53,14 +53,11 @@ import {
   addSelectedPapersSchema,
 } from './modules/review-processes/review-processes.schemas.js';
 
-import { CandidatePapersController } from './modules/papers/candidate-papers.controller.js';
 import { adminAgentRoutes, externalAgentRoutes, projectAgentRoutes, reviewerAgentRoutes } from './modules/agent-access/agent-access.routes.js';
 import agentExtractionRoutes from './modules/data-extraction/agent-extraction.routes.js';
 
 const paperFulltextController = new PaperFulltextController();
-const screeningController = new ScreeningController();
 const papersController = new PapersController();
-const candidatePapersController = new CandidatePapersController();
 const reviewProcessesController = new ReviewProcessesController();
 const masterSourcesController = new MasterSourcesController();
 
@@ -91,7 +88,7 @@ router.use('/auth', authRoutes);
 router.use('/auditlog', auditRoutes);
 router.use('/audit-logs', auditRoutes);
 router.use('/admin/master-sources', masterSourcesRoutes);
-router.get('/master-sources/available', masterSourcesController.getAvailable);
+router.get('/master-sources/available', requireAuth, masterSourcesController.getAvailable);
 router.use('/exclusion-reason-libraries', exclusionReasonsRoutes);
 router.use('/checklist', checklistTemplatesRoutes);
 router.use('/checklist-templates', checklistTemplatesRoutes);
@@ -101,6 +98,8 @@ router.use('/notifications', notificationsRoutes);
 router.use('/upload', uploadRoutes);
 router.use('/invitations', invitationsRoutes);
 router.use('/quality-assessment', qualityProcessRoutes);
+router.use('/synthesis-execution', synthesisExecutionRoutes);
+router.use('/synthesis', synthesisStrategyRoutes);
 router.use(phaseCompatibilityRoutes);
 // Legacy paper import/search contract used by the current frontend.
 router.post('/papers/assign', requireAuth, validate(assignPapersSchema), papersController.assign);
@@ -108,10 +107,6 @@ router.use('/papers', paperCandidateRouter);
 router.use('/candidate-papers', candidatePapersRoutes);
 router.use('/papers', paperImportRoutes);
 router.use('/papers', paperDiscoveryRoutes);
-router.get('/papers/:paperId/candidates', requireAuth, candidatePapersController.getCandidatesByPaperId);
-router.get('/papers/:paperId/candidate-papers', requireAuth, candidatePapersController.getCandidatesByPaperId);
-router.post('/papers/:paperId/extract-references', requireAuth, candidatePapersController.extractReferences);
-router.use('/candidate-papers', candidatePapersRoutes);
 router.get('/papers/:paperId', requireAuth, papersController.getByIdGlobal);
 router.delete('/papers/:paperId', requireAuth, papersController.deleteGlobal);
 router.use('/works', paperWorksRoutes);
@@ -150,33 +145,6 @@ router.use('/review-processes', reviewProcessesRouter);
 // Study Selection compatibility routes used by the current frontend.
 router.use('/study-selection', studySelectionRoutes);
 
-// Legacy decision routes continue to use the canonical screening service.
-const studySelectionRouter = Router();
-const bridgeProjectId = (req: any, _res: any, next: any) => {
-  if (req.params.processId) {
-    req.params.projectId = req.params.processId.replace(/^(?:rp_|sp_)/, '');
-  }
-  next();
-};
-studySelectionRouter.post(
-  '/:processId/papers/:paperId/decision',
-  requireAuth,
-  bridgeProjectId,
-  screeningController.submitDecision
-);
-studySelectionRouter.get(
-  '/:processId/papers/:paperId/decisions',
-  requireAuth,
-  bridgeProjectId,
-  screeningController.getDecisions
-);
-studySelectionRouter.post(
-  '/:processId/papers/:paperId/resolve',
-  requireAuth,
-  bridgeProjectId,
-  screeningController.resolveConflict
-);
-router.use('/study-selection', studySelectionRouter);
 
 router.use('/selection-criteria', selectionCriteriaRoutes);
 router.use('/study-selection-checklist-templates', checklistTemplateActivationRoutes);

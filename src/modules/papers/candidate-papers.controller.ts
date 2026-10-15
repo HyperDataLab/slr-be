@@ -46,7 +46,7 @@ export class CandidatePapersController {
         searchTerm: searchTerm as string | undefined,
         status: status !== undefined ? Number(status) : undefined,
         year: year as string | undefined,
-      });
+      }, req.user!);
 
       res.status(200).json({
         isSuccess: true,
@@ -66,7 +66,7 @@ export class CandidatePapersController {
     next: NextFunction,
   ) => {
     try {
-      const result = await this.service.extractReferences(req.params.paperId);
+      const result = await this.service.extractReferences(req.params.paperId, req.user!);
       res.status(200).json({
         isSuccess: true,
         success: true,
@@ -85,8 +85,7 @@ export class CandidatePapersController {
     next: NextFunction,
   ) => {
     try {
-      const userId = req.user?.uid || 'system';
-      const result = await this.service.selectCandidates(req.body, userId);
+      const result = await this.service.selectCandidates(req.body, req.user!);
       res.status(200).json({
         isSuccess: true,
         success: true,
@@ -105,8 +104,7 @@ export class CandidatePapersController {
     next: NextFunction,
   ) => {
     try {
-      const userId = req.user?.uid || 'system';
-      const result = await this.service.rejectCandidates(req.body, userId);
+      const result = await this.service.rejectCandidates(req.body, req.user!);
       res.status(200).json({
         isSuccess: true,
         success: true,
@@ -133,7 +131,7 @@ export class CandidatePapersController {
         searchTerm: searchTerm as string | undefined,
         status: status !== undefined ? Number(status) : undefined,
         year: year as string | undefined,
-      });
+      }, req.user!);
 
       res.status(200).json({
         isSuccess: true,

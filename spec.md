@@ -70,8 +70,8 @@ Dev auth: `DEV_AUTH_ENABLED=true` + không production → nhận token `dev-<uid
 | Review process | `/api/review-processes/:id/*`, `/api/projects/:id/review-processes` | | `ReviewProcessWorkspace`, `workflow/*` |
 | Study selection | `/api/study-selection/:processId/*` (`sp_`/`rp_` + projectId), `/api/papers/assign`, `/api/paper-fulltext/*` | `/api/projects/:id/screening/:paperId/*` | `ScreeningPhaseRouter`, `TitleAbstractScreeningWorkspace`, `FullTextScreeningWorkspace`, `ManageStudySelectionPage` |
 | Quality | `/api/quality-assessment/*` (module `quality-assessment`, process id `qa_{projectId}`) | `/api/projects/:id/quality/*` | `QualityAssessmentWorkspace` |
-| Extraction | `/api/data-extraction*`, `/api/data-extraction-processes/:id/*` (**nhiều stub**) | `/api/projects/:id/extraction/*` | `DataExtractionPhaseWorkspace`, `ExtractionGridWorkspace` |
-| Synthesis | `/api/synthesis-execution/*`, `/api/synthesis/*` (compat) | `/api/projects/:id/synthesis/*` | `SynthesisPhaseWorkspace` |
+| Extraction | (route process-centric cũ `/api/data-extraction*` đã bỏ khỏi BE) | `/api/projects/:id/extraction/*` (FE đã dùng) | `DataExtractionPhaseWorkspace`, `ExtractionGridWorkspace` |
+| Synthesis | `/api/synthesis-execution/*`, `/api/synthesis/*` (module `synthesis`, process id `sy_{projectId}`) | `/api/projects/:id/synthesis/*` (cùng module, cùng service) | `SynthesisPhaseWorkspace` |
 | PRISMA | `/api/projects/:id/prisma/*` | | `PrismaReportWorkspace` |
 
 Phase state: object trên `projects/{id}`: `identification`, `studySelection`, `qualityAssessment`, `dataExtraction`, `synthesis`, `reviewProcess` = `{status: 0 NotStarted | 1 InProgress | 2 Completed, statusText, startedAt, completedAt}`. 1 Project = 1 Review Process (`rp_{projectId}`).
@@ -85,6 +85,15 @@ Phase state: object trên `projects/{id}`: `identification`, `studySelection`, `
 - **Luồng:** OWNER chọn một mẫu từ thư viện mẫu tiêu chí (`qualityCriteriaTemplates`) hoặc tự viết câu hỏi (không còn bộ câu hỏi cứng trong code), rồi lưu tiêu chí (`strategies/upsert` → `checklists/bulk` → `criteria/bulk`; mỗi lần Apply thay toàn bộ tiêu chí của checklist, khoá khi đã có người chấm: 409 `QA_CRITERIA_LOCKED`) → giao paper (cộng dồn, idempotent; cảnh báo nếu <2 reviewer nhưng không chặn; không giao lại paper đã resolve) → reviewer chấm (chỉ paper được giao, chấm mù; OWNER không chấm) → OWNER resolve tay hoặc `auto-resolve` (ngưỡng `score` hoặc `percentage` của điểm tối đa; chỉ paper mà mọi reviewer được giao đã chấm đủ tiêu chí). Paper đã resolve thì reviewer không sửa điểm được.
 - **Audit:** `recordQaAudit` (`quality-audit.ts`) ghi `auditLogs` (+ `projects/{id}/auditLogs`) sau mỗi hành động thành công: start/complete (kèm `forced`), cập nhật tiêu chí, giao reviewer, nộp/sửa điểm, resolve, auto-resolve. Lỗi ghi log không làm hỏng request.
 
+**Synthesis** (`modules/synthesis`): 1 project = 1 phase `projects/{id}.synthesis`. *Start* (OWNER) cần Extraction và QA Completed (409 `PHASE_PREREQUISITE_NOT_MET`); *complete* cần đang InProgress (409 `SYNTHESIS_NOT_STARTED`). Theme, evidence, finding chỉ ghi được khi InProgress (Completed → 409 `SYNTHESIS_COMPLETED`); strategy sửa được cả trước khi start. Đọc: mọi member. Ghi theme/evidence/finding/strategy: LECTURER (OWNER luôn qua); REVIEWER chỉ đọc. Mở lại: `reopen-phase/synthesis` (OWNER).
+- **Nguồn dữ liệu:** `extracted-data` đọc `papers/{id}/extractionRecords/consensus` (status `COMPLETED`) của paper `INCLUDED`, không `isDuplicate`, theo đúng phiên bản template mà consensus dùng. `qaScore`/`isHighQuality` lấy từ `papers/{id}.qualityResolution` (`finalScore`, `finalDecision` 1 = High); chưa resolve thì `null`/`false`. Section dạng matrix chưa cite được.
+- **Evidence** = trích dẫn 1 giá trị (`extractedDataValueId = {paperId}__{fieldId}`), lưu `synthesisThemes/{themeId}/evidence/{id}` kèm snapshot; khi đọc ưu tiên giá trị live của extraction, mất giá trị thì dùng snapshot. Không lặp 1 giá trị trong cùng theme (409 `SYNTHESIS_EVIDENCE_EXISTS`).
+- **Id mang project:** FE gọi `PUT/DELETE /synthesis-execution/themes/:id`, `DELETE /evidence/:id`, `PUT /findings/:id` mà không có projectId, nên id trả ra có dạng `{projectId}__{docId}` (`synthesis-ids.ts`), server tách ra để kiểm role, không scan project. Finding: 1 câu trả lời cho mỗi RQ (`synthesisFindings/{rqId}`), `questionText` lấy từ `protocol/main.researchQuestions`. `researchQuestionId` của theme/strategy/finding phải có trong protocol.
+- **Audit:** `recordSynthesisAudit` ghi start/complete, theme, evidence, finding, strategy.
+- **Dev:** `npm run seed:synthesis-ready -- <projectId> [passPercentage]` (`src/scripts/seed-synthesis-ready.ts`) đưa project có sẵn paper INCLUDED + ≥2 REVIEWER tới trạng thái sẵn sàng: tạo assignment, record reviewer và consensus (giá trị sinh từ kiểu field và nội dung paper), resolve QA cho paper đã có điểm, đặt Study Selection/QA/Extraction Completed. Không đụng `synthesis`.
+
+**Test cả luồng:** `tests/e2e-review-workflow.test.ts` chạy 1 review từ tạo project đến PRISMA qua HTTP (emulator + Cloudinary giả): import 12 paper và dedup, assign, TA/FT có 3 conflict, Extraction với consensus, QA (auto-resolve), Synthesis, snapshot PRISMA, audit; so số PRISMA với trạng thái paper thật. Lưu ý rút ra: API chỉ mời được `REVIEWER` (`addMember`/invitation), nên mọi việc cần LECTURER (template, consensus, theme, snapshot PRISMA) thực tế do OWNER làm. Dedup giữ paper nào làm bản gốc phụ thuộc thứ tự đọc doc, không phải thứ tự import.
+
 **Paper status:** `IMPORTED → SCREENING_TITLE_ABSTRACT → SCREENING_FULL_TEXT → INCLUDED | EXCLUDED`, + `DUPLICATE`. Bibliographic data **không ở Firestore**, ở Markdown trên Cloudinary (`metadataFile`, `slr-paper-metadata-v1`). Mỗi lần đọc phải `hydratePapers()` → filter/phân trang trong memory.
 
 **PDF:** upload Cloudinary → `pdfProcessingJobs/{projectId}__{paperId}` → worker in-process gọi GROBID → parse TEI → ghi `pdf.fullText`, `pdf.processingStatus` (PENDING/PROCESSING/COMPLETED/FAILED). `fulltext-markdown`: 202 đang xử lý, 409 không có.
@@ -92,7 +101,7 @@ Phase state: object trên `projects/{id}`: `identification`, `studySelection`, `
 ## 6. Firestore
 
 - Root: `users/{uid}` (+ `notifications`), `projects/{id}`, `invitations`, `agents/{id}` (+ `projectAccess`, `tasks`), `pdfProcessingJobs`, `masterSearchSources`, `exclusionReasonLibraries`, `checklistTemplates`, `reviewChecklists`, `auditLogs`, `candidate_papers`, `qualityCriteriaTemplates`. Legacy governance: `reviewNeeds`, `commissioningDocuments`, `reviewObjectives`, `researchQuestions`, `picocElements`.
-- `projects/{id}/…`: `members`, `protocol/main`, `aiSetup/details`, `papers` (+ `screeningDecisions`, `aiAnalysis`, `qualityAssessments`, `extractionRecords`, `candidates`), `reviewProcessPapers`, `duplicatePairs`, `searchSources`, `filterSettings`, `importBatches`, `qualityTemplates`, `qualityAssignments`, `extractionTemplates`, `synthesisThemes`, `synthesisStrategies`, `prismaReports`, `studySelectionExclusionReasons`, `studySelectionChecklistTemplates`, `timeline`, `reviewNeeds`, `auditLogs`.
+- `projects/{id}/…`: `members`, `protocol/main`, `aiSetup/details`, `papers` (+ `screeningDecisions`, `aiAnalysis`, `qualityAssessments`, `extractionRecords`, `candidates`), `reviewProcessPapers`, `duplicatePairs`, `searchSources`, `filterSettings`, `importBatches`, `qualityTemplates`, `qualityAssignments`, `extractionTemplates`, `synthesisThemes` (+ `evidence`), `synthesisStrategies`, `synthesisFindings`, `prismaReports`, `studySelectionExclusionReasons`, `studySelectionChecklistTemplates`, `timeline`, `reviewNeeds`, `auditLogs`.
 - Rules: client **không ghi** subcollection project; mọi ghi qua BE (Admin SDK).
 - **Trùng nguồn:** RQ ở 3 nơi (`researchQuestions` root, `protocol/main.researchQuestions`, `aiSetup/details`). PICO 2 dạng (`aiSetup.picoc.comparator` string, `protocol.pico.comparison` mảng). Extraction template 2 dạng (`fields` canonical, `sections` legacy).
 
@@ -109,31 +118,23 @@ Phase state: object trên `projects/{id}`: `identification`, `studySelection`, `
   - Selection-criteria AI generate/save.
   - Users: `progress-overview`, `change-password`.
   - Review-processes: `PUT`, `DELETE`, `cancel`, `POST /:id/study-selection`.
-  - Khác: `/ai/projects/:id/analyze-picoc`, `mark-as-duplicate`, `PUT question-types`, synthesis `themes/:id/evidence`, `evidence/:id`, `findings/:id`.
+  - Khác: `/ai/projects/:id/analyze-picoc`, `mark-as-duplicate`, `PUT question-types`.
   - Lệch method: notifications mark-read (FE `PUT`, BE `PATCH`); `read-all` không có.
-- **BE stub (dữ liệu giả/rỗng):** phần lớn data-extraction-processes (dashboard counts, workload, export, grid, consensus, ask-ai-field, auto-extract), synthesis `extracted-data`/findings, checklist `auto-fill`, `extract-references` (3 reference cứng), discovery (`references`/`citations`/`graph`/`suggestions`/`top-cited`), `selection-criteria`, audit admin (4 log giả khi rỗng).
+- **BE trả rỗng vì chưa có dữ liệu:** discovery (`references`/`citations`/`graph`/`suggestions`/`top-cited`), `selection-criteria`.
 
 ## 8. Vấn đề đã biết
 
 **Bảo mật / phân quyền (BE):**
-1. `POST /api/invitations/:id/accept|reject`, `DELETE /api/invitations/:id`: không check người gọi, status, expiry → ai có id cũng vào được project.
-2. `GET /api/auditlog/admin`: chỉ `requireAuth`, không check admin. `project-leader/:projectId` không check membership.
-3. `/api/users/*`: `PATCH :id/status`, `PUT :id/profile`, list, export CSV không check admin/chính chủ.
-4. `/api/study-selection/*`: chỉ check membership, không role → REVIEWER resolve, start/complete được.
-5. Ẩn vote (blind review) là dead code: `req.projectRole` không được set → REVIEWER thấy mọi vote.
-6. Candidate-papers, `extract-references`, legacy data-extraction, compat synthesis start/complete, exclusion-reason CRUD, checklist instance: không check membership/role. `DELETE /api/data-extraction/templates/:id` xoá theo collectionGroup (xuyên project).
-7. GET core-governance (needs, documents, RQ, PICOC, timeline), `GET /api/master-sources/available`: **không auth**.
-8. `helmet` import nhưng không `app.use`. `ENABLE_COMPATIBILITY_ROUTES` vô tác dụng (compat luôn mount). Gemini key trong query string → có thể lọt log.
-9. `slr-fe/.env.production` **bị git track** dù có trong `.gitignore` (public client key).
+Đã sửa (có test trong `tests/access-control.test.ts` và `tests/candidate-papers.test.ts`): invitation accept/reject chỉ người được mời, còn pending và chưa hết hạn, cancel/list chỉ OWNER; `auditlog/admin` chỉ global ADMIN, `project-leader/:projectId` chỉ OWNER; `/api/users` list, export, status chỉ ADMIN, profile chỉ chính chủ hoặc ADMIN; `/api/study-selection/*` có role (OWNER: start/complete/resolve/conflicts/exclusion-reasons POST; REVIEWER: decision, ai-evaluate; MEMBER: đọc); REVIEWER chỉ thấy vote của mình (`study-selection.blind.ts`, và `req.projectContext.role` ở screening); `core-govern/*` cần đăng nhập, đọc MEMBER, ghi OWNER (id bản ghi → project qua `core-governance.access.ts`); `master-sources/available` cần đăng nhập; `helmet` đã bật (tắt CSP, CORP cross-origin); candidate-papers: đọc MEMBER, extract/select/reject OWNER hoặc LECTURER, candidate phải thuộc project (404 `CANDIDATE_NOT_FOUND`); `extract-references` chạy GROBID thật trên PDF của paper (không còn 3 reference cứng, id candidate ổn định nên chạy lại không ghi đè quyết định); `exclusion-reason-libraries` ghi/xoá chỉ global ADMIN; checklist instance đọc MEMBER, sửa LECTURER+ (project suy từ `reviewChecklists/{id}.reviewId`); compat `identification-processes/*` chỉ OWNER; Gemini key đi qua header `x-goog-api-key` (`ai/gemini.client.ts`); bỏ `ENABLE_COMPATIBILITY_ROUTES` (biến chết); bỏ `POST /checklist/:id/auto-fill` (không làm gì), `GET /study-selection/:id/phase-status` (số cứng).
+Còn lại:
+1. `slr-fe/.env.production` **bị git track** dù có trong `.gitignore` (public client key).
 
 **Logic / dữ liệu:**
-- PRISMA `reports/cleanup` giữ report **cũ nhất**, xoá các bản mới hơn. `GET reports/latest` tự tạo baseline nếu chưa có.
 - AI evaluate (study-selection) đọc criteria/RQ từ **root project doc**, code hiện ghi vào `protocol/main` → prompt có thể rỗng. Fallback: keyword cứng chủ đề SE/LLM.
-- `deleteReviewNeed` chỉ xoá bản root, bản subcollection còn → need hiện lại.
-- `NotificationsService.send` không ai gọi. `AuditService.log` chỉ QA gọi (qua `recordQaAudit`); các module khác chưa ghi audit. Trang audit admin hiện log mẫu khi `auditLogs` rỗng, nên khi đã có log thật từ QA thì log mẫu biến mất.
+- `NotificationsService.send` không ai gọi. `AuditService.log` chỉ QA gọi (qua `recordQaAudit`); các module khác chưa ghi audit. Trang audit admin trả danh sách thật (rỗng khi chưa có log); log mẫu đã bỏ.
 - QA: seed `proj_ai_se_2026` có `studySelection` InProgress nhưng QA InProgress (sai thứ tự phase, chỉ là dữ liệu mẫu). Panel "My Assessment" vẫn hiện cho leader nhưng leader không được giao paper nên submit trả 403 `QA_NOT_ASSIGNED`. `reopen-phase` không kiểm tra phase sau (mở lại Study Selection khi QA đang chạy vẫn được). Chưa có "bỏ resolve". `finalScore` thủ công tính trung bình cả reviewer mới chấm một phần.
 - Import DOI/Crossref không dedupe; `cross-ref` chỉ lấy kết quả đầu. Dedup "TITLE_FUZZY" thực ra là khớp chính xác.
-- Hiệu năng: full scan (`collectionGroup('papers')`, theme scan mọi project, audit, users, master-source usage). PDF worker in-memory → giả định 1 instance.
+- Hiệu năng: full scan (audit, users, master-source usage). Tra paper theo id là query `collectionGroup('papers').where('id')` (`papers/paper-lookup.ts`), cần index khai báo ở `firestore.indexes.json` (CI deploy index khi push `main`; emulator không cần). PDF worker in-memory → giả định 1 instance.
 - Firebase project id lệch giữa `.firebaserc`, env default, CI, deploy.
 
 **FE:**
@@ -278,15 +279,13 @@ Accounts / system:
 - `/api/invitations` -> `modules/invitations`
 - `/api/data-extraction` -> `data-extraction-conducting.routes` (`dataExtractionTemplateRouter`)
 - `/api/data-extraction-processes` -> same file (`dataExtractionProcessesRouter`)
-- `phaseCompatibilityRoutes` mounted at root of `/api` (`modules/compatibility/phase-compatibility.routes.ts`) - mounted unconditionally (see Gotchas: ENABLE_COMPATIBILITY_ROUTES is not checked)
+- `phaseCompatibilityRoutes` mounted at root of `/api` (`modules/compatibility/phase-compatibility.routes.ts`) - mounted unconditionally; only Identification process start/complete/reopen is left in it
 
 Papers (many routers share `/papers`):
 - `POST /api/papers/assign` (inline, requireAuth + validate(assignPapersSchema))
 - `/api/papers` -> `paperCandidateRouter` (candidate-papers), then `paperImportRoutes` (paper-import), then `paperDiscoveryRoutes` (papers/paper-discovery)
-- `GET /api/papers/:paperId/candidates` and `/candidate-papers` -> candidatePapersController
-- `POST /api/papers/:paperId/extract-references` -> candidatePapersController
 - `GET /api/papers/:paperId`, `DELETE /api/papers/:paperId` -> papersController (global variants)
-- `/api/candidate-papers` -> candidate-papers.routes (mounted twice, harmless duplicate)
+- `/api/candidate-papers` -> candidate-papers.routes
 - `/api/works` -> paper-import `worksRouter` (Crossref/OpenAlex search and DOI lookup)
 - `/api` (root) -> `paperPoolTopLevelRoutes` (modules/paper-pool)
 - Fulltext/PDF (inline):
@@ -350,7 +349,6 @@ Variables (names, type, default):
 - `FRONTEND_URL`: comma-separated CORS origins, default `http://localhost:5173,http://localhost:3000`.
 - Dev auth (all gated by NODE_ENV != production):
   - `DEV_AUTH_ENABLED` (bool, default false), `DEV_AUTH_UID`, `DEV_AUTH_EMAIL` (email), `DEV_AUTH_DISPLAY_NAME`, `DEV_AUTH_ROLE` (ADMIN|USER, default USER), `DEV_AUTH_REVIEWER_UID` (default `reviewer_user`), `DEV_AUTH_REVIEWER_EMAIL` (default `reviewer@slr.local`), `DEV_AUTH_REVIEWER_DISPLAY_NAME`, `DEV_AUTH_EXTRA_USERS_JSON` (string JSON of extra dev accounts).
-- `ENABLE_COMPATIBILITY_ROUTES` (bool, default false) - DEFINED but NOT read by any route code (only tests/auth-guard.test.ts references it).
 - `PUBLIC_UPLOAD_API_KEY` (min 16 chars, optional).
 - `AGENT_TOKEN_ENCRYPTION_KEY` (string optional; 32-byte base64url key, used for AES-256-GCM encryption of retrievable agent tokens).
 - Firebase Admin: `FIREBASE_PROJECT_ID` (default `slr-system-dev`), `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_STORAGE_BUCKET`.
@@ -364,7 +362,7 @@ Variables (names, type, default):
 Env vars read directly via `process.env` (bypassing zod): `PUBLIC_UPLOAD_API_KEY` (public-api-key.middleware.ts), `GRPC_DNS_RESOLVER` (set, firebase.ts), `FIREBASE_STORAGE_EMULATOR_HOST` (firebase-storage.ts).
 
 ##### `.env.example` / `.env.docker.example` / `.env`
-- `.env.example` groups: NODE_ENV, PORT, FRONTEND_URL; DEV_AUTH_* and ENABLE_COMPATIBILITY_ROUTES; PUBLIC_UPLOAD_API_KEY; AGENT_TOKEN_ENCRYPTION_KEY; FIREBASE_PROJECT_ID / CLIENT_EMAIL / PRIVATE_KEY / STORAGE_BUCKET; emulator hosts (commented: FIRESTORE_EMULATOR_HOST, FIREBASE_AUTH_EMULATOR_HOST, FIREBASE_STORAGE_EMULATOR_HOST); GROBID_URL, CROSSREF_BASE_URL (+ optional MAILTO), OPENALEX_BASE_URL (+ optional MAILTO), SEMANTIC_SCHOLAR_API_KEY/BASE_URL; AI_PROVIDER/AI_API_KEY/AI_MODEL; CLOUDINARY_*; SEED_* (commented); GROBID_FULLTEXT_TIMEOUT_MS, GROBID_CONSOLIDATE_HEADER/CITATIONS, PDF_PROCESSING_ENABLED/CONCURRENCY/MAX_ATTEMPTS/MAX_BYTES.
+- `.env.example` groups: NODE_ENV, PORT, FRONTEND_URL; DEV_AUTH_*; PUBLIC_UPLOAD_API_KEY; AGENT_TOKEN_ENCRYPTION_KEY; FIREBASE_PROJECT_ID / CLIENT_EMAIL / PRIVATE_KEY / STORAGE_BUCKET; emulator hosts (commented: FIRESTORE_EMULATOR_HOST, FIREBASE_AUTH_EMULATOR_HOST, FIREBASE_STORAGE_EMULATOR_HOST); GROBID_URL, CROSSREF_BASE_URL (+ optional MAILTO), OPENALEX_BASE_URL (+ optional MAILTO), SEMANTIC_SCHOLAR_API_KEY/BASE_URL; AI_PROVIDER/AI_API_KEY/AI_MODEL; CLOUDINARY_*; SEED_* (commented); GROBID_FULLTEXT_TIMEOUT_MS, GROBID_CONSOLIDATE_HEADER/CITATIONS, PDF_PROCESSING_ENABLED/CONCURRENCY/MAX_ATTEMPTS/MAX_BYTES.
 - `.env.docker.example` - Docker-oriented variant (not read in detail; uses DOCKER_FIRESTORE_EMULATOR_HOST per README).
 - `.env` exists in the working tree (gitignored).
 - Note: `.env.example` says `FIREBASE_PRIVATE_KEY` may contain literal `\n` (code replaces `\\n` with newline).
@@ -582,10 +580,10 @@ Services:
 - Framework: Vitest 5 with globals, shim at `tests/vitest-shim.ts`; `maxWorkers: 1`.
 - Run: `npm test` (= `vitest run`). CI runs it inside Firebase emulators (auth + firestore) via `npx firebase-tools emulators:exec`. Local: start emulators (`npm run emulators`) and set `FIRESTORE_EMULATOR_HOST=127.0.0.1:18080`, `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`, `FIREBASE_PROJECT_ID`, and `PUBLIC_UPLOAD_API_KEY` (>=16 chars) before `npm test`. Some tests are pure unit tests, some use supertest against `createApp()`.
 - Files (28 test files + `vitest-shim.ts` + `fixtures/grobid-fulltext.tei.xml`), ~104 `it/test` cases, ~2300 lines total. Per file (case counts approx.):
-  - `auth-guard.test.ts` (3) - auth middleware; references ENABLE_COMPATIBILITY_ROUTES.
+  - `auth-guard.test.ts` (3) - auth middleware.
   - `core-governance.test.ts` (1) - supertest on `createApp`.
   - `agent-access.test.ts` (5) - agent token encryption/access.
-  - `deduplication.test.ts` (8), `extraction-status.test.ts` (5), `fulltext-markdown-endpoint.test.ts` (3), `grobid.http.test.ts` (1, local http server), `grobid.service.test.ts` (5), `osf-registration.parser.test.ts` (2), `paper-assets.test.ts` (6), `paper-cloud-storage.test.ts` (2), `paper-import.test.ts` (4), `paper-markdown.test.ts` (5), `paper-pool.test.ts` (3), `pdf-processing.service.test.ts` (3), `pdf-processing.worker.test.ts` (12), `prisma.test.ts` (1), `project-membership.test.ts` (2), `projects.test.ts` (2), `public-paper-import.test.ts` (11; supertest, API key), `review-processes.test.ts` (3), `study-selection-checklist-template.test.ts` (2), `study-selection.test.ts` (4), `tei-parser.test.ts` (11).
+  - `deduplication.test.ts` (8), `extraction-status.test.ts` (5), `fulltext-markdown-endpoint.test.ts` (3), `grobid.http.test.ts` (1, local http server), `grobid.service.test.ts` (5), `osf-registration.parser.test.ts` (2), `paper-assets.test.ts` (6), `paper-cloud-storage.test.ts` (2), `paper-import.test.ts` (4), `paper-markdown.test.ts` (5), `paper-pool.test.ts` (3), `pdf-processing.service.test.ts` (3), `pdf-processing.worker.test.ts` (12), `prisma.test.ts` (12), `synthesis.test.ts` (16), `access-control.test.ts` (23), `candidate-papers.test.ts` (11), `gemini-client.test.ts` (2), `e2e-review-workflow.test.ts` (21; the whole review through the HTTP API, Cloudinary mocked), `project-membership.test.ts` (2), `projects.test.ts` (2), `public-paper-import.test.ts` (11; supertest, API key), `review-processes.test.ts` (3), `study-selection-checklist-template.test.ts` (2), `study-selection.test.ts` (4), `tei-parser.test.ts` (11).
 - Pattern: test file name = feature area; imports the module's service/schema directly (`../src/modules/<x>/<x>.service.js`) or `createApp` for HTTP tests.
 - Tests are excluded from `tsc` (tsconfig exclude), so type errors in tests are not caught by `npm run typecheck`.
 
@@ -652,7 +650,7 @@ All statuses are "passing-unverified" (self-reported in "fast mode"); verificati
 
 #### 12. Gotchas / findings worth knowing
 
-1. **`ENABLE_COMPATIBILITY_ROUTES` is not enforced.** It is parsed in `config/env.ts` (default false) but `modules/compatibility/phase-compatibility.routes.ts` is mounted unconditionally in `routes.ts` (`router.use(phaseCompatibilityRoutes)`). The README tells operators to keep it false in production, which therefore has no effect on routing.
+1. **(Đã xử lý)** `ENABLE_COMPATIBILITY_ROUTES` từng được khai báo nhưng không route nào đọc; đã bỏ khỏi `config/env.ts`, `.env*.example`, README.
 2. **`helmet` is imported in `app.ts` but never applied** (no `app.use(helmet())`). No security headers are set by default.
 3. **Hard-coded test API key in CI.** `.github/workflows/ci.yml` sets `PUBLIC_UPLOAD_API_KEY` to a literal value in the workflow file (committed). It is a test value, but it is in version control; rotate or move to secrets if the same value is used anywhere real.
 4. **Firebase project IDs are inconsistent** across config: `.firebaserc` -> `hyperdatalab-slr`; `env.ts` default -> `slr-system-dev`; CI -> `slr-system-dev`; deploy and docker-compose defaults -> `systematic-literature-re-52b46`; `scripts/start-emulators.js` default -> `systematic-literature-re-52b46`.
@@ -665,7 +663,7 @@ All statuses are "passing-unverified" (self-reported in "fast mode"); verificati
 11. **Global ADMIN detection** is re-read from Firestore `users/{uid}` on each request when the token lacks the claim (extra read per request).
 12. **Dev auth tokens** `mock-*` / `dev-*` are only honored when `DEV_AUTH_ENABLED=true`; production guard relies on `NODE_ENV` checks in several places (auth.middleware, auth.service).
 13. **`paper-statistics.routes.ts`** exists in `modules/papers/` and is not imported anywhere in `src` (unmounted). `review-needs.routes.ts` is imported in routes.ts but never mounted.
-14. **Duplicate mounts**: `/api/candidate-papers` and `/api/study-selection` each mounted twice; `/api/papers` has several routers; ordering matters.
+14. **Duplicate mounts**: `/api/papers` has several routers; ordering matters.
 15. **Firebase Storage paths** (`firebase-storage.ts`, `storage.rules`) are secondary: primary paper PDFs/Markdown are on Cloudinary (see README); legacy PDFs may still be on Storage (migrate-paper-assets reads them).
 16. **`.env` file is present in the working tree** (gitignored) and `service-account.json` is expected in the CWD or provided via env. Never commit either.
 17. `feature_list.json` claims compatibility routes were deleted; they still exist (see 1).
@@ -783,7 +781,7 @@ External agent (`requireAgentToken`, see auth below):
 - No `AI_API_KEY`: `{UNCERTAIN, 0.5, "AI API key not configured..."}`.
 - Provider other than `gemini`: `{UNCERTAIN, 0.5, "AI provider X not fully configured."}`. Only gemini is implemented, even though the env enum also allows `openai | groq | openrouter`.
 - Any error (network, parse, missing candidates): `{UNCERTAIN, 0.0, "AI service call failed."}` and logs via `logger.error({err})`.
-- Gemini call: `POST https://generativelanguage.googleapis.com/v1beta/models/${AI_MODEL}:generateContent?key=${AI_API_KEY}` with `responseMimeType: application/json`. Model default `gemini-1.5-flash`.
+- Gemini call: `POST https://generativelanguage.googleapis.com/v1beta/models/${AI_MODEL}:generateContent` with header `x-goog-api-key: ${AI_API_KEY}` (`ai/gemini.client.ts`, shared with extraction AI) with `responseMimeType: application/json`. Model default `gemini-1.5-flash`.
 
 **Env:** `AI_PROVIDER` (enum gemini|openai|groq|openrouter, default gemini), `AI_API_KEY` (optional), `AI_MODEL` (default `gemini-1.5-flash`).
 
@@ -841,8 +839,8 @@ All helper endpoints return 200 with a canned fallback when there is no key, the
 **Mounts:** `/auditlog` and `/audit-logs`. Both mount the same router. Full paths are `/api/auditlog/...` and `/api/audit-logs/...`.
 
 **Endpoints:**
-- `GET /api/auditlog/admin` : `requireAuth` only. There is NO `requireGlobalAdmin` check. Any authenticated user can read all audit logs. Query: `pageNumber` (default 1), `pageSize` (default 8), `search` (matches user, action, resourceType, resourceId, ipAddress), `user` (exact match, `all` ignored), `actionType` (case-insensitive, `all` ignored), `status` (case-insensitive, `all` ignored), `startDate` / `endDate` (inclusive, day added to end). Returns `{items, pageNumber, pageSize, totalCount, totalPages}`.
-- `GET /api/auditlog/project-leader/:projectId` : `requireAuth` only. No project membership check. Reads `projects/{id}/auditLogs`. If empty, falls back to root `auditLogs where projectId ==`. Same query params and response.
+- `GET /api/auditlog/admin` : `requireGlobalAdmin`. Query: `pageNumber` (default 1), `pageSize` (default 8), `search` (matches user, action, resourceType, resourceId, ipAddress), `user` (exact match, `all` ignored), `actionType` (case-insensitive, `all` ignored), `status` (case-insensitive, `all` ignored), `startDate` / `endDate` (inclusive, day added to end). Returns `{items, pageNumber, pageSize, totalCount, totalPages}`.
+- `GET /api/auditlog/project-leader/:projectId` : `requireProjectRole('OWNER')`. Reads `projects/{id}/auditLogs`. If empty, falls back to root `auditLogs where projectId ==`. Same query params and response.
 
 **Models:**
 - `AuditLogEntry = {id, timestamp (ISO), user, action, actionType, resourceType, resourceId, status, ipAddress, userAgent, importance ('normal'|'high'), oldValue, newValue, projectId?, userId?, metadata?}`.
@@ -924,7 +922,6 @@ Checklist instance (`requireAuth` only, no project check):
 - `PUT /api/checklist/:checkListId/items/:itemId` : body `{location?, isReported?}`. Item matched by `itemTemplateId`, `responseId`, or `resp_<itemTemplateId>`. Recurses into children.
 - `PATCH /api/checklist/:checkListId/items/:itemId/status` : body `{isReported}`. Calls the same service method.
 - `POST /api/checklist/:checkListId/generate-report` : body `{includeOnlyCompletedItems?}`. Returns a DOCX (`Content-Disposition` attachment, filename from review title + checklist id).
-- `POST /api/checklist/:checkListId/auto-fill` : multipart `file` (multer, 50 MB). STUB. Returns 202 `{taskId: 'task_<Date.now()>', status: 'Queued'}` but queues nothing and does not read the file.
 
 Review checklists (`requireAuth`):
 - `POST /api/reviews/:reviewId/checklist` : body `{templateId}`. Clones the template into `reviewChecklists/{newId}`. Title comes from `projects/{reviewId}.title || name`, fallback 'Systematic Literature Review'. Returns 201.
@@ -964,37 +961,25 @@ Review checklists (`requireAuth`):
 
 **Files:** `phase-compatibility.routes.ts` (299). Re-exports `stripPhaseProcessPrefix(processId)` (defined in `shared/utils/process-id.ts`), which removes the `qa_|de_|sy_|rp_|sp_` prefix. Quality assessment routes are no longer here: they moved to `modules/quality-assessment` (Appendix B section 11).
 
-**Mount:** `router.use(phaseCompatibilityRoutes)` at `/api` root. Paths below are full. `requireAuth` is applied to prefixes `/identification-processes`, `/synthesis-execution`, `/synthesis`. No membership or role check remains in this file.
+**Mount:** `router.use(phaseCompatibilityRoutes)` at `/api` root. Paths below are full. `requireAuth` + `requireProjectRole('OWNER')` (project from the process id) on the prefix `/identification-processes`. Synthesis moved to `modules/synthesis`.
 
 **Endpoints:**
 
 Quality assessment: moved to `modules/quality-assessment` (see Appendix B section 11).
 
 Identification (process-phase lifecycle only):
-- `POST /api/identification-processes/:processId/start` : `projects/{id}.identification = {status:1, statusText:'InProgress'}`.
-- `POST /api/identification-processes/:processId/complete` : status 2.
-- `POST /api/identification-processes/:processId/reopen` : back to status 1.
+- `POST /api/identification-processes/:processId/start` : `projects/{id}.identification = {status:1, statusText:'InProgress', startedAt, updatedAt}`.
+- `POST /api/identification-processes/:processId/complete` : status 2, `completedAt`.
+- `POST /api/identification-processes/:processId/reopen` : back to status 1, `completedAt: null`.
 
-Synthesis:
-- `GET /api/synthesis/process/:processId/synthesis-strategies` : reads `projects/{id}/synthesisStrategies`. Defaults `synthesisType` to `'NarrativeThematic'`.
-- `POST /api/synthesis/strategies/upsert` : body `{synthesisStrategyId?, synthesisProcessId (required), synthesisType, description, targetResearchQuestionIds[], dataGroupingPlan?, sensitivityAnalysisPlan?}`. Upserts `projects/{id}/synthesisStrategies/{strategyId}` with merge. Returns 400 if `synthesisProcessId` is missing. No Zod validation.
-- `POST /api/synthesis-execution/:processId/start` : requires Data Extraction and Quality Assessment completed (`assertPhasePrerequisites`, 409 `PHASE_PREREQUISITE_NOT_MET`), then `projects/{id}.synthesis = {status:1, statusText:'InProgress', startedAt, updatedAt}`.
-- `POST /api/synthesis-execution/:processId/complete` : status 2, `completedAt`.
-- `GET /api/synthesis-execution/:processId/workspace` : returns `{process:{id, reviewProcessId, status, startedAt, completedAt}, totalExtractedPapers: 0 (hard-coded), themes: projects/{id}/synthesisThemes docs, findings: []}`.
-- `GET /api/synthesis-execution/:processId/extracted-data` : STUB, returns `[]`.
-- `POST /api/synthesis-execution/:processId/themes` : body `{name, description?, colorCode?}`. Writes `projects/{id}/synthesisThemes/{themeId}` with `themeId/id`, `name/title`, `description`, `colorCode`, `evidences: []`, `evidence: []` (duplicate fields for FE compatibility).
-- `PUT /api/synthesis-execution/themes/:themeId` : body `{name?, description?, colorCode?}`. NO processId. Scans EVERY project doc to find the theme (N+1 full scan). No membership check.
-- `DELETE /api/synthesis-execution/themes/:themeId` : same full scan and delete.
+Synthesis: moved to `modules/synthesis` (see §5, "Synthesis"). The process-centric endpoints the FE calls (`/api/synthesis-execution/*`, `/api/synthesis/*`) are in `synthesis-process.routes.ts`.
 
 **Firestore:**
 - `projects/{id}` (`identification`, `synthesis`, `studySelection`, `dataExtraction`, `qualityAssessment` status objects, `title`/`name`, `ownerId`).
-- `projects/{id}/synthesisStrategies/{id}`, `projects/{id}/synthesisThemes/{id}`.
 - `projects/{id}/members/{uid}` (read for membership).
 
 **Business rules / gaps:**
-- `synthesis-strategies/upsert` sets `createdAt = now` on every upsert, because merge overwrites it. Bug.
-- Start/complete/reopen for identification and synthesis have no role or membership check. Only `requireAuth`.
-- `extracted-data` and `findings` are stubs. `totalExtractedPapers` is always 0.
+- Start/complete/reopen for identification have no role or membership check. Only `requireAuth`.
 - `stripPhaseProcessPrefix` is also used by data-extraction, which makes the prefix list a global contract.
 
 ---
@@ -1206,9 +1191,9 @@ Writes:
 **Endpoints (all `requireAuth` only; no role check):**
 - `GET /api/exclusion-reason-libraries/` : query `search` (name or code substring), `onlyActive=true|false` (only `true` filters), `pageNumber` (default 1), `pageSize` (default 10). Returns `{isSuccess, message, data: {items, pageNumber, pageSize, totalCount, totalPages}, errors: []}`. Sorted by `code` asc.
 - `GET /api/exclusion-reason-libraries/:id` : 404 if missing.
-- `POST /api/exclusion-reason-libraries/bulk` : accepts a single object or an array. Body items `{code: number, name: string}`. No validation. Creates all in one batch with `isActive: true`. Returns 201 with created items.
-- `PATCH /api/exclusion-reason-libraries/:id/toggle-active` : flips `isActive`.
-- `DELETE /api/exclusion-reason-libraries/:id` : hard delete.
+- `POST /api/exclusion-reason-libraries/bulk` (global ADMIN) : accepts a single object or an array. Body items `{code: number, name: string}`. No validation. Creates all in one batch with `isActive: true`. Returns 201 with created items.
+- `PATCH /api/exclusion-reason-libraries/:id/toggle-active` (global ADMIN) : flips `isActive`.
+- `DELETE /api/exclusion-reason-libraries/:id` (global ADMIN) : hard delete.
 
 **Model:** `ExclusionReasonLibrary {id, code: number, name, isActive, createdAt}`.
 
@@ -1375,19 +1360,19 @@ Public (NO `requireAuth` on this route):
 
 #### Cross-module observations (for the context notes)
 
-- **Auth gaps (no role or membership check, `requireAuth` only):** audit admin (`/api/auditlog/admin`, the most serious: all audit logs visible to any user), invitations accept/reject/cancel/list-by-project, exclusion-reason create/toggle/delete, checklist instance read/update, data-extraction legacy routes, compat identification/synthesis start/complete/reopen, and the cross-project template/theme scans.
+- **Auth gaps (no role or membership check, `requireAuth` only):** exclusion-reason create/toggle/delete, checklist instance read/update, data-extraction legacy routes, compat identification start/complete/reopen, and the cross-project template scan.
 - **No auth at all:** `GET /api/master-sources/available`, `POST /api/auth/login|register|google/login|refresh|dev/quick-login`, and the core-governance GET routes (review needs, commissioning docs, objectives, timeline, research questions, PICOC, question types).
 - **Dev-auth fallback:** when `DEV_AUTH_ENABLED` and not production, a request with no Authorization header is auto-authenticated as the default dev account (`requireAuth`). Confirm `DEV_AUTH_ENABLED` is off in deployed environments.
 - **Role-matching quirk:** `requireProjectRole(R)` only lets OWNER through in addition to exact-role members. LECTURER-gated routes exclude REVIEWER members. REVIEWER-gated (screen-assist) excludes LECTURER members.
-- **Stubs returning 200 with fake or empty data:** compat `extracted-data`, `workload-summary`, `export-preview`, `export`, `audit-logs`, `editable-grid`, `consensus/submit`, `reopen`, `comments`, `ask-ai-field` (returns a canned string), `auto-extract`, checklist `auto-fill` (returns a fake taskId), and admin audit fallback seed data.
+- **Stubs returning 200 with fake or empty data:** compat `workload-summary`, `export-preview`, `export`, `audit-logs`, `editable-grid`, `consensus/submit`, `reopen`, `comments`, `ask-ai-field` (returns a canned string), `auto-extract` (these belonged to the removed data-extraction compat router).
 - **Two RQ stores and two template shapes:** root `researchQuestions` (core-governance) vs `protocol/main.researchQuestions` (ai-setup); `extractionTemplates` with `fields` (canonical) vs `sections` (legacy). Expect drift.
 - **Enum-like numerics in use:** project-phase status (0 NotStarted, 1 InProgress, 2 Completed), dedup reviewStatus (0 Pending, 1 Confirmed, 2 Rejected), dedup method (0 DOI_MATCH, 1 TITLE_FUZZY), checklist template type (0 Full Review, 1 Abstract), invitation status (2 accepted, 3 rejected, 4 cancelled), data-extraction fieldType (0/1, meaning inferred), fullTextRetrievalStatus (1 Retrieved, 2 Not retrieved).
-- **Firestore hot spots:** collectionGroup scans in master-sources usage, data-extraction template by id, and the synthesis theme scan across all projects. Full-collection reads in audit and exclusion reasons.
+- **Firestore hot spots:** collectionGroup scans in master-sources usage, and data-extraction template by id. Full-collection reads in audit and exclusion reasons.
 - **Secrets handled (names only):** `AGENT_TOKEN_ENCRYPTION_KEY`, `AI_API_KEY` (sent as URL query to Gemini), `SEED_ADMIN_PASSWORD`, `SEED_REVIEWER_PASSWORD`, `GROBID_URL`. Values not recorded here.
 
 #### Notable TODOs / incomplete parts (collected)
 
-- `checklist-templates`: auto-fill is a stub (no queue, no file read). PDF coordinates and PDF URL fields are always null. Template seed is a shortened PRISMA (5 items, not 27).
+- `checklist-templates`: the auto-fill endpoint was removed (it queued nothing). PDF coordinates and PDF URL fields are always null. Template seed is a shortened PRISMA (5 items, not 27).
 - `compatibility`: extracted-data, findings stub, totalExtractedPapers hard 0 (the quality-assessment routes moved out to their own module).
 - `data-extraction`: dashboard counts hard-coded 0, status 'todo', workload/export/grid/audit-logs stubs, ask-ai-field fake, auto-extract `[]`, consensus submit and reopen no-ops, comments no-op.
 - `ai`: only gemini provider implemented, despite env enum including openai/groq/openrouter. No timeout or retry. No response validation.
@@ -1415,12 +1400,11 @@ Shared conventions:
 - Phase/status numeric convention used by project phases and processes: 0 = NotStarted, 1 = InProgress, 2 = Completed.
 
 Cross-cutting findings (highest impact first; details in each section):
-1. Study-selection endpoints (`/api/study-selection/...`) check only project membership, not role. Any member (including REVIEWER) can start/complete the process, add exclusion reasons, run AI evaluation, submit decisions and resolve conflicts. The canonical `/api/projects/:id/screening/...` routes do enforce roles (resolve = OWNER only).
-2. Missing membership checks (any authenticated user, no project membership): `GET /api/candidate-papers`, `POST /api/candidate-papers/select|reject`, `GET /api/papers/:paperId/candidates|candidate-papers`, `POST /api/papers/:paperId/extract-references`. `candidate-papers.service.ts` has no membership or role check at all. `selectCandidates` writes new papers into whatever `projectId` is given in the body.
-3. Blind-review leak: `ScreeningService.getDecisions` tries to show a REVIEWER only their own votes by reading `req.projectRole`, but nothing sets that property (the middleware sets `req.projectContext.role`). The branch is dead, so `GET /api/projects/:projectId/screening/:paperId/decisions` (MEMBER) returns every reviewer's vote to any REVIEWER.
-4. `PATCH /api/users/:userId/status` (deactivate/reactivate any user) and `PUT /api/users/:userId/profile` (edit any user) require only `requireAuth` (no global-admin or self check). `GET /api/users/`, `/search`, `/export/excel` (CSV with emails) have no admin check either.
-5. `POST /api/papers/:paperId/extract-references` returns HARD-CODED sample references (Kitchenham & Charters, Wohlin, Smith et al.) and persists them as candidates. Not real extraction.
-6. `POST /api/prisma/reports/cleanup` keeps the OLDEST report and deletes every newer one, including the latest.
+1. (Fixed) Study-selection endpoints now enforce roles; see section 8.
+2. (Fixed) Candidate-papers endpoints check membership and role; `selectCandidates` only accepts candidates of the given project.
+3. (Fixed) Blind review: `ScreeningService.getDecisions` now reads `req.projectContext.role`, and study-selection reads filter other reviewers' votes for REVIEWERs.
+4. (Fixed) `/api/users` list, export and status are global-admin only; a profile is editable by its owner or an admin.
+5. (Fixed) `POST /api/papers/:paperId/extract-references` reads the PDF's references with GROBID.
 7. Study-selection AI evaluation reads research questions and inclusion/exclusion criteria from the PROJECT ROOT document (`projectData.inclusionCriteria` / `criteria.inclusion`). Current code writes these to `projects/{id}/protocol/main` (protocol module, ai-setup module), so the AI prompt is likely given empty criteria.
 8. `review-needs.routes.ts` (projects module) is imported in `routes.ts` but NEVER mounted (dead). Live review-needs endpoints are in core-governance (`/api/core-govern/review-needs/...`, GET without auth, POST/DELETE with `requireAuth` only).
 9. Legacy `studySelectionRouter` block in `routes.ts` (decision / decisions / resolve under `/api/study-selection`) is fully shadowed by `study-selection.routes.ts` (same paths, registered first), so it is dead code.
@@ -1580,12 +1564,12 @@ Global (mounted in `routes.ts`, `requireAuth`, membership checked in service whe
 - `POST /api/papers/assign` - legacy FE contract. Body (zod `assignPapersSchema`): `paperIds[] (min 1)`, `memberIds[]` (exactly 2), `studySelectionProcessId`, `phase` (coerce int, 1..2). Service requires caller to be project OWNER (or global ADMIN). See rules.
 - `GET /api/papers/:paperId` - membership via `getByIdGlobal`.
 - `DELETE /api/papers/:paperId` - permission checked in service.
-- `GET /api/papers/:paperId/candidates` and `/candidate-papers` - NO membership check.
-- `POST /api/papers/:paperId/extract-references` - NO membership check; returns hard-coded samples (see Notable).
+- `GET /api/papers/:paperId/candidates` - MEMBER of the paper's project.
+- `POST /api/papers/:paperId/extract-references` - OWNER or LECTURER. Needs `pdf.storagePath` (409 `PAPER_PDF_REQUIRED`); downloads the PDF, runs GROBID, stores each reference as a candidate (`candidate-references.ts`, id = hash of the reference, existing candidates are kept). GROBID down => 503, unreadable PDF => 422.
 - `GET /api/papers/top-cited`, `GET /api/papers/:paperId/references|citations|graph|suggestions` - stubs: return `[]` / `{nodes:[], edges:[]}`. Comment: "Citation/reference persistence is not part of the unified BE schema yet."
-- `GET /api/candidate-papers/` - `getCandidatesByReviewProcess` (`status` filter). NO membership check.
-- `POST /api/candidate-papers/select` - body `{ projectId, candidateIds[] }`. Promotes candidates to new papers (status IMPORTED) in the given project. NO membership check.
-- `POST /api/candidate-papers/reject` - body `{ candidateIds[] }`. Sets Rejected. NO membership check.
+- `GET /api/candidate-papers/` - `getCandidatesByReviewProcess` (`status` filter). MEMBER.
+- `POST /api/candidate-papers/select` - body `{ projectId, candidateIds[] }`. Promotes candidates to new papers (status IMPORTED) in the given project. OWNER or LECTURER; each candidate must belong to that project.
+- `POST /api/candidate-papers/reject` - body `{ candidateIds[] }`. Sets Rejected. OWNER or LECTURER of the candidate's project.
 - Paper-fulltext routes (controller here, mounted in `routes.ts`, `requireLecturerForFulltext` takes projectId from body/query): `POST /api/paper-fulltext/upload` (multipart `File`), `/upload-pdf` (`file`), `/upload-signature`, `/finalize-upload`, `/:paperId/extract-metadata` (retries GROBID job; 202).
 
 Firestore:
@@ -1596,7 +1580,7 @@ Firestore:
 - `projects/{id}/members/{uid}` (role checks in assign).
 - `projects/{id}/reviewProcessPapers/{paperId}` (assignment doc; assign writes `reviewerIds`, `memberIds`, `phase`, `reviewersAssignedBy`, `reviewersAssignedAt`, `updatedAt`).
 - `projects/{id}/duplicatePairs` (duplicate detection, shared with deduplication module).
-- `collectionGroup('papers')` queries: used by `findPaperLocation` (candidate & global paper lookups), which is a full scan.
+- `collectionGroup('papers').where('id', '==', paperId)` (`findPaperById`): used by `findPaperLocation` (candidate lookups) and the global paper endpoints; needs the `papers.id` collection-group index.
 - `users/{uid}` (assign: global role check).
 
 Model `Paper` (`papers.types.ts`):
@@ -1620,7 +1604,7 @@ Business rules:
 
 Notable TODO / incomplete:
 - `extractReferences` persists three HARD-CODED sample references per paper (`cand_{paperId}_{1..3}`) with fixed confidences, into both the paper subcollection and `candidate_papers`. Real reference extraction (GROBID references) is not wired here.
-- `findPaperLocation` does `collectionGroup('papers').get()` (full scan of every paper in every project) for candidate and global lookups.
+- `findPaperLocation` resolves the paper with `findPaperById` (indexed collection-group query on `id`); papers without an `id` field are not found.
 - `getPapersWithCandidates`: `duplicateCount` counts `Matched` candidates (label mismatch).
 - Discovery endpoints (`top-cited`, references, citations, graph, suggestions) are stubs that return empty data.
 - Statistics read every paper into memory per request (no aggregation queries).
@@ -1722,44 +1706,31 @@ Notable: no TODO. Lives in-process (not a separate worker), so multi-instance de
 
 Purpose: PRISMA 2020 flow numbers, versioned PRISMA report snapshots, and DOCX export.
 
-Files (6): `prisma.controller.ts` (131), `prisma.routes.ts` (20), `prisma.service.ts` (270), `prisma.calculator.ts` (44), `prisma.types.ts` (58), `prisma-report.generator.ts` (633, docx builder).
+Files (7): `prisma.controller.ts`, `prisma.routes.ts`, `prisma.schemas.ts`, `prisma.service.ts`, `prisma.calculator.ts`, `prisma.types.ts`, `prisma-report.generator.ts` (docx builder).
 
-Endpoints (mount `/api/projects/:projectId/prisma`, `requireAuth`, ALL `requireProjectRole('MEMBER')` so REVIEWERs can read/generate):
-- `GET /api/projects/:projectId/prisma/` - live statistics (`calculateLiveStatistics`, not persisted).
-- `POST /api/projects/:projectId/prisma/reports` - body `version?`, `notes?`, `generatedBy?`. Returns 201 with formatted report. (`force` is supported in the service but not exposed by the controller.)
-- `GET /api/projects/:projectId/prisma/reports` - list snapshots, newest first (`totalRecords` = recordsIdentified).
-- `GET /api/projects/:projectId/prisma/reports/latest` - latest snapshot; if `?format=docx` returns DOCX. If no report exists, AUTO-CREATES a `1.0` baseline (`generatedBy: 'System (Baseline)'`) as a GET side effect.
-- `GET /api/projects/:projectId/prisma/reports/latest/docx` - DOCX of latest.
-- `GET /api/projects/:projectId/prisma/reports/:reportId` - snapshot (`?format=docx` also works); null-safe 404 path.
-- `GET /api/projects/:projectId/prisma/reports/:reportId/docx` - DOCX of snapshot (falls back to latest, then to live stats).
-- `POST /api/projects/:projectId/prisma/reports/cleanup` - deletes duplicates (see rules).
+Endpoints (mount `/api/projects/:projectId/prisma`, `requireAuth`; `:projectId` is always the project id). Responses are `{success, data}`; a missing snapshot is a standard 404 `PRISMA_REPORT_NOT_FOUND`:
+- `GET /` - MEMBER. Live statistics (`calculateLiveStatistics`, not persisted).
+- `POST /reports` - LECTURER (OWNER passes; REVIEWER 403). Body (Zod `generateReportSchema`) `version?` (1..20), `notes?` (<=2000), `generatedBy?` (<=200). Returns 201 with the formatted snapshot.
+- `GET /reports` - MEMBER. Snapshots, newest first (`totalRecords` = recordsIdentified).
+- `GET /reports/latest` - MEMBER. Latest snapshot, 404 when none was saved. Reading never creates a snapshot.
+- `GET /reports/latest/docx` - MEMBER. DOCX of the latest snapshot; with none saved, DOCX of the live numbers.
+- `GET /reports/:reportId` and `GET /reports/:reportId/docx` - MEMBER. 404 when the snapshot does not exist (never falls back to another one).
+There is no endpoint that deletes snapshots: they are immutable. DOCX is only served by the `/docx` routes (no `?format=docx` / `Accept` negotiation).
 
-Firestore:
-- `projects/{id}/prismaReports/{reportId}` `{ id, projectId, version, generatedBy, generatedAt, notes, statistics }`.
-- Reads: `projects/{id}/papers` (count aggregations `isDuplicate == true`, `status == ...`, total count), `projects/{id}` (title for DOCX).
+Firestore: `projects/{id}/prismaReports/{reportId}` `{ id, projectId, version, generatedBy, generatedAt, notes, statistics }`.
 
 Model `PrismaStatistics`: `recordsIdentified, duplicatesRemoved, recordsScreenedTitleAbstract, recordsExcludedTitleAbstract, reportsSoughtForRetrieval, reportsNotRetrieved, reportsAssessedForEligibility, reportsExcludedFullText, studiesIncluded`.
 Formatted report nodes: `RecordsIdentified` (side box `DuplicateRecordsRemoved`), `RecordsScreened` (side `RecordsExcluded`), `ReportsSoughtForRetrieval` (side `ReportsNotRetrieved`), `ReportsAssessed` (side `ReportsExcluded`), `included` = `StudiesIncludedInReview`.
 
-Calculation (`calculateLiveStatistics`):
-- identified = count of ALL paper docs (includes duplicates).
-- duplicatesRemoved = count `isDuplicate == true`.
-- screened = identified - duplicates.
-- passedTitleAbstract = count(status SCREENING_FULL_TEXT) + count(status INCLUDED).
-- excludedTitleAbstract = max(0, screened - passedTitleAbstract). This lumps undecided and conflict papers in TA as "excluded" (approximation).
-- reportsSought = passedTitleAbstract; reportsNotRetrieved HARD-CODED 0.
-- reportsAssessed = passedTitleAbstract; reportsExcludedFullText = max(0, assessed - included) (also counts pending FT papers as excluded).
-- included = count(status INCLUDED).
-- Unused queries fetched but ignored: count(status SCREENING_TITLE_ABSTRACT), count(status EXCLUDED).
+Calculation (`PrismaCalculator.fromPapers`, one read of the project's papers with `select` of the fields below):
+- identified = all paper docs. duplicatesRemoved = papers with `status == DUPLICATE` or `isDuplicate == true` (same rule as the paper pool). screened = identified - duplicates.
+- excludedTitleAbstract = `EXCLUDED` papers whose `screeningStage` is not `FULL_TEXT`. excludedFullText = `EXCLUDED` with `screeningStage == FULL_TEXT`. Undecided papers are not counted as excluded.
+- reportsSought = `SCREENING_FULL_TEXT` + `INCLUDED` + excludedFullText. reportsNotRetrieved = `SCREENING_FULL_TEXT` papers with no full text (`pdfUrl` or `pdf.storagePath`). reportsAssessed = sought - notRetrieved. included = `INCLUDED`.
+- A review in progress does not balance (undecided papers are neither excluded nor included).
 
-Versioning:
-- `generateReport`: if no `force` and the latest snapshot has identical 9 statistics, returns the existing snapshot (no new version). Otherwise version = latest + 0.1 (formatted to 1 decimal), first version `'1.0'`, or caller-supplied `version` (not validated).
-- Version is stored as string.
+Versioning: `generateReport` saves nothing and returns the latest snapshot when all 9 numbers equal the latest snapshot's. Otherwise version = caller's `version`, or latest + 0.1 (`'1.0'` first).
 
-Rules / gaps:
-- `cleanupDuplicateReports`: ordered by `generatedAt asc`, keeps index 0 (OLDEST) and deletes all others (including the latest). Likely the reverse of the intent (cross-cutting #6).
-- Exclusion reasons breakdown is empty (`reasons`/`breakdown` not populated); PRISMA node breakdowns not computed. Study-selection exclusion reasons (`studySelectionExclusionReasons`) are not used here.
-- DOCX percentages are computed against `max(1, recordsIdentified)`.
+Gaps: exclusion reasons breakdown is empty (`reasons`/`breakdown` not populated; `studySelectionExclusionReasons` unused). `screeningStage` is the stage of the last vote, so a paper excluded by conflict resolution is classified by that stage. DOCX percentages are computed against `max(1, recordsIdentified)`.
 
 #### 11. quality-assessment
 
@@ -1912,7 +1883,6 @@ Files (8): `study-selection.controller.ts` (459), `study-selection.service.ts` (
 Endpoints (mount `/api/study-selection`, router-level `requireAuth`, `:processId` = `sp_{projectId}`; authorization = project membership only, no role check):
 - `GET /api/study-selection/:processId` - process summary (status, statistics).
 - `POST /api/study-selection/:processId/start` and `/complete` - sets project `studySelection` `status` 1 / 2.
-- `GET /api/study-selection/:processId/phase-status`
 - `GET /api/study-selection/:processId/eligible-papers`
 - `GET /api/study-selection/:processId/included-papers`
 - `GET /api/study-selection/:processId/statistics` - counts per status (included, excluded, conflict, in screening).
@@ -2006,7 +1976,7 @@ Rules / gaps:
 | Quality criteria (strategy/checklists/criteria) | MEMBER | OWNER | locked once scoring starts |
 | Quality assign, resolve, auto-resolve, start, complete, leader dashboard, CSV export | OWNER | OWNER | complete needs all papers resolved (or `force`) |
 | Quality scoring (decisions) | MEMBER (own only) | assigned REVIEWER only | OWNER is refused (not assigned); blind assessment |
-| PRISMA live/report | MEMBER | MEMBER (incl. REVIEWER) | cleanup deletes latest |
+| PRISMA live/report | MEMBER | read: MEMBER; save snapshot: LECTURER | |
 | Semantic Scholar search | LECTURER | - | |
 | Synthesis themes/evidence | MEMBER | LECTURER | |
 | Protocol | MEMBER | OWNER | |
