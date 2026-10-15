@@ -218,7 +218,8 @@ export class PicocSuggestionService {
       promptVersion: PICOC_SUGGESTION_PROMPT_VERSION,
     };
 
-    logger.info({
+    // AI failures are logged at warn level with their reason code (never the prompt or response text).
+    logger[fallbackReason ? 'warn' : 'info']({
       projectId,
       component: request.component,
       mode: request.mode,
