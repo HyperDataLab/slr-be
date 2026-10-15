@@ -155,7 +155,8 @@ const phaseNumber = (stage: ScreeningDecision['stage']): number => stage === 'FU
 const isAdministratorReviewer = (projectRole: unknown, globalRole: unknown): boolean => {
   const normalizedProjectRole = String(projectRole ?? '').trim().toUpperCase();
   const normalizedGlobalRole = String(globalRole ?? '').trim().toUpperCase();
-  return ['OWNER', 'ADMIN', '1'].includes(normalizedProjectRole) || normalizedGlobalRole === 'ADMIN';
+  return ['OWNER', 'ADMIN', 'LEADER', 'PROJECT_LEADER', 'LEAD_REVIEWER', '1'].includes(normalizedProjectRole)
+    || normalizedGlobalRole === 'ADMIN';
 };
 
 export class StudySelectionService {
@@ -197,6 +198,38 @@ export class StudySelectionService {
     const assignments: Assignment[] = assignmentsSnapshot.docs.map((doc: QueryDocumentSnapshot) => ({
       ...(doc.data() as Assignment),
       id: doc.id,
+    }));
+
+    // Reconcile persisted paper status from human votes. Older runs could leave
+    // AI-created conflicts behind, or clear the conflict flag without advancing
+    // a unanimous human decision to the next stage. AI suggestions are not votes.
+    await Promise.all(papers.map(async (paper) => {
+      const stage = paper.screeningStage || 'TITLE_ABSTRACT';
+      const humanVotes = (await this.getDecisions(projectId, paper.id))
+        .filter((decision) => decision.stage === stage)
+        .map((decision) => decision.decision);
+      const humanConflict = humanVotes.length >= 2 && (
+        humanVotes.includes('UNCERTAIN') ||
+        (humanVotes.includes('INCLUDE') && humanVotes.includes('EXCLUDE'))
+      );
+      const allInclude = humanVotes.length >= 2 && humanVotes.every((vote) => vote === 'INCLUDE');
+      const allExclude = humanVotes.length >= 2 && humanVotes.every((vote) => vote === 'EXCLUDE');
+      const nextStatus = allInclude
+        ? stage === 'TITLE_ABSTRACT' ? 'SCREENING_FULL_TEXT' : 'INCLUDED'
+        : allExclude
+          ? 'EXCLUDED'
+          : paper.status;
+      const nextConflict = Boolean(paper.conflictResolvedBy) ? false : humanConflict;
+
+      if (paper.status !== nextStatus || Boolean(paper.isConflict) !== nextConflict) {
+        paper.isConflict = nextConflict;
+        paper.status = nextStatus;
+        await projectRef.collection('papers').doc(paper.id).update({
+          isConflict: nextConflict,
+          status: nextStatus,
+          updatedAt: new Date().toISOString(),
+        });
+      }
     }));
 
     const assignedReviewerIds: string[] = Array.from(new Set(assignments.flatMap((assignment: Assignment) => {
@@ -303,9 +336,19 @@ export class StudySelectionService {
     includeDecisions = true,
     phase: ScreeningDecision['stage'] = 'TITLE_ABSTRACT',
   ) {
-    const rawDecisions = includeDecisions
-      ? await this.getDecisions(paper.projectId, paper.id)
-      : [];
+    const aiAnalysisRef = db
+      .collection('projects')
+      .doc(paper.projectId)
+      .collection('papers')
+      .doc(paper.id)
+      .collection('aiAnalysis')
+      .doc(phase === 'FULL_TEXT' ? '1' : '0');
+    const [rawDecisions, aiAnalysisDoc] = await Promise.all([
+      includeDecisions ? this.getDecisions(paper.projectId, paper.id) : Promise.resolve([]),
+      aiAnalysisRef.get(),
+    ]);
+    const aiRecommendation = aiAnalysisDoc.exists ? aiAnalysisDoc.data()?.recommendation : null;
+    const aiReviewSubmitted = [0, 1, 2, '0', '1', '2'].includes(aiRecommendation);
 
     const assignedReviewersList = [
       ...((paper.assignedReviewers || []) as Array<{
@@ -315,30 +358,8 @@ export class StudySelectionService {
         decision?: string;
       }>),
     ];
-    const assignedReviewerIds = new Set(
-      assignedReviewersList.map((reviewer) => String(reviewer.reviewerId || '')),
-    );
-
-
-    // Ensure any reviewer who submitted a decision is recognized in assignedReviewers
-    for (const d of rawDecisions) {
-      if (!assignedReviewerIds.has(d.reviewerId)) {
-        assignedReviewersList.push({
-          reviewerId: d.reviewerId,
-          reviewerName: d.reviewerId,
-          reviewerEmail: '',
-          decision:
-            d.decision === 'INCLUDE'
-              ? 'Include'
-              : d.decision === 'EXCLUDE'
-                ? 'Exclude'
-                : 'Pending',
-        });
-        assignedReviewerIds.add(d.reviewerId);
-      }
-    }
     const decisions = rawDecisions;
-    const status = mapPaperSelectionStatus(paper);
+    const status = mapPaperSelectionStatusForPhase(paper, phase);
     const finalDecision =
       paper.status === 'INCLUDED' || (paper.status === 'SCREENING_FULL_TEXT' && paper.conflictResolvedBy)
         ? 0
@@ -347,14 +368,18 @@ export class StudySelectionService {
           : null;
     const statusText =
       status === 1
-        ? 'Included'
+        ? (phase === 'TITLE_ABSTRACT' && paper.status === 'SCREENING_FULL_TEXT'
+          ? 'Passed to Full Text'
+          : 'Included')
         : status === 2
           ? 'Excluded'
           : status === 3
             ? 'Conflict'
             : status === 4
               ? 'Resolved'
-              : 'Pending';
+              : (phase === 'FULL_TEXT' && paper.status === 'SCREENING_FULL_TEXT'
+                ? 'Awaiting Full Text Review'
+                : 'Pending');
 
     return {
       id: paper.id,
@@ -409,6 +434,7 @@ export class StudySelectionService {
         comment: decision.comment || null,
         decidedAt: decision.updatedAt || decision.createdAt,
       })),
+      aiReviewSubmitted,
       resolution: paper.conflictResolvedBy
         ? {
             id: `${paper.id}_resolution`,
@@ -723,8 +749,13 @@ export class StudySelectionService {
     phase: ScreeningDecision['stage'] = 'TITLE_ABSTRACT',
   ) {
     const context = await this.loadContext(processId, userId, isGlobalAdmin);
-    const totalPapers = context.assignedPapers.length;
-    const statuses = await Promise.all(context.assignedPapers.map(async (paper) => {
+    const phasePapers = phase === 'FULL_TEXT'
+      ? context.assignedPapers.filter((paper) =>
+          paper.status === 'SCREENING_FULL_TEXT' || paper.status === 'INCLUDED' || paper.screeningStage === 'FULL_TEXT',
+        )
+      : context.assignedPapers;
+    const totalPapers = phasePapers.length;
+    const statuses = await Promise.all(phasePapers.map(async (paper) => {
       const response = await this.toPaperResponse(processId, paper, true, phase);
       return response.status;
     }));
@@ -747,7 +778,10 @@ export class StudySelectionService {
 
   async getProcess(processId: string, userId: string, isGlobalAdmin: boolean) {
     const context = await this.loadContext(processId, userId, isGlobalAdmin);
-    const statistics = await this.getStatistics(processId, userId, isGlobalAdmin);
+    const [titleAbstractStatistics, fullTextStatistics] = await Promise.all([
+      this.getStatistics(processId, userId, isGlobalAdmin, 'TITLE_ABSTRACT'),
+      this.getStatistics(processId, userId, isGlobalAdmin, 'FULL_TEXT'),
+    ]);
     const createdAt = String(context.project.createdAt || new Date().toISOString());
     const modifiedAt = String(context.project.updatedAt || createdAt);
 
@@ -767,9 +801,9 @@ export class StudySelectionService {
       statusText,
       createdAt,
       modifiedAt,
-      screenedStudy: statistics.includedCount + statistics.excludedCount,
-      studyToScreen: statistics.totalPapers,
-      phaseStatistics: { titleAbstract: statistics, fullText: statistics },
+      screenedStudy: titleAbstractStatistics.includedCount + titleAbstractStatistics.excludedCount,
+      studyToScreen: titleAbstractStatistics.totalPapers,
+      phaseStatistics: { titleAbstract: titleAbstractStatistics, fullText: fullTextStatistics },
       isHaveCriteria: false,
     };
   }
@@ -793,6 +827,15 @@ export class StudySelectionService {
 
   async completeProcess(processId: string, userId: string, isGlobalAdmin: boolean) {
     const context = await this.loadContext(processId, userId, isGlobalAdmin);
+    const unresolvedPapers = context.assignedPapers.filter(
+      (paper) => paper.isConflict || !['INCLUDED', 'EXCLUDED'].includes(paper.status),
+    );
+    if (unresolvedPapers.length > 0) {
+      throw new ConflictError(
+        `Study selection cannot be completed while ${unresolvedPapers.length} assigned paper(s) remain unresolved`,
+        'SCREENING_INCOMPLETE',
+      );
+    }
     const now = new Date().toISOString();
     await db.collection('projects').doc(context.projectId).set(
       {
@@ -1013,12 +1056,6 @@ export class StudySelectionService {
       .collection('aiAnalysis')
       .doc(String(phase))
       .set(aiAnalysisData, { merge: true });
-
-    await this.screeningService.reconcileAiDecision(
-      context.projectId,
-      paperId,
-      phase === 1 ? 'FULL_TEXT' : 'TITLE_ABSTRACT',
-    );
 
     return aiAnalysisData;
   }

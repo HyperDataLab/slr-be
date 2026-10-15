@@ -187,7 +187,11 @@ export class StudySelectionController {
         isGlobalAdmin(req),
         Number(req.query.phase) === 1 ? 'FULL_TEXT' : 'TITLE_ABSTRACT',
       );
-      res.status(200).json(success(data));
+      const phase = Number(req.query.phase) === 1 ? 1 : 0;
+      const myDecision = data.decisions.find(
+        (decision) => decision.reviewerId === req.user!.uid && decision.phase === phase,
+      ) || null;
+      res.status(200).json(success({ ...data, myDecision }));
     } catch (error) {
       next(error);
     }
@@ -409,7 +413,9 @@ export class StudySelectionController {
         isGlobalAdmin(req),
       );
       const submittedDecision =
-        data.decisions.find((d) => d.reviewerId === req.user!.uid) ||
+        data.decisions.find(
+          (d) => d.reviewerId === req.user!.uid && d.phase === (phase === 'FULL_TEXT' ? 1 : 0),
+        ) ||
         data.decisions[data.decisions.length - 1] ||
         null;
       res.status(201).json(success(submittedDecision, 'Screening decision submitted'));

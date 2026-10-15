@@ -22,8 +22,8 @@ const statsController = new PaperStatisticsController();
 router.use(requireAuth);
 
 router.get('/', requireProjectRole('MEMBER'), validate(listPapersQuerySchema), controller.list);
-router.post('/', requireProjectRole('LECTURER'), validate(createPaperSchema), controller.create);
-router.post('/import', requireProjectRole('LECTURER'), validate(importPapersBatchSchema), controller.importBatch);
+router.post('/', requireProjectRole('OWNER'), validate(createPaperSchema), controller.create);
+router.post('/import', requireProjectRole('OWNER'), validate(importPapersBatchSchema), controller.importBatch);
 router.get('/papers-with-candidates', requireProjectRole('MEMBER'), candidateController.getPapersWithCandidates);
 
 // Paper Statistics endpoints
@@ -40,7 +40,7 @@ router.get('/data-quality', requireProjectRole('MEMBER'), statsController.getDat
 
 router.get('/:paperId/fulltext-markdown', requireProjectRole('MEMBER'), controller.getFullTextMarkdown);
 router.get('/:paperId', requireProjectRole('MEMBER'), controller.getById);
-router.post('/:paperId/pdf', requireProjectRole('LECTURER'), upload.single('file'), controller.uploadPdf);
+router.post('/:paperId/pdf', requireProjectRole('OWNER'), upload.single('file'), controller.uploadPdf);
 router.delete('/:paperId', requireProjectRole('OWNER'), controller.delete);
 
 export default router;

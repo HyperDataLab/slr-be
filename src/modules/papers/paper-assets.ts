@@ -19,14 +19,13 @@ export interface PaperAsset {
   fileName: string;
 }
 
+const metadataCache = new Map<string, { expiresAt: number; value: Promise<PaperBibliography> }>();
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 1000;
 const METADATA_FIELDS = [
   'title', 'normalizedTitle', 'abstract', 'authors', 'doi', 'normalizedDoi',
   'year', 'journal', 'source',
 ] as const;
-
-const metadataCache = new Map<string, { expiresAt: number; value: Promise<PaperBibliography> }>();
-const CACHE_TTL_MS = 10 * 60 * 1000;
-const CACHE_MAX_ENTRIES = 1000;
 
 function slug(value: string): string {
   return value
@@ -215,7 +214,20 @@ export async function removePaperAsset(file?: PaperAsset): Promise<void> {
 async function loadPaperMetadata(file: PaperAsset): Promise<PaperBibliography> {
   const existing = metadataCache.get(file.publicId);
   if (existing && existing.expiresAt > Date.now()) return existing.value;
-  const url = cloudinary.url(file.publicId, { resource_type: 'raw', secure: true });
+  // Build the URL from the trusted public ID, but retain the numeric Cloudinary
+  // version so processed Markdown resolves to the exact immutable asset.
+  let version: number | undefined;
+  if (file.url) {
+    try {
+      const match = new URL(file.url).pathname.match(/\/v(\d+)\//);
+      if (match) version = Number(match[1]);
+    } catch { /* Older records may contain a non-URL placeholder. */ }
+  }
+  const url = cloudinary.url(file.publicId, {
+    resource_type: 'raw',
+    secure: true,
+    ...(version ? { version } : {}),
+  });
   const value = axios.get<string>(url, {
     responseType: 'text',
     timeout: 20000,
@@ -233,10 +245,37 @@ async function loadPaperMetadata(file: PaperAsset): Promise<PaperBibliography> {
 
 /** Legacy Firestore papers without metadataFile continue to read as before. */
 export async function hydratePaper<T extends object>(paper: T): Promise<T & PaperBibliography> {
+  const record = paper as T & Partial<PaperBibliography> & {
+    metadataFile?: PaperAsset;
+    pdfFileName?: string;
+    pdf?: { fileName?: string };
+  };
+  // Bibliography is stored inline for new and updated papers; only legacy records
+  // without it need to fetch the Markdown asset.
+  if (typeof record.title === 'string' && record.title.trim() && Array.isArray(record.authors)) {
+    return paper as T & PaperBibliography;
+  }
   const file = (paper as T & { metadataFile?: PaperAsset }).metadataFile;
   if (!file) return paper as T & PaperBibliography;
-  const metadata = await loadPaperMetadata(file);
-  return { ...paper, ...metadata };
+  try {
+    const metadata = await loadPaperMetadata(file);
+    return { ...paper, ...metadata };
+  } catch (error) {
+    logger.warn({ err: error, publicId: file.publicId }, 'Paper metadata asset unavailable; using Firestore fallback');
+    const fallbackTitle = record.title || record.pdfFileName || record.pdf?.fileName || 'Metadata unavailable';
+    return {
+      ...paper,
+      title: fallbackTitle,
+      normalizedTitle: record.normalizedTitle || '',
+      abstract: record.abstract || '',
+      authors: Array.isArray(record.authors) ? record.authors : [],
+      doi: record.doi,
+      normalizedDoi: record.normalizedDoi,
+      year: record.year,
+      journal: record.journal || '',
+      source: record.source || 'MANUAL',
+    } as T & PaperBibliography;
+  }
 }
 
 export async function hydratePapers<T extends object>(papers: T[]): Promise<Array<T & PaperBibliography>> {

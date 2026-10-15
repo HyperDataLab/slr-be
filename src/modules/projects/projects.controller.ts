@@ -285,7 +285,7 @@ export class ProjectsController {
         return {
           userId: m.userId || m.id,
           projectId,
-          role: role === 'OWNER' ? 1 : role === 'LECTURER' ? 2 : role === 'REVIEWER' ? 3 : 0,
+          role: role === 'OWNER' ? 1 : role === 'REVIEWER' ? 3 : 0,
           roleText: role || 'UNKNOWN',
           joinedAt: m.joinedAt || new Date().toISOString(),
           userName: m.userName || m.username || m.email?.split('@')[0] || 'User',
@@ -358,7 +358,6 @@ export class ProjectsController {
       const roleNumberMap: Record<string, number> = {
         OWNER: 1,
         ADMIN: 1,
-        LECTURER: 2,
         REVIEWER: 3,
       };
       res.status(200).json({

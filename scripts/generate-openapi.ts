@@ -28,7 +28,7 @@ for (const match of rootSource.matchAll(/import\s+([\s\S]*?)\s+from\s+['"](\.[^'
 const paths = new Map<string, Record<string, unknown>>();
 const tagForPath = (routePath: string) => {
   const under = (prefix: string) => routePath === prefix || routePath.startsWith(`${prefix}/`);
-  if (under('/agent/v1') || under('/admin/agents') || /^\/projects\/\{[^/]+\}\/agents(?:\/|$)/.test(routePath)) return 'AI Agents';
+  if (under('/agent/v1') || under('/admin/agents') || /^\/projects\/\{[^/]+\}\/(?:agents|ai-review)(?:\/|$)/.test(routePath)) return 'AI Agents';
   if (under('/auth') || under('/users') || under('/invitations') || under('/notifications')) return 'Accounts & Access';
   const projectResource = routePath.match(/^\/projects?\/\{[^/]+\}\/([^/]+)/)?.[1];
   if (projectResource === 'papers') return 'Papers & Full Text';
@@ -53,7 +53,7 @@ const tagForPath = (routePath: string) => {
 };
 
 const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
-  const routePattern = /\b(router|[A-Za-z][A-Za-z0-9]*Router|adminAgentRoutes|projectAgentRoutes|externalAgentRoutes)\.(get|post|put|patch|delete|options|head)\s*\(\s*['"`]([^'"`]+)['"`]/g;
+  const routePattern = /\b(router|[A-Za-z][A-Za-z0-9]*Router|adminAgentRoutes|projectAgentRoutes|reviewerAgentRoutes|externalAgentRoutes)\.(get|post|put|patch|delete|options|head)\s*\(\s*['"`]([^'"`]+)['"`]/g;
   for (const match of source.matchAll(routePattern)) {
     if (onlyRouter && match[1] !== onlyRouter) continue;
     const method = match[2];
@@ -62,12 +62,105 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
     const operations = paths.get(openApiPath) || {};
     const currentMarkdown = method === 'get' && openApiPath.endsWith('/papers/{paperId}/fulltext-markdown');
     const agentTaskList = method === 'get' && openApiPath === '/agent/v1/tasks';
+    const agentTaskDetail = method === 'get' && openApiPath === '/agent/v1/tasks/{taskId}';
+    const agentTaskMarkdown = method === 'get' && openApiPath === '/agent/v1/tasks/{taskId}/markdown';
+    const agentTaskResult = method === 'post' && openApiPath === '/agent/v1/tasks/{taskId}/result';
+    const reviewerTaskCreate = method === 'post' && /\/ai-review\/agents\/\{agentId\}\/tasks$/.test(openApiPath);
+    const ownerScreeningAccess = method === 'post' && /\/agents\/\{agentId\}\/screening-access$/.test(openApiPath);
+    const ownerScreeningTask = method === 'post' && /\/agents\/\{agentId\}\/screening-tasks$/.test(openApiPath);
+    const ownerScreeningTaskDelete = method === 'delete' && openApiPath === '/projects/{projectId}/agents/{agentId}/tasks/{taskId}';
+    const reviewerTaskDelete = method === 'delete' && openApiPath === '/projects/{projectId}/ai-review/agents/{agentId}/tasks/{taskId}';
+    const ownerScreeningToken = method === 'get' && openApiPath === '/projects/{projectId}/agents/{agentId}/token';
     operations[method] = {
       tags: [tagForPath(openApiPath)],
       summary: currentMarkdown ? 'Get the current GROBID full-text Markdown'
-        : agentTaskList ? 'List project-scoped agent tasks with paper metadata'
+        : agentTaskList ? 'List project-scoped agent screening tasks by review stage'
+          : agentTaskDetail ? 'Get a stage-specific screening task and review context'
+            : agentTaskMarkdown ? 'Get full-text Markdown for a Full Text screening task'
+              : agentTaskResult ? 'Submit an advisory screening recommendation'
+                : reviewerTaskCreate ? 'Create a stage-specific AI screening task for an assigned paper'
+                  : ownerScreeningAccess ? 'Connect an AI agent for project-scoped advisory screening'
+                    : ownerScreeningTask ? 'Create a project leader AI screening task'
+                    : ownerScreeningTaskDelete ? 'Remove a pending project leader AI screening task'
+                      : reviewerTaskDelete ? 'Remove a pending reviewer-owned AI task'
+                        : ownerScreeningToken ? 'Get the active project screening agent token'
           : `${method.toUpperCase()} ${openApiPath}`,
-      ...(agentTaskList ? { description: 'Returns paginated assigned tasks, paper bibliographic summaries, and shared project review criteria. Fetch full-text Markdown separately only when needed.' } : {}),
+      ...(agentTaskList ? {
+        description: 'Returns paginated tasks scoped to the agent token, including paper title, abstract, and keywords (string array or null when unavailable). Optional stage=TITLE_ABSTRACT|FULL_TEXT filters tasks by round. Round 1 treats insufficient summary evidence as unclear; Round 2 requires completed full-text evidence. AI recommendations are advisory and never count as human votes.',
+        parameters: [
+          { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 } },
+          { name: 'cursor', in: 'query', required: false, schema: { type: 'string', description: 'Cursor returned for this project/reviewer scope and stage filter.' } },
+          { name: 'stage', in: 'query', required: false, schema: { type: 'string', enum: ['TITLE_ABSTRACT', 'FULL_TEXT'] } },
+        ],
+      } : {}),
+      ...(agentTaskDetail ? { description: 'Returns protocol snapshot, paper title, abstract, keywords (string array or null), and reviewPolicy. At TITLE_ABSTRACT, use only title/abstract/known keywords and treat insufficient evidence as unclear. Fetch Markdown only for FULL_TEXT. Returns 409 TASK_STAGE_INACTIVE for a pending task after the paper moves to another stage.' } : {}),
+      ...(agentTaskMarkdown ? { description: 'Returns Markdown only for a FULL_TEXT screening task with a COMPLETED source revision. PENDING/PROCESSING returns 202 with Retry-After; PARTIAL or unavailable content returns 409 FULLTEXT_UNAVAILABLE. TITLE_ABSTRACT tasks receive 409 FULLTEXT_STAGE_REQUIRED.' } : {}),
+      ...(agentTaskResult ? { description: 'Accepts only canonical stage-specific recommendations and stores them as ADVISORY_RECOMMENDATION with consensusEligible=false. Round 1 rejects INCLUDE. Round 2 waits during PENDING/PROCESSING, rejects conclusions for PARTIAL content, and permits only UNCERTAIN when full text is failed or unavailable. Does not create or change a human screening vote.' } : {}),
+      ...(reviewerTaskCreate ? { description: 'Create a screening recommendation task for a paper assigned to the authenticated reviewer. The paper must still be in the requested stage. FULL_TEXT tasks require Title & Abstract eligibility and an attached PDF; completed extraction must have a COMPLETED full-text source.' } : {}),
+      ...(ownerScreeningAccess ? { description: 'Connect an agent to the project-owner screening workspace and issue a project-scoped token with screening:leader capability. This capability is separate from extraction:leader and cannot access reviewer-owned tasks.' } : {}),
+      ...(ownerScreeningTask ? { description: 'Create an advisory screening task for a project paper at the requested active stage. The task has no reviewerId and its result is never a human vote or quorum input. FULL_TEXT requires an attached PDF and a COMPLETED Markdown source if extraction has completed.' } : {}),
+      ...(ownerScreeningTaskDelete ? { description: 'Delete only a project-scoped screening task with ASSIGNED status and no submitted result. Reviewer-owned and completed tasks cannot be deleted through this endpoint.' } : {}),
+      ...(reviewerTaskDelete ? { description: 'Delete a task owned by the authenticated reviewer. Completed tasks cannot be removed.' } : {}),
+      ...(ownerScreeningToken ? { description: 'Return the active project-scoped agent token only when the authenticated project owner has screening:leader capability. Round 1 and Round 2 share this token; task stage determines the round.' } : {}),
+      ...(reviewerTaskCreate ? {
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['paperId'],
+                properties: {
+                  paperId: { type: 'string', minLength: 1, maxLength: 160 },
+                  stage: { type: 'string', enum: ['TITLE_ABSTRACT', 'FULL_TEXT'], default: 'TITLE_ABSTRACT' },
+                  taskKind: { type: 'string', enum: ['screening', 'extraction'], default: 'screening' },
+                  instructions: { type: 'string', maxLength: 5000 },
+                },
+                additionalProperties: false,
+              },
+            },
+          },
+        },
+      } : {}),
+      ...(ownerScreeningTask ? {
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['paperId'],
+                properties: {
+                  paperId: { type: 'string', minLength: 1, maxLength: 160 },
+                  stage: { type: 'string', enum: ['TITLE_ABSTRACT', 'FULL_TEXT'], default: 'TITLE_ABSTRACT' },
+                  taskKind: { type: 'string', enum: ['screening'], default: 'screening' },
+                  instructions: { type: 'string', maxLength: 5000 },
+                },
+                additionalProperties: false,
+              },
+            },
+          },
+        },
+      } : {}),
+      ...(agentTaskResult ? {
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['decision', 'reasoning'],
+                properties: {
+                  decision: { type: 'string', minLength: 1, maxLength: 100, description: 'Stage-specific canonical recommendations only. TITLE_ABSTRACT: ADVANCE_TO_FULL_TEXT, EXCLUDE, UNCERTAIN. FULL_TEXT: INCLUDE, EXCLUDE, UNCERTAIN. INCLUDE is not a TITLE_ABSTRACT alias.' },
+                  reasoning: { type: 'string', minLength: 1, maxLength: 16000 },
+                  data: { type: 'object', additionalProperties: true },
+                },
+                additionalProperties: false,
+              },
+            },
+          },
+        },
+      } : {}),
       security: openApiPath.startsWith('/public/') ? [{ publicApiKey: [] }] : openApiPath.startsWith('/agent/v1/') ? [{ agentToken: [] }] : [{ bearerAuth: [] }],
       responses: currentMarkdown ? {
         '202': { description: 'Extraction is pending; retry after the indicated delay' },
@@ -76,6 +169,37 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
         '403': { description: 'Forbidden' },
         '404': { description: 'Paper or PDF not found' },
         '409': { description: 'Extraction failed or full-text Markdown is unavailable' },
+      } : reviewerTaskCreate ? {
+        '201': { description: 'Stage-specific advisory task created' },
+        '400': { description: 'Invalid task input or review stage' },
+        '401': { description: 'Unauthorized' },
+        '403': { description: 'Paper is not assigned to this reviewer' },
+        '404': { description: 'Paper or project not found' },
+        '409': { description: 'TASK_STAGE_INACTIVE, FULLTEXT_STAGE_NOT_READY, FULLTEXT_NOT_AVAILABLE, FULLTEXT_UNAVAILABLE, or agent access disabled' },
+      } : agentTaskDetail ? {
+        '200': { description: 'Stage-specific task context' },
+        '401': { description: 'Unauthorized' },
+        '404': { description: 'Task is outside this agent token scope' },
+        '409': { description: 'TASK_STAGE_INACTIVE' },
+      } : agentTaskResult ? {
+        '200': { description: 'Advisory recommendation saved; no human vote is created' },
+        '400': { description: 'Invalid stage-specific decision or result body' },
+        '401': { description: 'Unauthorized' },
+        '404': { description: 'Task is outside this agent token scope' },
+        '409': { description: 'Task already completed, TASK_STAGE_INACTIVE, FULLTEXT_PROCESSING, FULLTEXT_UNAVAILABLE, or wrong task kind' },
+      } : agentTaskMarkdown ? {
+        '200': { description: 'Full-text Markdown body' },
+        '202': { description: 'Extraction is pending; retry after Retry-After' },
+        '401': { description: 'Unauthorized' },
+        '404': { description: 'Task, paper, or PDF not found' },
+        '409': { description: 'FULLTEXT_STAGE_REQUIRED or PARTIAL/failed/unavailable full-text content (FULLTEXT_UNAVAILABLE)' },
+        '502': { description: 'Markdown asset could not be retrieved' },
+      } : ownerScreeningTaskDelete || reviewerTaskDelete ? {
+        '204': { description: 'Pending AI screening task removed' },
+        '401': { description: 'Unauthorized' },
+        '403': { description: 'No access to this project or agent task scope' },
+        '404': { description: 'Task not found in this project scope' },
+        '409': { description: 'Only pending tasks without a submitted result can be removed' },
       } : {
         '200': { description: 'Successful response' },
         '400': { description: 'Bad request' },
@@ -91,7 +215,7 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
 for (const match of rootSource.matchAll(/router\.use\(\s*(?:['"]([^'"]+)['"]\s*,\s*)?([A-Za-z][A-Za-z0-9]*)/g)) {
   const prefix = match[1] || '';
   const file = imports.get(match[2]);
-  if (file) addRoutes(fs.readFileSync(file, 'utf8'), prefix, ['adminAgentRoutes', 'projectAgentRoutes', 'externalAgentRoutes'].includes(match[2]) ? match[2] : undefined);
+  if (file) addRoutes(fs.readFileSync(file, 'utf8'), prefix, ['adminAgentRoutes', 'projectAgentRoutes', 'reviewerAgentRoutes', 'externalAgentRoutes'].includes(match[2]) ? match[2] : undefined);
 }
 
 addRoutes(rootSource, '');
@@ -108,7 +232,7 @@ const document = {
   components: {
     securitySchemes: {
       bearerAuth: { type: 'http', scheme: 'bearer', description: 'Firebase user access token' },
-      agentToken: { type: 'http', scheme: 'bearer', description: 'Per-agent, per-project token generated when a project leader connects an agent' },
+      agentToken: { type: 'http', scheme: 'bearer', description: 'Per-agent, per-project, per-reviewer token from the reviewer AI workspace; leader extraction credentials use a separate capability' },
       publicApiKey: { type: 'apiKey', in: 'header', name: 'X-API-Key' },
     },
   },
