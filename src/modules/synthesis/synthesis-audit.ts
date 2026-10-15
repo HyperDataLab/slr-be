@@ -1,6 +1,7 @@
-import { logger } from '../../config/logger.js';
+import { createLogger } from '../../config/logger.js';
 import { AuditService } from '../audit/audit.service.js';
 
+const logger = createLogger('SYNTHESIS');
 const audit = new AuditService();
 
 const SYNTHESIS_RESOURCE = 'Synthesis';
