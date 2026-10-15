@@ -46,6 +46,21 @@ describe('PICOC Wizard canonical data schema', () => {
     expect(picocWizardDataSchema.safeParse(withQuestionType).success).toBe(false);
   });
 
+  it('rejects omitted required fields and null where canonical values must be strings or arrays', () => {
+    const { language: _language, ...withoutLanguage } = validData();
+    expect(picocWizardDataSchema.safeParse(withoutLanguage).success).toBe(false);
+
+    expect(picocWizardDataSchema.safeParse({
+      ...validData(),
+      researchTopic: null,
+    }).success).toBe(false);
+
+    expect(picocWizardDataSchema.safeParse({
+      ...validData(),
+      picoc: { ...validData().picoc, population: null },
+    }).success).toBe(false);
+  });
+
   it('bounds strings, term counts, question counts, and question text', () => {
     expect(picocWizardDataSchema.safeParse({
       ...validData(),

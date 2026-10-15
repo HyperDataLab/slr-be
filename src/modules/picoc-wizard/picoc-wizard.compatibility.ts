@@ -18,6 +18,7 @@ const recordOf = (value: unknown): LegacyRecord | undefined =>
  * The current AI setup stores one scalar string per component; the protocol stores arrays.
  */
 const termsFromLegacy = (value: unknown, fieldName: string): string[] => {
+  // Legacy null, omitted, and empty scalar fields all display as an empty form value.
   if (value === undefined || value === null || value === '') return [];
   if (typeof value === 'string') return [value];
   if (Array.isArray(value) && value.every((term) => typeof term === 'string')) return [...value];
@@ -99,7 +100,11 @@ export const mapLegacyWizardSources = ({
 };
 
 /** Legacy projections for use by a later compatibility service; timestamps remain writer-owned. */
-export const mapWizardToLegacySetupDetails = (wizard: PicocWizardData) => ({
+export const mapWizardToLegacySetupDetails = (
+  wizard: PicocWizardData,
+  existingDetails: LegacyRecord,
+) => ({
+  ...existingDetails,
   researchTopic: wizard.researchTopic,
   researchObjective: wizard.researchObjective,
   domain: wizard.domain,
@@ -114,18 +119,27 @@ export const mapWizardToLegacySetupDetails = (wizard: PicocWizardData) => ({
   researchQuestions: wizard.researchQuestions.map(({ id, questionText }) => ({ id, questionText })),
 });
 
-export const mapWizardToLegacyProtocol = (wizard: PicocWizardData) => ({
-  pico: {
-    population: [...wizard.picoc.population],
-    intervention: [...wizard.picoc.intervention],
-    comparison: [...wizard.picoc.comparator],
-    outcome: [...wizard.picoc.outcome],
-    context: [...wizard.picoc.context],
-  },
-  researchQuestions: wizard.researchQuestions.map(({ id, questionText }, index) => ({
-    id: id || `rq_${index + 1}`,
-    code: `RQ${index + 1}`,
-    question: questionText,
-    rationale: '',
-  })),
-});
+export const mapWizardToLegacyProtocol = (
+  wizard: PicocWizardData,
+  existingProtocol: LegacyRecord,
+) => {
+  const existingPicoc = recordOf(existingProtocol.pico) ?? {};
+
+  return {
+    ...existingProtocol,
+    pico: {
+      ...existingPicoc,
+      population: [...wizard.picoc.population],
+      intervention: [...wizard.picoc.intervention],
+      comparison: [...wizard.picoc.comparator],
+      outcome: [...wizard.picoc.outcome],
+      context: [...wizard.picoc.context],
+    },
+    researchQuestions: wizard.researchQuestions.map(({ id, questionText }, index) => ({
+      id: id || `rq_${index + 1}`,
+      code: `RQ${index + 1}`,
+      question: questionText,
+      rationale: '',
+    })),
+  };
+};

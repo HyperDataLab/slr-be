@@ -84,7 +84,10 @@ describe('PICOC Wizard legacy compatibility mapping', () => {
 
   it('treats a present empty saved PICOC object and empty question list as authoritative', () => {
     const mapped = mapLegacyWizardSources({
-      aiSetupDetails: { picoc: {}, researchQuestions: [] },
+      aiSetupDetails: {
+        picoc: { population: null, intervention: '', outcome: undefined },
+        researchQuestions: [],
+      },
       protocolMain: {
         pico: { population: ['Must not fall back'] },
         researchQuestions: [{ id: 'protocol-rq', question: 'Must not fall back?' }],
@@ -99,6 +102,25 @@ describe('PICOC Wizard legacy compatibility mapping', () => {
       context: [],
     });
     expect(mapped.researchQuestions).toEqual([]);
+  });
+
+  it('keeps empty saved scalar fields authoritative while nullish fields use project fallbacks', () => {
+    const mapped = mapLegacyWizardSources({
+      aiSetupDetails: {
+        researchTopic: '',
+        researchObjective: null,
+        domain: undefined,
+        language: '',
+      },
+      project: { title: 'Project title', description: 'Project objective', domain: 'Project domain' },
+    });
+
+    expect(mapped).toMatchObject({
+      researchTopic: '',
+      researchObjective: 'Project objective',
+      domain: 'Project domain',
+      language: '',
+    });
   });
 
   it('uses the protocol fallback when saved PICOC or questions are nullish, and preserves blank questions', () => {
@@ -132,11 +154,14 @@ describe('PICOC Wizard legacy compatibility mapping', () => {
           outcome: 'O1',
           context: 'X1',
         },
-        researchQuestions: [{ id: 'rq-1', questionText: 'Question?' }],
+        researchQuestions: [
+          { id: 'rq-1', questionText: 'Question 1?' },
+          { id: 'rq-2', questionText: 'Question 2?' },
+        ],
       },
     });
 
-    expect(mapWizardToLegacySetupDetails(wizard)).toEqual({
+    expect(mapWizardToLegacySetupDetails(wizard, {})).toEqual({
       researchTopic: 'Topic',
       researchObjective: 'Objective',
       domain: 'Domain',
@@ -148,10 +173,13 @@ describe('PICOC Wizard legacy compatibility mapping', () => {
         outcome: 'O1',
         context: 'X1',
       },
-      researchQuestions: [{ id: 'rq-1', questionText: 'Question?' }],
+      researchQuestions: [
+        { id: 'rq-1', questionText: 'Question 1?' },
+        { id: 'rq-2', questionText: 'Question 2?' },
+      ],
     });
 
-    expect(mapWizardToLegacyProtocol(wizard)).toEqual({
+    expect(mapWizardToLegacyProtocol(wizard, {})).toEqual({
       pico: {
         population: ['P1, P2'],
         intervention: ['I1'],
@@ -159,12 +187,72 @@ describe('PICOC Wizard legacy compatibility mapping', () => {
         outcome: ['O1'],
         context: ['X1'],
       },
-      researchQuestions: [{
-        id: 'rq-1',
-        code: 'RQ1',
-        question: 'Question?',
-        rationale: '',
-      }],
+      researchQuestions: [
+        { id: 'rq-1', code: 'RQ1', question: 'Question 1?', rationale: '' },
+        { id: 'rq-2', code: 'RQ2', question: 'Question 2?', rationale: '' },
+      ],
+    });
+  });
+
+  it('joins protocol arrays into the legacy form string but preserves a saved form string as one item', () => {
+    const mapped = mapLegacyWizardSources({
+      protocolMain: {
+        pico: { population: ['P1', 'P2'], comparison: ['C1', 'C2'] },
+      },
+    });
+
+    expect(mapWizardToLegacySetupDetails(mapped, {}).picoc).toMatchObject({
+      population: 'P1, P2',
+      comparator: 'C1, C2',
+    });
+
+    const fromSavedForm = mapLegacyWizardSources({
+      aiSetupDetails: {
+        picoc: { population: 'P1, P2' },
+      },
+    });
+    expect(fromSavedForm.picoc.population).toEqual(['P1, P2']);
+    expect(mapWizardToLegacyProtocol(fromSavedForm, {}).pico.population).toEqual(['P1, P2']);
+  });
+
+  it('preserves selection criteria, OSF registration, and unrelated protocol metadata in projections', () => {
+    const wizard = mapLegacyWizardSources({
+      aiSetupDetails: {
+        picoc: { population: 'P1' },
+        researchQuestions: [{ questionText: 'Question?' }],
+      },
+    });
+    const existingProtocol = {
+      inclusionCriteria: [{ id: 'inc-1', description: 'Include' }],
+      exclusionCriteria: [{ id: 'exc-1', description: 'Exclude' }],
+      source: 'OSF_REGISTRATION',
+      sourceFileName: 'registration.md',
+      osfRegistration: { registrationId: 'osf-1' },
+      osfScan: { importedSectionCount: 12 },
+      customProtocolMetadata: { keep: true },
+      pico: { customPicocMetadata: 'keep' },
+    };
+
+    expect(mapWizardToLegacyProtocol(wizard, existingProtocol)).toMatchObject({
+      inclusionCriteria: existingProtocol.inclusionCriteria,
+      exclusionCriteria: existingProtocol.exclusionCriteria,
+      source: 'OSF_REGISTRATION',
+      sourceFileName: 'registration.md',
+      osfRegistration: existingProtocol.osfRegistration,
+      osfScan: existingProtocol.osfScan,
+      customProtocolMetadata: existingProtocol.customProtocolMetadata,
+      pico: {
+        customPicocMetadata: 'keep',
+        population: ['P1'],
+      },
+    });
+
+    expect(mapWizardToLegacySetupDetails(wizard, {
+      legacySetupMetadata: { preserve: true },
+      lastSavedBy: 'legacy-writer',
+    })).toMatchObject({
+      legacySetupMetadata: { preserve: true },
+      lastSavedBy: 'legacy-writer',
     });
   });
 
