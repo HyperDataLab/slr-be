@@ -6,6 +6,7 @@ import { OPENALEX_TEXT_CACHE_TTL_MS, type OpenAlexTextResult } from '../src/modu
 import {
   OpenAlexTextError,
   OpenAlexTextService,
+  createOpenAlexTextCacheKey,
   type OpenAlexTextLogger,
   type OpenAlexTextPersistence,
   type OpenAlexTextServiceOptions,
@@ -115,7 +116,9 @@ describe('OpenAlex text service', () => {
     const service = new OpenAlexTextService(serviceOptions(persistence, baseUrl, { now: () => nowMs }));
     const input = { title: '  A descriptive research title  ', abstract: 'Abstract text for testing.' };
     await service.classify(input);
-    const key = createHash('sha256').update(JSON.stringify(['A descriptive research title', 'Abstract text for testing.', '2'])).digest('hex');
+    const key = createOpenAlexTextCacheKey('A descriptive research title', 'Abstract text for testing.', '2');
+    expect(key).toBe(createHash('sha256').update(JSON.stringify(['A descriptive research title', 'Abstract text for testing.', '2'])).digest('hex'));
+    expect(key).not.toBe(createOpenAlexTextCacheKey('A descriptive research title', 'Abstract text for testing.', '1'));
     expect(persistence.cache.get(key)?.expiresAtMs).toBe(nowMs + 24 * 60 * 60 * 1000);
     const callsBeforeHit = persistence.rateSlotCalls;
     await service.classify(input);
@@ -205,6 +208,39 @@ describe('OpenAlex text service', () => {
     expect(requests).toBe(2);
     // 500 ms backoff plus another 500 ms to win the freshly opened shared slot.
     expect(sleeps).toEqual([500, 500]);
+  });
+
+  it('does not retry provider 4xx errors and respects the configured retry limit', async () => {
+    let clientErrorRequests = 0;
+    const clientError = new OpenAlexTextService(serviceOptions(new SharedMemoryPersistence(), 'https://openalex.test', {
+      post: async () => {
+        clientErrorRequests += 1;
+        return { status: 400, headers: {}, data: {} };
+      },
+    }));
+    await expect(clientError.classify({ title: 'A descriptive title for client errors' })).rejects.toMatchObject({
+      code: 'OPENALEX_REJECTED',
+      retryable: false,
+    });
+    expect(clientErrorRequests).toBe(1);
+
+    let serverErrorRequests = 0;
+    let nowMs = 0;
+    const serverError = new OpenAlexTextService(serviceOptions(new SharedMemoryPersistence(), 'https://openalex.test', {
+      maxRetries: 1,
+      post: async () => {
+        serverErrorRequests += 1;
+        return { status: 503, headers: {}, data: {} };
+      },
+      now: () => nowMs,
+      sleep: async (milliseconds: number) => { nowMs += milliseconds; },
+    }));
+    await expect(serverError.classify({ title: 'A descriptive title for retry limit' })).rejects.toMatchObject({
+      code: 'OPENALEX_UNAVAILABLE',
+      retryable: true,
+      status: 503,
+    });
+    expect(serverErrorRequests).toBe(2);
   });
 
   it('returns a typed bounded-wait error without issuing HTTP when the shared limiter stays busy', async () => {
