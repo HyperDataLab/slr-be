@@ -168,6 +168,25 @@ describe('OpenAlex text service', () => {
     expect(sleeps).toContain(1000);
   });
 
+  it('ignores malformed Retry-After numeric syntax and uses exponential backoff', async () => {
+    const sleeps: number[] = [];
+    let nowMs = 0;
+    let requests = 0;
+    const service = new OpenAlexTextService(serviceOptions(new SharedMemoryPersistence(), 'https://openalex.test', {
+      post: async () => {
+        requests += 1;
+        return requests === 1
+          ? { status: 429, headers: { 'retry-after': '1e3' }, data: {} }
+          : { status: 200, headers: {}, data: { topics: [], keywords: [], meta: { note: 'No topic' } } };
+      },
+      now: () => nowMs,
+      sleep: async (milliseconds: number) => { sleeps.push(milliseconds); nowMs += milliseconds; },
+    }));
+    await service.classify({ title: 'A descriptive title with an invalid retry value' });
+    expect(requests).toBe(2);
+    expect(sleeps).toEqual([500, 500]);
+  });
+
   it('retries provider 5xx responses with bounded exponential backoff', async () => {
     const sleeps: number[] = [];
     let nowMs = 0;
@@ -222,9 +241,11 @@ describe('OpenAlex text service', () => {
     await expect(malformed.classify({ title: 'A descriptive title for malformed response' })).rejects.toMatchObject({ code: 'OPENALEX_MALFORMED_RESPONSE' });
 
     const timeout = new OpenAlexTextService(serviceOptions(new SharedMemoryPersistence(), 'https://openalex.test', {
-      post: async () => { throw Object.assign(new Error('timeout'), { isAxiosError: true, code: 'ETIMEDOUT' }); },
+      post: async () => { throw Object.assign(new Error('timeout'), { isAxiosError: true, code: 'ETIMEDOUT', config: { data: 'sensitive request data' } }); },
     }));
-    await expect(timeout.classify({ title: 'A descriptive title for timeout handling' })).rejects.toMatchObject({ code: 'OPENALEX_TIMEOUT' });
+    const timeoutError = await timeout.classify({ title: 'A descriptive title for timeout handling' }).catch((error: unknown) => error);
+    expect(timeoutError).toMatchObject({ code: 'OPENALEX_TIMEOUT' });
+    expect((timeoutError as Error & { cause?: unknown }).cause).toBeUndefined();
 
     const rateLimited = new OpenAlexTextService(serviceOptions(new SharedMemoryPersistence(), 'https://openalex.test', {
       maxRetries: 0,

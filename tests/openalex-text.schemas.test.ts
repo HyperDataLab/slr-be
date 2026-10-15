@@ -9,6 +9,8 @@ describe('OpenAlex text schemas', () => {
   it('trims and enforces the combined 20 to 2000 character input boundary', () => {
     expect(openAlexTextInputSchema.safeParse({ title: ' 12345678901234567890 ' }).success).toBe(true);
     expect(openAlexTextInputSchema.safeParse({ title: `${'😀'.repeat(1000)}${'x'.repeat(20)}` }).success).toBe(true);
+    expect(openAlexTextInputSchema.safeParse({ title: `a${' '.repeat(30)}b` }).success).toBe(false);
+    expect(openAlexTextInputSchema.safeParse({ title: `abcdefghij${' '.repeat(20)}klmnopqrst` }).success).toBe(true);
     expect(openAlexTextInputSchema.safeParse({ title: 'x'.repeat(1999), abstract: 'y' }).success).toBe(true);
     expect(openAlexTextInputSchema.safeParse({ title: 'x'.repeat(19) }).success).toBe(false);
     expect(openAlexTextInputSchema.safeParse({ title: 'x'.repeat(2000), abstract: 'y' }).success).toBe(false);
