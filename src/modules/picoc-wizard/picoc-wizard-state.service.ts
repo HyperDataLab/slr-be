@@ -58,7 +58,17 @@ export function draftFromLegacy(sources: Parameters<typeof mapLegacyWizardSource
   return hasPicoc || draft.intent.topic ? draft : null;
 }
 
-/** Members other than the OWNER never see the submitted title/abstract snapshot. */
+/**
+ * The title/abstract snapshot is not persisted until the organisation's retention policy is approved
+ * (T-04 decision log P-01). The field is still accepted so existing clients keep working.
+ */
+function withoutInputSnapshot<T extends { researchField: PicocWizardDraft['researchField'] }>(draft: T): T {
+  if (!draft.researchField?.inputSnapshot) return draft;
+  const { inputSnapshot: _dropped, ...researchField } = draft.researchField;
+  return { ...draft, researchField };
+}
+
+/** Defence in depth for any record written before snapshots were disabled: hide it from non-owners. */
 function viewForRole(record: PicocWizardRecord, role: ProjectRole): PicocWizardRecord {
   if (role === 'OWNER' || !record.researchField?.inputSnapshot) return record;
   const { inputSnapshot: _hidden, ...researchField } = record.researchField;
@@ -116,7 +126,8 @@ export class PicocWizardStateService {
       );
     }
     const nowIso = this.now().toISOString();
-    const { expectedRevision, state } = parsed.data;
+    const { expectedRevision } = parsed.data;
+    const state = withoutInputSnapshot(parsed.data.state);
 
     return this.store.commit(projectId, expectedRevision, (current) => {
       const revision = (current?.revision ?? 0) + 1;

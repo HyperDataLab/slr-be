@@ -256,18 +256,22 @@ describe('PICOC wizard state API', () => {
     expect(reviewer.status).toBe(403);
   });
 
-  it('hides the title/abstract snapshot from non-owners and exposes the decision log to the OWNER', async () => {
-    const { app } = setup();
-    await request(app).put('/projects/p1/picoc-wizard/state').send({ expectedRevision: 0, state: completeDraft() });
+  it('never persists the title/abstract snapshot (retention policy pending) and exposes the decision log to the OWNER', async () => {
+    const { app, store } = setup();
+    const saved = await request(app).put('/projects/p1/picoc-wizard/state').send({ expectedRevision: 0, state: completeDraft() });
+    expect(saved.status).toBe(200);
+    expect(store.record!.researchField).toMatchObject({ topic: { id: field.topic.id }, classifierVersion: '2' });
+    expect(store.record!.researchField!.inputSnapshot).toBeUndefined();
+    expect(JSON.stringify(store.record)).not.toMatch(/Private title|Private abstract/);
 
     const owner = await request(app).get('/projects/p1/picoc-wizard/state');
-    expect(owner.body.data.researchField.inputSnapshot).toEqual(field.inputSnapshot);
+    expect(owner.body.data.researchField.inputSnapshot).toBeUndefined();
     const reviewer = await request(app).get('/projects/p1/picoc-wizard/state').set('x-role', 'REVIEWER');
-    expect(reviewer.body.data.researchField.inputSnapshot).toBeUndefined();
     expect(reviewer.body.data.researchField.topic.id).toBe(field.topic.id);
 
     const events = await request(app).get('/projects/p1/picoc-wizard/state/events');
     expect(events.body.data.events.map((event: DecisionEvent) => event.action)).toEqual(expect.arrayContaining(['item_selected', 'field_confirmed', 'comparison_na_set']));
+    expect(JSON.stringify(events.body.data.events)).not.toMatch(/Private title|Private abstract/);
     expect((await request(app).get('/projects/p1/picoc-wizard/state/events').set('x-role', 'LECTURER')).status).toBe(403);
   });
 });
