@@ -61,6 +61,9 @@ const envSchema = z.object({
   // Optional daily request budget for the shared key; a warning is logged once usage crosses the ratio.
   OPENALEX_DAILY_REQUEST_BUDGET: z.coerce.number().int().min(1).optional(),
   OPENALEX_BUDGET_WARN_RATIO: z.coerce.number().min(0.1).max(1).default(0.8),
+  // Taxonomy page cache: domains/fields (static) and subfields/topics (on demand).
+  OPENALEX_TAXONOMY_STATIC_TTL_MS: z.coerce.number().int().min(60_000).default(30 * 24 * 60 * 60 * 1000),
+  OPENALEX_TAXONOMY_CACHE_TTL_MS: z.coerce.number().int().min(60_000).default(7 * 24 * 60 * 60 * 1000),
   SEMANTIC_SCHOLAR_API_KEY: z.string().optional(),
   SEMANTIC_SCHOLAR_BASE_URL: z.string().url().default('https://api.semanticscholar.org/graph/v1/paper/search'),
 
