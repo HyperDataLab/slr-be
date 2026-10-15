@@ -88,8 +88,12 @@ function normalizeText(value: string): string {
   return normalizeOpenAlexInputText(value);
 }
 
-function cacheKey(title: string, abstract: string | undefined): string {
-  const normalizedInput = JSON.stringify([title, abstract ?? '', OPENALEX_TEXT_CLASSIFIER_VERSION]);
+export function createOpenAlexTextCacheKey(
+  title: string,
+  abstract: string | undefined,
+  classifierVersion = OPENALEX_TEXT_CLASSIFIER_VERSION,
+): string {
+  const normalizedInput = JSON.stringify([title, abstract ?? '', classifierVersion]);
   return createHash('sha256').update(normalizedInput, 'utf8').digest('hex');
 }
 
@@ -152,7 +156,7 @@ export class OpenAlexTextService {
     const title = normalizeText(parsedInput.data.title);
     const abstract = parsedInput.data.abstract === undefined ? undefined : normalizeText(parsedInput.data.abstract);
     const normalizedAbstract = abstract || undefined;
-    const key = cacheKey(title, normalizedAbstract);
+    const key = createOpenAlexTextCacheKey(title, normalizedAbstract);
     const startedAt = this.now();
 
     try {
