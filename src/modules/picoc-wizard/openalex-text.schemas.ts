@@ -6,12 +6,16 @@ export const OPENALEX_TEXT_MAX_SERIALIZED_RESULT_BYTES = 128 * 1024;
 
 const inputTextSchema = z.string().max(4000);
 
+export function normalizeOpenAlexInputText(value: string): string {
+  return value.trim().replace(/\s+/g, ' ');
+}
+
 export const openAlexTextInputSchema = z.object({
   title: inputTextSchema,
   abstract: inputTextSchema.optional(),
 }).strict().superRefine(({ title, abstract }, context) => {
-  const titleLength = Array.from(title.trim()).length;
-  const abstractLength = Array.from(abstract?.trim() ?? '').length;
+  const titleLength = Array.from(normalizeOpenAlexInputText(title)).length;
+  const abstractLength = Array.from(normalizeOpenAlexInputText(abstract ?? '')).length;
   const combinedLength = titleLength + abstractLength;
   if (titleLength > 2000 || abstractLength > 2000 || combinedLength < 20 || combinedLength > 2000) {
     context.addIssue({

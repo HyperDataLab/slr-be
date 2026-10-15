@@ -4,6 +4,7 @@ import { env } from '../../config/env.js';
 import { createLogger } from '../../config/logger.js';
 import {
   normalizeOpenAlexTextResult,
+  normalizeOpenAlexInputText,
   OPENALEX_TEXT_CLASSIFIER_VERSION,
   openAlexTextInputSchema,
   type OpenAlexTextInput,
@@ -33,9 +34,8 @@ export class OpenAlexTextError extends Error {
     message: string,
     readonly retryable: boolean,
     readonly status?: number,
-    options?: ErrorOptions,
   ) {
-    super(message, options);
+    super(message);
     this.name = 'OpenAlexTextError';
   }
 }
@@ -85,7 +85,7 @@ const defaultPost: OpenAlexTextPost = async (url, body, options) => {
 const sleep = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
 function normalizeText(value: string): string {
-  return value.trim().replace(/\s+/g, ' ');
+  return normalizeOpenAlexInputText(value);
 }
 
 function cacheKey(title: string, abstract: string | undefined): string {
@@ -97,8 +97,13 @@ function retryAfterMs(value: unknown, nowMs: number): number | undefined {
   if (typeof value !== 'string' && typeof value !== 'number') return undefined;
   const input = String(value).trim();
   if (!input) return undefined;
-  const seconds = Number(input);
-  if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1000);
+  if (/^\d+$/.test(input)) {
+    const seconds = Number(input);
+    return Number.isSafeInteger(seconds) ? seconds * 1000 : undefined;
+  }
+  if (!/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(input)) {
+    return undefined;
+  }
   const dateMs = Date.parse(input);
   return Number.isFinite(dateMs) ? Math.max(0, dateMs - nowMs) : undefined;
 }
@@ -165,7 +170,7 @@ export class OpenAlexTextService {
       throw new OpenAlexTextError('OPENALEX_CONFIGURATION', 'OpenAlex API key is not configured', false);
     }
 
-    const waitDeadline = startedAt + this.maxWaitMs;
+    const waitDeadline = this.now() + this.maxWaitMs;
     let retryCount = 0;
     let lastStatus: number | undefined;
     let rateHeaders: Record<string, string | undefined> = {};
@@ -192,8 +197,6 @@ export class OpenAlexTextService {
             timeout ? 'OPENALEX_TIMEOUT' : 'OPENALEX_UNAVAILABLE',
             timeout ? 'OpenAlex text request timed out' : 'OpenAlex text service is unavailable',
             true,
-            undefined,
-            { cause: error },
           );
         }
 
@@ -210,7 +213,7 @@ export class OpenAlexTextService {
           try {
             result = normalizeOpenAlexTextResult(response.data);
           } catch (error) {
-            throw new OpenAlexTextError('OPENALEX_MALFORMED_RESPONSE', 'OpenAlex returned an invalid classification response', false, response.status, { cause: error });
+            throw new OpenAlexTextError('OPENALEX_MALFORMED_RESPONSE', 'OpenAlex returned an invalid classification response', false, response.status);
           }
           try {
             await this.persistence.setCache(key, result, this.now());
@@ -248,7 +251,7 @@ export class OpenAlexTextService {
         throw error;
       }
       this.logger.warn({ durationMs: this.now() - startedAt, cacheHit: false, retryCount }, 'OpenAlex text rate limiter unavailable');
-      throw new OpenAlexTextError('OPENALEX_RATE_LIMITER_UNAVAILABLE', 'OpenAlex shared rate limiter is unavailable', true, undefined, { cause: error });
+      throw new OpenAlexTextError('OPENALEX_RATE_LIMITER_UNAVAILABLE', 'OpenAlex shared rate limiter is unavailable', true);
     }
 
     const code: OpenAlexTextErrorCode = lastStatus === 429
@@ -272,7 +275,7 @@ export class OpenAlexTextService {
       try {
         slot = await this.persistence.acquireRateSlot(this.now());
       } catch (error) {
-        throw new OpenAlexTextError('OPENALEX_RATE_LIMITER_UNAVAILABLE', 'OpenAlex shared rate limiter is unavailable', true, undefined, { cause: error });
+        throw new OpenAlexTextError('OPENALEX_RATE_LIMITER_UNAVAILABLE', 'OpenAlex shared rate limiter is unavailable', true);
       }
       if (slot.granted) return;
       const waitMs = Math.max(0, slot.retryAtMs - this.now());
