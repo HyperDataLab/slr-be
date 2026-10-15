@@ -13,7 +13,11 @@ import {
   type PicocWizardDraft,
   type PicocWizardRecord,
 } from './picoc-wizard-state.schemas.js';
-import { FirestorePicocWizardStateStore, type PicocWizardStateStore } from './picoc-wizard-state.persistence.js';
+import {
+  FirestorePicocWizardStateStore,
+  type LegacyPicocProjection,
+  type PicocWizardStateStore,
+} from './picoc-wizard-state.persistence.js';
 import {
   buildPicocExport,
   draftOf,
@@ -66,6 +70,33 @@ function withoutInputSnapshot<T extends { researchField: PicocWizardDraft['resea
   if (!draft.researchField?.inputSnapshot) return draft;
   const { inputSnapshot: _dropped, ...researchField } = draft.researchField;
   return { ...draft, researchField };
+}
+
+/**
+ * Projection of the wizard PICOC into the legacy documents read by later phases. Only confirmed
+ * ("selected") terms are synced; "Not sure" terms are not, and Comparison N/A syncs as empty.
+ */
+export function legacyPicocProjection(draft: PicocWizardDraft): LegacyPicocProjection {
+  const labels = (component: keyof PicocWizardDraft['picoc']) =>
+    draft.picoc[component].filter((item) => item.status === 'selected').map((item) => item.label);
+  const comparison = draft.comparisonNotApplicable ? [] : labels('comparison');
+  const protocolPico = {
+    population: labels('population'),
+    intervention: labels('intervention'),
+    comparison,
+    outcome: labels('outcome'),
+    context: labels('context'),
+  };
+  return {
+    protocolPico,
+    setupPicoc: {
+      population: protocolPico.population.join(', '),
+      intervention: protocolPico.intervention.join(', '),
+      comparator: comparison.join(', '),
+      outcome: protocolPico.outcome.join(', '),
+      context: protocolPico.context.join(', '),
+    },
+  };
 }
 
 /** Defence in depth for any record written before snapshots were disabled: hide it from non-owners. */
@@ -141,6 +172,7 @@ export class PicocWizardStateService {
           updatedBy: actorId,
         }),
         events: diffDecisionEvents(current, draft, actorId, nowIso, revision),
+        legacy: legacyPicocProjection(draft),
       };
     });
   }

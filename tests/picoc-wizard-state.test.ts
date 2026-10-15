@@ -20,9 +20,14 @@ vi.mock('../src/middleware/role.middleware.js', async () => {
 
 import { evaluatePicocQualityGates } from '../src/modules/picoc-wizard/picoc-wizard-quality-gate.js';
 import { diffDecisionEvents, stampDraft } from '../src/modules/picoc-wizard/picoc-wizard-decision-log.js';
-import { PicocWizardStateService } from '../src/modules/picoc-wizard/picoc-wizard-state.service.js';
+import { legacyPicocProjection, PicocWizardStateService } from '../src/modules/picoc-wizard/picoc-wizard-state.service.js';
 import { createPicocWizardStateRoutes } from '../src/modules/picoc-wizard/picoc-wizard-state.routes.js';
-import { revisionConflict, type PicocWizardStateStore } from '../src/modules/picoc-wizard/picoc-wizard-state.persistence.js';
+import {
+  FirestorePicocWizardStateStore,
+  revisionConflict,
+  type LegacyPicocProjection,
+  type PicocWizardStateStore,
+} from '../src/modules/picoc-wizard/picoc-wizard-state.persistence.js';
 import {
   emptyPicocWizardDraft,
   picocWizardDraftSchema,
@@ -170,6 +175,7 @@ describe('decision log and server stamps (T-13)', () => {
 
 class MemoryStore implements PicocWizardStateStore {
   record: PicocWizardRecord | null = null;
+  legacy: LegacyPicocProjection | undefined;
   eventDocs: DecisionEvent[][] = [];
   legacy: LegacyWizardSources = {};
 
@@ -178,7 +184,8 @@ class MemoryStore implements PicocWizardStateStore {
   async commit(_projectId: string, expectedRevision: number, build: (current: PicocWizardRecord | null) => { record: PicocWizardRecord; events: DecisionEvent[] }) {
     const currentRevision = this.record?.revision ?? 0;
     if (currentRevision !== expectedRevision) throw revisionConflict(expectedRevision, currentRevision);
-    const { record, events } = build(this.record ? structuredClone(this.record) : null);
+    const { record, events, legacy } = build(this.record ? structuredClone(this.record) : null);
+    this.legacy = legacy;
     this.record = record;
     if (events.length) this.eventDocs.unshift(events);
     return record;
@@ -323,5 +330,62 @@ describe('PICOC export/import (T-15)', () => {
     expect((await request(app).get('/projects/p1/picoc-wizard/state/export?format=pdf')).status).toBe(400);
     const badImport = await request(app).post('/projects/p1/picoc-wizard/state/import').send({ expectedRevision: 0, document: { schema_version: 'v0', picoc: {} } });
     expect(badImport.body.error.code).toBe('PICOC_WIZARD_INVALID_IMPORT');
+  });
+});
+
+describe('legacy PICOC sync for later phases', () => {
+  it('projects only selected terms; not-sure terms are skipped and Comparison N/A syncs as empty', () => {
+    const draft = completeDraft();
+    draft.picoc.population.push(item('p2', 'IoT gateways', { origin: 'user' }), item('p3', 'Drones', { status: 'unsure' }));
+    expect(legacyPicocProjection(draft)).toEqual({
+      protocolPico: {
+        population: ['Edge devices', 'IoT gateways'],
+        intervention: ['Robust aggregation'],
+        comparison: [],
+        outcome: ['Convergence'],
+        context: ['Intermittent connectivity'],
+      },
+      setupPicoc: {
+        population: 'Edge devices, IoT gateways',
+        intervention: 'Robust aggregation',
+        comparator: '',
+        outcome: 'Convergence',
+        context: 'Intermittent connectivity',
+      },
+    });
+
+    const withComparator = completeDraft({ comparisonNotApplicable: null });
+    withComparator.picoc.comparison = [item('c1', 'FedAvg')];
+    expect(legacyPicocProjection(withComparator).protocolPico.comparison).toEqual(['FedAvg']);
+  });
+
+  it('syncs on every save through the state API', async () => {
+    const { app, store } = setup();
+    await request(app).put('/projects/p1/picoc-wizard/state').send({ expectedRevision: 0, state: completeDraft() });
+    expect(store.legacy?.protocolPico.population).toEqual(['Edge devices']);
+  });
+
+  it('writes the legacy documents with merge in the same transaction, leaving their other fields intact', async () => {
+    const writes: Array<{ path: string; data: any; options?: any }> = [];
+    const ref = (path: string): any => ({
+      path,
+      collection: (name: string) => ({ doc: (id: string) => ref(`${path}/${name}/${id}`) }),
+    });
+    const firestore: any = {
+      collection: (name: string) => ({ doc: (id: string) => ref(`${name}/${id}`) }),
+      runTransaction: async (callback: any) => callback({
+        get: async () => ({ exists: false, data: () => undefined }),
+        set: (target: any, data: any, options?: any) => { writes.push({ path: target.path, data, options }); },
+      }),
+    };
+    const service = new PicocWizardStateService(new FirestorePicocWizardStateStore(firestore), () => new Date('2026-10-15T10:00:00.000Z'));
+    await service.save('p1', 'owner-1', { expectedRevision: 0, state: completeDraft() });
+
+    const protocol = writes.find((write) => write.path === 'projects/p1/protocol/main');
+    const setup = writes.find((write) => write.path === 'projects/p1/aiSetup/details');
+    expect(protocol).toEqual({ path: 'projects/p1/protocol/main', data: { pico: expect.objectContaining({ population: ['Edge devices'] }) }, options: { merge: true } });
+    expect(setup).toEqual({ path: 'projects/p1/aiSetup/details', data: { picoc: expect.objectContaining({ comparator: '' }) }, options: { merge: true } });
+    expect(Object.keys(protocol!.data)).toEqual(['pico']);
+    expect(Object.keys(setup!.data)).toEqual(['picoc']);
   });
 });

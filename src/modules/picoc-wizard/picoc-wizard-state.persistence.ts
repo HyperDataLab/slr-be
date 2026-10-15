@@ -10,9 +10,16 @@ export const PICOC_WIZARD_STATE_DOC = 'state';
 /** One document per saved revision holding that save's decision events. */
 export const PICOC_WIZARD_EVENTS_COLLECTION = 'picocWizardEvents';
 
+/** PICOC in the shapes the existing phases read (protocol/main.pico arrays, aiSetup/details.picoc strings). */
+export interface LegacyPicocProjection {
+  protocolPico: Record<'population' | 'intervention' | 'comparison' | 'outcome' | 'context', string[]>;
+  setupPicoc: Record<'population' | 'intervention' | 'comparator' | 'outcome' | 'context', string>;
+}
+
 export interface PicocWizardCommit {
   record: PicocWizardRecord;
   events: DecisionEvent[];
+  legacy?: LegacyPicocProjection;
 }
 
 export interface PicocWizardStateStore {
@@ -73,6 +80,7 @@ export class FirestorePicocWizardStateStore implements PicocWizardStateStore {
     expectedRevision: number,
     build: (current: PicocWizardRecord | null) => PicocWizardCommit,
   ): Promise<PicocWizardRecord> {
+    const projectRef = this.projectRef(projectId);
     const stateRef = this.stateRef(projectId);
     return this.firestore.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(stateRef);
@@ -80,7 +88,7 @@ export class FirestorePicocWizardStateStore implements PicocWizardStateStore {
       const currentRevision = current?.revision ?? 0;
       if (currentRevision !== expectedRevision) throw revisionConflict(expectedRevision, currentRevision);
 
-      const { record, events } = build(current);
+      const { record, events, legacy } = build(current);
       transaction.set(stateRef, record);
       if (events.length > 0) {
         transaction.set(
@@ -93,6 +101,12 @@ export class FirestorePicocWizardStateStore implements PicocWizardStateStore {
         reviewType: record.reviewType,
         picocUpdatedAt: record.updatedAt,
       }, { merge: true });
+      // Keep the PICOC that later phases read in sync. merge:true only replaces the PICOC fields;
+      // every other field of the legacy documents (research questions, criteria, ...) is untouched.
+      if (legacy) {
+        transaction.set(projectRef.collection('protocol').doc('main'), { pico: legacy.protocolPico }, { merge: true });
+        transaction.set(projectRef.collection('aiSetup').doc('details'), { picoc: legacy.setupPicoc }, { merge: true });
+      }
       return record;
     });
   }
