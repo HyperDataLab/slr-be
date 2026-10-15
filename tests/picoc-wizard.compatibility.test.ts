@@ -231,6 +231,13 @@ describe('PICOC Wizard legacy compatibility mapping', () => {
       osfScan: { importedSectionCount: 12 },
       customProtocolMetadata: { keep: true },
       pico: { customPicocMetadata: 'keep' },
+      researchQuestions: [{
+        id: 'rq_1',
+        code: 'old-code',
+        question: 'Old question',
+        rationale: 'Preserve this rationale',
+        registrationMetadata: { source: 'OSF' },
+      }],
     };
 
     expect(mapWizardToLegacyProtocol(wizard, existingProtocol)).toMatchObject({
@@ -245,6 +252,13 @@ describe('PICOC Wizard legacy compatibility mapping', () => {
         customPicocMetadata: 'keep',
         population: ['P1'],
       },
+      researchQuestions: [{
+        id: 'rq_1',
+        code: 'RQ1',
+        question: 'Question?',
+        rationale: 'Preserve this rationale',
+        registrationMetadata: { source: 'OSF' },
+      }],
     });
 
     expect(mapWizardToLegacySetupDetails(wizard, {
