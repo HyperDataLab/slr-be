@@ -77,6 +77,6 @@ Thứ tự merge BE (các branch chồng lên nhau): t04 → t01 → t06 → t16
 - **Hai bản T-04 ở BE:** `main` đang chứa bản cũ (commit "dome"), còn bản chính thức là branch `t04-field-confirmation` (8995306). FE `main` gọi `/confirmation`, endpoint chỉ có ở bản t04. Cần merge t04 rồi các branch phía trên.
 - **Commit rác:** `origin/thuy/feat/picoc-wizard-t04-field-confirmation` có commit "Create inuse.14536.lock" (file `state/inuse.14536.lock`). Không nên merge commit này.
 - **Hai giao diện xác nhận lĩnh vực ở FE:** `PicocFieldConfirmation` (T-04, trong bước Review Protocol, không lưu) và bước Field của wizard (lưu vào PICOC). Nên giữ một.
-- **Snapshot title/abstract:** wizard lưu snapshot kèm lĩnh vực đã xác nhận và xoá khi xoá dự án (theo P-01); bản T-04 thì đang tắt việc lưu cho tới khi duyệt chính sách retention. Cần thống nhất.
+- **Snapshot title/abstract:** hiện không lưu (BE bỏ `inputSnapshot` trước khi ghi) cho tới khi chính sách retention được duyệt. Khi được duyệt, chỉ cần bỏ bước lọc trong `picoc-wizard-state.service.ts`.
 - **Q7** cần người bàn giao xác nhận.
 - **T-12 G3/G5** (P1) chưa làm.
