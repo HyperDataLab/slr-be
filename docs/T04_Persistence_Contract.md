@@ -1,46 +1,51 @@
 # T-04 PICOC Wizard persistence contract
 
-**Status: proposal for product and technical review.** This document does not authorize implementation. Storage location, field meanings, state transitions, retention, and read permissions remain subject to approval. It does not answer Phase 0 handoff questions Q1–Q8.
+**Status: draft for review only.** This is not an approved schema or implementation contract. Product Owner decisions recorded 2026-10-15 settle several product behaviors, but schema/path details, exact error and hash contracts, official retention policy, and missing source requirements remain unresolved. It does not answer handoff questions Q1–Q8.
+
+The [T-04 Contract Review Decision Log](T04_Contract_Review_Decision_Log.md) is the canonical status register. Follow its Product Owner decisions and remaining blockers; this draft's examples are not an approved implementation contract.
 
 ## Scope and invariants
 
-- Persist field-confirmation workflow data only after this contract is approved.
-- Never redirect the new workflow into `projects/{projectId}/aiSetup/details` or `projects/{projectId}/protocol/main`.
-- A classifier result or manually browsed topic is a suggestion/selection, not a confirmation.
-- Require an OWNER action to confirm. A project member may read only an already confirmed result, subject to the final role matrix.
-- Bind each outbound classification to fresh confirmation of the exact title and abstract and consent for that request. A prior consent does not authorize a later request.
-- Do not add `QuestionType` or introduce review-type/status semantics here.
+- This contract concerns only the T-04 field-confirmation workflow.
+- Preserve existing PICOC writes and behavior. Never update, reuse, or route T-04 writes through `projects/{projectId}/aiSetup/details` or `projects/{projectId}/protocol/main`.
+- Do not infer QuestionType, review-type enums, READY transitions, or Quality Gate rules.
+- Approved baseline: OWNER explicitly confirms both title and abstract; each classification request requires disclosure/consent; OpenAlex output is suggestion-only; empty results permit manual browse but manual choice is not confirmation; OWNER operates the workflow and members see confirmed results only.
+- Only one primary topic may be confirmed; alternatives and keywords remain unconfirmed suggestions/metadata (P-04/F-04 decision recorded).
+- Require fresh per-request consent before calling T-03, including when its cache can return without contacting OpenAlex. Consent evidence is retained for 90 days (P-07); canonical hash representation and expiry deletion remain open.
 
-## Confirmed implementation facts
+## Verified repository behavior
 
-- T-01 currently defines a strict `PicocWizardData` schema with `schemaVersion: 1`, setup fields, structured PICOC term arrays, and research questions. It does not define OpenAlex metadata or a confirmation record.
-- T-03 exports `OpenAlexTextService.classify(OpenAlexTextInput): Promise<OpenAlexTextResult>`. Its normalized result is `{ classifierVersion: "2", primaryTopic, topics, keywords, providerNote }`. `primaryTopic` is nullable; topic hierarchy and scores are optional; topics/keywords may be empty; `providerNote` is nullable.
-- T-03 cache documents omit title/abstract. That is a cache behavior, not a decision about whether the confirmation workflow may persist the owner-confirmed inputs.
-- Existing legacy setup writes update `aiSetup/details`, project description/domain, and `protocol/main` together. T-04 must not change or call this writer.
-- Firestore has a 1 MiB per-document limit. T-01 uses a 900 KiB serialized-document ceiling as a safety margin. Firestore transactions require reads before writes; network calls must not occur inside a transaction.
+- `src/modules/picoc-wizard/picoc-wizard.schemas.ts` defines a strict T-01 `PicocWizardData` schema with `schemaVersion: 1`, setup/PICOC terms/research questions, and a 900 KiB serialized JSON safety ceiling. It does not define OpenAlex metadata or T-04 confirmation state.
+- There is no T-04 persistence writer or registered T-04 route in the current backend. A separate project-scoped T-04 Firestore path is approved in principle, but the sample path below remains a candidate, not an existing Firestore path; finalize exact layout technically (F-01).
+- T-03's `OpenAlexTextResult` includes classifier version `2`, nullable primary topic, topics, keywords, and nullable provider note. Hierarchy and scores are optional. T-03 cache stores result/timestamps without raw title/abstract and has a 24-hour success-cache expiry; that cache does not decide T-04 snapshot retention (F-13).
+- Existing `ai-setup.service.ts` reads `projects/{projectId}/aiSetup/details` and `projects/{projectId}/protocol/main`. When `aiSetup/details.picoc` exists, it is used as a whole via nullish precedence; it is not field-by-field merged with protocol. Otherwise protocol PICO arrays are joined with `", "`; protocol `pico.comparison` maps to form `picoc.comparator`. Research questions use `aiSetup/details.researchQuestions ?? protocol.researchQuestions`, so an existing empty array is authoritative. Protocol rows map `id || code || rq_<1-based-index>` to ID and `questionText || question || ''` to text.
+- The legacy setup writer writes `aiSetup/details`, project description/domain, and merge-writes `protocol/main`; protocol PICOC form strings become one array item (not comma-split). Its merge preserves protocol fields outside the fields it owns, including selection criteria and OSF registration fields. T-04 must not call or alter it.
+- `requireProjectRole('MEMBER')` allows all recognized project roles; `REVIEWER` is recognized and legacy `MEMBER` maps to `LECTURER`, while global `ADMIN` maps to `OWNER`. This middleware alone does not enforce OWNER-only actions or confirmed-only reads.
+- `OpenAlexTextError` is not an `AppError`; generic error middleware maps it to HTTP 500 with `{success:false,error:{code,message}}`. Explicit mapping is required to expose another status/body safely.
 
-## Proposed logical model (not approved)
+## Candidate logical storage model (not approved)
 
-Evaluate a separate record under a project-owned namespace, for example:
+One possible T-04-owned namespace is:
 
 ```text
 projects/{projectId}/picocWizard/fieldConfirmation
 projects/{projectId}/picocWizard/fieldConfirmation/events/{eventId}
+projects/{projectId}/picocWizard/fieldConfirmation/idempotency/{keyHash}
 ```
 
-This path is a candidate only. The alternative is to extend the existing canonical T-01 document. Do not choose between them until schema compatibility, read paths, retention, and product ownership are approved. In either option, legacy documents remain untouched.
+The separate project-scoped path is approved in principle; these exact paths and schema ownership are still a technical proposal, not an existing Firestore layout. Finalize the path before implementation. Do not extend T-01's strict schema by assumption; do not touch legacy documents. Keeping a single bounded current-state document and small separate history/event/idempotency documents avoids unbounded arrays and preserves atomic updates. Organization retention and export policy for confirmed snapshots/history remain unresolved; consent evidence retention is 90 days and idempotency retention is 24 hours.
 
-Candidate current-state fields:
+Illustrative fields only (not a schema):
 
 ```ts
-interface FieldConfirmationRecordProposal {
-  schemaVersion: number;                 // versioning field name/value needs approval
-  revision: number;                      // monotonically increasing optimistic version
-  status: string;                        // state names/transitions need approval
-  input: {
-    title?: string;                      // raw-input retention needs privacy approval
-    abstract?: string;                   // raw-input retention needs privacy approval
-    normalizedInputHash: string;
+interface FieldConfirmationProposal {
+  schemaVersion: number;          // choose versioning policy
+  revision: number;               // monotonic optimistic version
+  status: string;                 // do not choose vocabulary before approval
+  input?: {
+    title: string;                // snapshot retained under organizational policy; deleted with project
+    abstract: string;
+    inputHash: string;
     inputVersion: number;
     ownerConfirmedAt: FirebaseFirestore.Timestamp;
     ownerConfirmedBy: string;
@@ -54,77 +59,71 @@ interface FieldConfirmationRecordProposal {
     keywords: OpenAlexKeyword[];
     providerNote: string | null;
   };
-  selection?: {
-    topic: OpenAlexTopic;
-    source: "suggested" | "manual";
-    keywords: Array<OpenAlexKeyword & { source: "suggested" | "manual" }>;
-  };
+  selection?: { topic: OpenAlexTopic; source: "suggested" | "manual" };
   confirmation?: {
     confirmedAt: FirebaseFirestore.Timestamp;
     confirmedBy: string;
     inputVersion: number;
-    classificationVersion?: "2";
   };
   createdAt: FirebaseFirestore.Timestamp;
   updatedAt: FirebaseFirestore.Timestamp;
 }
 ```
 
-`OpenAlexTopic` and `OpenAlexKeyword` above mean the exact normalized T-03 types, not new provider fields. Preserve provider order and optional hierarchy; do not reinterpret `score` as a probability or percentage. The `selection` field is intentionally separate from `classification` so a provider suggestion cannot silently become an owner decision.
+Use exact T-03 public types where applicable; do not add undocumented provider fields or reinterpret score as a percentage. This example intentionally does not prescribe a closed `status` enum, READY state, review type, QuestionType, or Quality Gate. Per the approved P-04 decision, keywords remain unconfirmed metadata and must not be modeled as confirmed selection.
 
-Candidate immutable event fields:
+Possible small event record (vocabulary and whether to store it are unresolved):
 
 ```ts
 interface FieldConfirmationEventProposal {
-  eventId: string;
-  type: string;                           // event vocabulary needs approval
   actorId: string;
   occurredAt: FirebaseFirestore.Timestamp;
   revision: number;
-  inputHash?: string;                     // never repeat title/abstract in audit events
+  inputHash?: string;
   disclosureVersion?: string;
-  consentScope?: string;
   selectedTopicId?: string;
-  selectedKeywordIds?: string[];
-  idempotencyKey?: string;
+  idempotencyKeyHash?: string;
 }
 ```
 
-Whether to persist every consent event, provider attempt, manual selection, and confirmation as append-only events is a product/privacy decision. If approved, event records should not contain raw title/abstract or API credentials.
+Do not put raw title/abstract, API keys, or raw provider bodies in event records. Consent evidence retention is approved at 90 days; define its exact storage shape, hash input canonicalization, and expiry deletion mechanism before implementation.
 
-## Input, consent, status, and update semantics for approval
+## Input, consent, and lifecycle proposals
 
-- The UI requires a non-empty title and abstract supplied or explicitly confirmed by the OWNER. It must not infer abstract from project description/objective. The T-03 normalized combined input must meet its 20–2000 character bound; each raw string is bounded to 4000 characters.
-- The UI obtains consent for the current request after displaying the approved disclosure. Any title/abstract edit invalidates the local confirmation and consent. Backend persistence of consent evidence, exact scope, disclosure version, and timestamp is undecided.
-- Candidate state progression: `draft → classified → awaiting_confirmation → confirmed`, with an explicit no-topic outcome and provider failure behavior. These labels and transitions are proposals, not a decided enum. A provider error should not erase a previously confirmed result.
-- When inputs change or the owner reclassifies, whether the old confirmation remains active, becomes stale, or is superseded must be decided before implementation. Do not silently leave an old result appearing current.
-- Preserve omission/empty/null distinctions in the approved schema. T-03’s `null` primary topic and provider note plus empty arrays are valid classifier results; they are not equivalent to an owner-confirmed empty choice.
+- The request route must require bounded, non-empty title and abstract explicitly entered/confirmed by OWNER. T-03's classification schema permits omitted abstract, so route validation must be stricter. T-03 currently bounds each raw string to 4,000 characters and normalized combined input to 20–2,000 characters; the route may enforce those limits but must not silently change T-03.
+- OWNER consent is required for every classification request after the approved disclosure. Editing either input invalidates client-side confirmation/consent; the backend must receive verifiable consent for the current request and check it before any cache lookup. Retain consent evidence for 90 days; the exact attestation, hash canonicalization, and expiry mechanism remain open (P-07).
+- Store the title/abstract snapshot with confirmed results and delete it with the project (P-01). Retention otherwise follows official organizational policy; the exact policy and deletion/export rules remain open. Preserve prior confirmed snapshots, mark stale when inputs change, never present stale as current, and allow only OWNER to read history (P-02/P-09). Persist server-side drafts per project, restrict them to OWNER, and delete after 30 days without update (P-03); define update semantics and cleanup technically. Provider failure preserves the prior confirmation.
+- A proposed state sequence such as `draft → classified → awaiting_confirmation → confirmed` is illustrative only. Do not implement these names/transitions until the state vocabulary and no-topic/provider-failure behavior are approved (F-11).
+- Preserve omission/empty/null distinctions from T-03. A null primary topic, null note, or empty array is a valid classifier result; it is not an owner-confirmed empty choice.
 
 ## Authorization proposal
 
-| Actor | Classify / browse / select / confirm | Read unconfirmed work | Read confirmed result |
-|---|---:|---:|---:|
-| Unauthenticated | 401 | 401 | 401 |
-| Non-member | 403 (or 404 only if product adopts concealment) | 403 | 403 |
-| OWNER / global ADMIN | Allow | Allow | Allow |
-| Project member | Deny | Deny | Allow |
-| Reviewer or other project role | Resolve explicitly before implementation | Resolve explicitly | Resolve explicitly |
+| Actor | Classify/browse/select/confirm | Read unconfirmed data | Read confirmed data |
+|---|---|---|---|
+| Unauthenticated | Deny (401) | Deny | Deny |
+| Non-member | Deny (403; concealment with 404 is undecided) | Deny | Deny |
+| OWNER/global ADMIN | Allow after project authorization | Allow | Allow |
+| Project member | Deny | Deny | Current confirmed only, per approved baseline |
+| REVIEWER | Deny | Deny | Current confirmed only (approved P-05 decision) |
+| Other recognized role | Deny | Deny | Only if explicitly defined as a project member; exact role mapping remains to be finalized |
 
-The requirement “member can view confirmed only” is explicit in the T-04 plan. The backend’s existing `requireProjectRole('MEMBER')` accepts every recognized project role, including reviewers; it must not be treated as implementing this matrix without a role-specific check. Project authorization must be enforced server-side, not only by frontend guards.
+The approved baseline allows project members to read confirmed results only. OWNER operates the workflow; REVIEWER is read-only for the current confirmed result. Other roles may read only if explicitly defined as project members. Enforce project authorization and confirmed-only filtering on the server. The existing broad `requireProjectRole('MEMBER')` must not be used as proof that a member read cannot expose unconfirmed fields. Whether project existence is disclosed as 403 or concealed as 404 remains an API/security contract detail.
 
-## Atomic writes and optimistic concurrency proposal
+## Firestore atomicity and optimistic concurrency proposal
 
-For every state change, require `expectedRevision` (and preferably a client-generated idempotency key). In one Firestore transaction:
+Firestore supports atomic transactions. All transaction reads must occur before writes, transaction callbacks may run more than once under contention, and transaction functions should not perform non-idempotent side effects. Official Firestore documentation gives a 10 MiB maximum transaction request size and a 1 MiB maximum document size. T-01's 900 KiB JSON ceiling applies to its own canonical schema; it does **not** automatically constrain a separate T-04 record. Propose an independently measured UTF-8 serialized payload ceiling with margin, then validate actual Firestore document/index/request sizing in implementation.
 
-1. Read the project and membership records needed for the authorization decision, unless trusted global-admin authorization applies.
-2. Read the current confirmation record and any idempotency/event record needed to recognize a retry.
-3. Complete all reads before scheduling any writes.
-4. If `expectedRevision` differs from the stored revision, abort with HTTP `409` and stable code `PICOC_WIZARD_REVISION_CONFLICT`. Return the current revision only; do not expose another user’s draft content.
-5. Otherwise write the incremented record and the corresponding event atomically. Do not update either legacy document.
+Proposed confirm/update transaction, contingent on approval of path and P-08:
 
-The HTTP/OpenAlex request must finish before any Firestore transaction begins. A transaction callback may be retried by Firestore, so it must contain no network call, logging with sensitive input, or non-idempotent side effect. Keep the current record below the 900 KiB safety cap and comfortably below Firestore’s 1 MiB hard limit; keep events small and separate. Do not use a large batch fan-out. Idempotent retry behavior and whether one or multiple event writes are required need approval.
+1. Finish request validation, OWNER authorization, both-input confirmation, per-request consent check, and any OpenAlex HTTP work before beginning the transaction. Never call OpenAlex inside a transaction callback. The T-03 rate-slot reservation is its own short transaction; provider HTTP occurs outside it.
+2. In the T-04 transaction, read project/membership documents needed to make the authorization decision if authorization freshness must be atomic; read current state, idempotency record, and any required event/history preconditions. Complete **all reads before the first write**.
+3. If an idempotency key exists, compare its payload hash. Same key/same payload replays the prior outcome; same key/different payload conflicts. Retain the key for 24 hours. Payload canonicalization and exact replay/conflict response remain open (P-08).
+4. Compare `expectedRevision` with current revision. Revision starts at 1; stale expected revision conflicts. For accepted subsequent writes, increment by exactly one. Define absent-state/create semantics consistently with initial revision 1 before implementation.
+5. On mismatch, perform no writes and return HTTP 409 with a stable revision-conflict code. The generic error middleware does not support extra `currentRevision`; any such field requires deliberate route/error-contract work and must not reveal draft content.
+6. On success, atomically write the current state plus only the approved small event/history/idempotency documents. Keep all writes in one Firestore transaction; do not fan out or rely on a follow-up write that can leave the record partially updated. Every required read, including a potentially absent document read, precedes writes.
+7. Keep callback work deterministic and side-effect-free except transaction operations. Firestore may retry it. Do not log sensitive source input from the callback.
 
-Proposed conflict response:
+Illustrative conflict response only:
 
 ```json
 {
@@ -137,24 +136,31 @@ Proposed conflict response:
 }
 ```
 
-The current global error middleware omits arbitrary error details. Adding `currentRevision` would require a deliberate API error-contract decision rather than leaking a custom response accidentally.
+The HTTP status/code/body and whether `currentRevision` is safe/needed remain unresolved API details. Idempotency key retention (24 hours) and same-payload replay/different-payload conflict behavior are approved; payload canonicalization and exact replay/conflict response remain open.
 
-## Timestamp and size decisions
+### Atomic write-set feasibility
 
-Recommendation for review: use Firestore `Timestamp` values and server timestamps for persisted audit times, with an explicit `inputVersion` and revision. Existing legacy `updatedAt` values are ISO strings, so this proposal does not imply a legacy format change. Approve whether new APIs serialize timestamps as ISO-8601 strings or epoch milliseconds.
+A future accepted confirmation can be kept atomic with a small bounded write set: one current-state document, optionally one immutable event/history document, and optionally one idempotency outcome document. Read current revision and any existing key record, plus auth/project documents if needed, first; then write all approved docs in the same transaction. Firestore transaction limits do not require splitting this small set. Every individual document must stay below Firestore's 1 MiB limit and the aggregate transaction request below 10 MiB, including indexes/metadata; the application should impose a lower serialized payload ceiling. Do not store unbounded events or snapshots in one document. If a future requirement needs a larger write set, it needs a separately reviewed transaction design rather than partial commit semantics.
 
-Enforce the canonical Zod contract before writing, bound topic and keyword counts/string lengths, and measure serialized UTF-8 JSON bytes before transaction writes. The final limits must account for Firestore metadata and event records; do not rely on TTL or cleanup to keep an oversized current-state document valid.
+## Timestamps, API serialization, and limits
 
-## Decisions required before implementation
+Recommendation for approval: use Firestore `Timestamp`/server timestamps for persisted audit times, and serialize API dates in one explicitly chosen form (for example, ISO-8601). Existing legacy `updatedAt` values are ISO strings; no legacy format change is implied. Decide timestamp precision and API serialization before implementation.
 
-1. New collection/doc path versus extension of the T-01 canonical record.
-2. `schemaVersion` versus `contractVersion`, state names, allowed transitions, and whether drafts are persisted.
-3. Raw title/abstract retention versus hash-only storage, including deletion/retention policy.
-4. Exact consent evidence to retain, its scope, and disclosure versioning.
-5. Provenance and shape for manual versus suggested topics/keywords, including whether T-03 scores are stored.
-6. Behavior when input changes after a confirmed result and when reclassification returns no topics or fails.
-7. Confirmation audit/event retention and idempotency semantics.
-8. Role definitions for “member”, reviewer, and global admin, including whether project membership is rechecked inside the write transaction.
-9. Timestamp serialization, document limits, and the conflict response shape.
+Apply strict Zod validation to canonical T-04 writes, bound strings, arrays, nesting, and provider metadata, and measure serialized bytes before transaction writes. Set limits below Firestore's hard document and transaction ceilings with safety margin. Bound event IDs/keys and do not use TTL or later cleanup as a substitute for staying below a document-size limit.
 
-No decision above is inferred from unavailable Q1–Q8.
+## Backward compatibility and cutover boundary
+
+The legacy compatibility contract remains as implemented in `ai-setup.service.ts`:
+
+- Read all of `aiSetup/details.picoc` when it exists; do not merge individual fields from protocol.
+- An existing `aiSetup/details.researchQuestions` array, including `[]`, is authoritative over protocol questions.
+- Fallback PICO mapping is `protocol.pico.population/intervention/comparison/outcome/context`; arrays become form strings with `", "`, and `comparison` maps to form `comparator`.
+- Protocol RQ mapping preserves `id || code || rq_<1-based-index>` and `questionText || question || ''`.
+- Existing form-string save behavior stores each non-empty form string as one protocol array element; it does not split on commas.
+- The legacy protocol writer merge-writes only its owned fields, preserving fields outside wizard ownership such as selection criteria and OSF registration data.
+
+T-04 must be additive under a separately approved new path. Do not call the legacy setup writer, change response shapes, rewrite either legacy document, repurpose legacy fields, or define a cutover/backfill in this draft. Any later migration/cutover policy requires explicit review.
+
+## Decision tracking and readiness
+
+The [decision log](T04_Contract_Review_Decision_Log.md) records the Product Owner decisions and remaining blockers. Technical details still open include exact path layout, role mapping, error envelope/status/body, revision absent-state semantics, payload-hash canonicalization, draft expiry mechanics, and organizational retention/deletion/export policy. F-10's Firestore mechanics are verified; the proposed bounded atomic write set is technically feasible but depends on final path/schema and write-set decisions. The original handoff and PICOC PRD referenced by it have not yet been located or verified; Q1–Q8 remain blocked. This draft is **NOT READY FOR IMPLEMENTATION**.

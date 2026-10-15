@@ -20,6 +20,7 @@ import synthesisRoutes from './modules/synthesis/synthesis.routes.js';
 import prismaRoutes from './modules/prisma/prisma.routes.js';
 import aiRoutes from './modules/ai/ai.routes.js';
 import aiSetupRoutes from './modules/ai-setup/ai-setup.routes.js';
+import picocWizardRoutes from './modules/picoc-wizard/picoc-wizard.routes.js';
 import searchRoutes from './modules/search/search.routes.js';
 import notificationsRoutes from './modules/notifications/notifications.routes.js';
 import uploadRoutes from './modules/upload/upload.routes.js';
@@ -195,6 +196,7 @@ router.use('/projects/:projectId/synthesis', synthesisRoutes);
 router.use('/projects/:projectId/prisma', prismaRoutes);
 router.use('/projects/:projectId/ai', aiRoutes);
 router.use('/projects/:projectId/ai-setup', aiSetupRoutes);
+router.use('/projects/:projectId/picoc-wizard', picocWizardRoutes);
 router.use('/projects/:projectId/search', searchRoutes);
 
 export default router;
