@@ -7,15 +7,18 @@ import { NotFoundError } from './shared/errors/app-error.js';
 import { env } from './config/env.js';
 import swaggerUi from 'swagger-ui-express';
 import { openApiDocument } from './config/openapi.js';
+import { requestLogger } from './middleware/request-logger.middleware.js';
 
 export const createApp = () => {
   const app = express();
 
   // Global Middlewares
+  app.use(requestLogger);
   const origins = env.FRONTEND_URL.split(',').map(url => url.trim());
   app.use(cors({
     origin: origins,
     credentials: true,
+    exposedHeaders: ['X-Request-Id'],
   }));
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true }));

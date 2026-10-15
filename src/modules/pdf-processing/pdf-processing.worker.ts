@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
-import { logger } from '../../config/logger.js';
+import { createLogger } from '../../config/logger.js';
 import { DeduplicationService } from '../deduplication/deduplication.service.js';
 import { PdfProcessingError } from '../grobid/grobid.errors.js';
 import { GrobidService } from '../grobid/grobid.service.js';
@@ -20,6 +20,8 @@ import {
   type PdfJobError,
   type PdfProcessingJob,
 } from './pdf-processing.types.js';
+
+const logger = createLogger('PDF_WORKER');
 
 const RETRY_BASE_DELAY_MS = 30_000;
 const LEASE_GRACE_MS = 180_000;

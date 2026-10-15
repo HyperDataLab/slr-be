@@ -12,7 +12,7 @@ export interface DirectPdfAssetInput {
   processingStatus?: 'PENDING' | 'COMPLETED';
 }
 
-import { logger } from '../../config/logger.js';
+import { createLogger } from '../../config/logger.js';
 import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { db } from '../../config/firebase.js';
 import { FieldValue } from 'firebase-admin/firestore';
@@ -25,6 +25,8 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/err
 import { DeduplicationService } from '../deduplication/deduplication.service.js';
 import type { DocumentSnapshot, Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import type { ParsedGrobidHeader } from '../grobid/grobid.service.js';
+
+const logger = createLogger('PAPERS');
 
 export function hasSelectedPoolFilter(value?: string): boolean {
   const normalized = value?.trim().toLowerCase();
@@ -792,7 +794,7 @@ export class PapersService {
       assignedByField.docs.forEach((d) => batch.delete(d.ref));
       await batch.commit();
     } catch (err) {
-      logger.warn('Failed to cascade delete reviewProcessPapers for paper', { projectId, paperId, err });
+      logger.warn({ projectId, paperId, err }, 'Failed to cascade delete reviewProcessPapers for paper');
     }
 
     // 3. Cascade delete from duplicatePairs
@@ -807,7 +809,7 @@ export class PapersService {
       secondaryDocs.docs.forEach((d) => dupBatch.delete(d.ref));
       await dupBatch.commit();
     } catch (err) {
-      logger.warn('Failed to cascade delete duplicatePairs for paper', { projectId, paperId, err });
+      logger.warn({ projectId, paperId, err }, 'Failed to cascade delete duplicatePairs for paper');
     }
 
     // 4. Clean up Cloudinary assets

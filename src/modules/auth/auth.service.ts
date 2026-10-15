@@ -1,7 +1,9 @@
 import { auth, db } from '../../config/firebase.js';
-import { logger } from '../../config/logger.js';
+import { createLogger } from '../../config/logger.js';
 import { env } from '../../config/env.js';
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
+
+const logger = createLogger('AUTH');
 import { findDevAuthAccountByLogin, findDevAuthAccountByUid } from './dev-auth.js';
 
 export class AuthService {

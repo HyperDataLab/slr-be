@@ -1,8 +1,10 @@
 import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
-import { logger } from '../../config/logger.js';
+import { createLogger } from '../../config/logger.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
 import type { Paper } from '../papers/papers.types.js';
+
+const logger = createLogger('PDF_PROCESSING');
 import { pdfProcessingWorker } from './pdf-processing.worker.js';
 import {
   PDF_JOBS_COLLECTION,
