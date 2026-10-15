@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AxiosError, AxiosHeaders } from 'axios';
 import express from 'express';
 import request from 'supertest';
 
@@ -224,7 +225,6 @@ describe('ProviderLlmClient', () => {
   });
 
   it('retries overloaded providers (429/5xx) and reports the final HTTP status without the key', async () => {
-    const { AxiosError, AxiosHeaders } = await import('axios');
     const overloaded = () => new AxiosError('fail', 'ERR_BAD_RESPONSE', undefined, undefined, {
       status: 503, data: {}, statusText: '', headers: {}, config: { headers: new AxiosHeaders() },
     });
@@ -245,5 +245,88 @@ describe('ProviderLlmClient', () => {
     await expect(new ProviderLlmClient({ apiKey: '', post: vi.fn() }).generateJson('p')).rejects.toMatchObject({ code: 'AI_NOT_CONFIGURED' });
     const post = vi.fn(async () => ({ data: { choices: [{ message: { content: 'not json' } }] } }));
     await expect(new ProviderLlmClient({ provider: 'openai', apiKey: 'k', post }).generateJson('p')).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT' });
+  });
+});
+
+describe('PICOC suggestion fallback logging', () => {
+  const SECRET = 'sk-test-secret-key-123';
+
+  function axiosFailure(status?: number) {
+    const config = {
+      headers: new AxiosHeaders({ 'x-goog-api-key': SECRET, Authorization: `Bearer ${SECRET}` }),
+      data: JSON.stringify({ prompt: baseBody.context.topic, description: baseBody.context.description }),
+      url: `https://provider.test/models/m:generateContent?key=${SECRET}`,
+    };
+    return status
+      ? new AxiosError('Request failed', 'ERR_BAD_REQUEST', config as never, undefined, {
+        status, data: { error: { message: `quota for ${SECRET}` } }, statusText: '', headers: {}, config: config as never,
+      })
+      : new AxiosError('socket hang up', 'ECONNRESET', config as never);
+  }
+
+  function setupWithLogger(llm: LlmJsonClient) {
+    const records: Array<{ level: string; fields: Record<string, unknown>; message: string }> = [];
+    const service = new PicocSuggestionService(llm, { record: async () => {} }, () => new Date(), {
+      info: (fields, message) => records.push({ level: 'info', fields, message }),
+      warn: (fields, message) => records.push({ level: 'warn', fields, message }),
+    });
+    return { service, records };
+  }
+
+  const providerClient = (failure: unknown) => new ProviderLlmClient({
+    provider: 'gemini', apiKey: SECRET, model: 'm', maxRetries: 0, post: async () => { throw failure; },
+  });
+
+  it('logs the fallback reason with the provider HTTP status (429) and still falls back to OpenAlex', async () => {
+    const { service, records } = setupWithLogger(providerClient(axiosFailure(429)));
+    const response = await service.suggest('p1', 'owner-1', baseBody);
+
+    expect(response).toMatchObject({ source: 'openalex_fallback', fallbackReason: 'AI_UNAVAILABLE' });
+    expect(response.suggestions.map((item) => item.sourceType)).toEqual(['openalex', 'openalex']);
+    expect(records).toEqual([expect.objectContaining({
+      level: 'warn',
+      message: 'PICOC suggestions generated',
+      fields: expect.objectContaining({
+        fallbackReason: 'AI_UNAVAILABLE',
+        aiError: 'AI provider request failed (HTTP 429)',
+        providerStatus: 429,
+      }),
+    })]);
+  });
+
+  it('logs a failure without an HTTP status (network error) with providerStatus null', async () => {
+    const { service, records } = setupWithLogger(providerClient(axiosFailure()));
+    const response = await service.suggest('p1', 'owner-1', baseBody);
+
+    expect(response.source).toBe('openalex_fallback');
+    expect(records[0].fields).toMatchObject({ fallbackReason: 'AI_UNAVAILABLE', aiError: 'AI provider request failed', providerStatus: null });
+  });
+
+  it('describes unexpected client errors by name only and logs no AI error fields on success', async () => {
+    const unexpected = setupWithLogger({ model: 'm', generateJson: async () => { throw new TypeError(`bad ${SECRET} ${baseBody.context.topic}`); } });
+    await unexpected.service.suggest('p1', 'owner-1', baseBody);
+    expect(unexpected.records[0].fields).toMatchObject({ fallbackReason: 'AI_UNAVAILABLE', aiError: 'Unexpected AI client error (TypeError)', providerStatus: null });
+
+    const ok = setupWithLogger({ model: 'm', generateJson: async () => ({ suggestions: aiItems(5) }) });
+    await ok.service.suggest('p1', 'owner-1', baseBody);
+    expect(ok.records[0].level).toBe('info');
+    expect(ok.records[0].fields).not.toHaveProperty('aiError');
+    expect(ok.records[0].fields).not.toHaveProperty('providerStatus');
+  });
+
+  it('never logs the API key, authorization header, prompt, or research text', async () => {
+    const logged: string[] = [];
+    for (const failure of [axiosFailure(429), axiosFailure(503), axiosFailure(), new Error(`boom ${SECRET}`)]) {
+      const { service, records } = setupWithLogger(providerClient(failure));
+      await service.suggest('p1', 'owner-1', baseBody);
+      logged.push(JSON.stringify(records));
+    }
+    const all = logged.join('\n');
+    expect(all).not.toContain(SECRET);
+    expect(all).not.toMatch(/Bearer|x-goog-api-key|authorization/i);
+    expect(all).not.toContain(baseBody.context.topic);
+    expect(all).not.toContain(baseBody.context.description);
+    expect(all).not.toContain('Intermittent connectivity');
+    expect(all).not.toMatch(/NEVER mention|Respond with JSON/);
   });
 });

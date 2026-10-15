@@ -169,6 +169,21 @@ export function selectionsToReview(request: PicocSuggestionRequest, suggestions:
     .map((selection) => selection.id);
 }
 
+export interface SuggestionLogger {
+  info(fields: Record<string, unknown>, message: string): void;
+  warn(fields: Record<string, unknown>, message: string): void;
+}
+
+/**
+ * Safe, loggable description of an AI failure. The raw error is never logged: an AxiosError carries
+ * the request config (headers with the API key, body with the prompt and research text).
+ */
+export function describeAiFailure(error: unknown): { aiError: string; providerStatus: number | null } {
+  if (error instanceof LlmError) return { aiError: error.message, providerStatus: error.status ?? null };
+  const name = error instanceof Error && /^\w{1,40}$/.test(error.name) ? error.name : 'Error';
+  return { aiError: `Unexpected AI client error (${name})`, providerStatus: null };
+}
+
 export interface SuggestionLogStore {
   record(projectId: string, entry: Record<string, unknown>): Promise<void>;
 }
@@ -187,6 +202,7 @@ export class PicocSuggestionService {
     private readonly llm: LlmJsonClient = new ProviderLlmClient(),
     private readonly logStore: SuggestionLogStore = new FirestoreSuggestionLogStore(),
     private readonly now: () => Date = () => new Date(),
+    private readonly log: SuggestionLogger = logger,
   ) {}
 
   async suggest(projectId: string, actorId: string, body: unknown): Promise<PicocSuggestionResponse> {
@@ -200,11 +216,16 @@ export class PicocSuggestionService {
 
     let suggestions: PicocSuggestion[] = [];
     let fallbackReason: string | null = null;
+    let failure: { aiError: string; providerStatus: number | null } | null = null;
     try {
       suggestions = sanitizeSuggestions(await this.llm.generateJson(buildSuggestionPrompt(request)), request);
-      if (suggestions.length === 0) fallbackReason = 'AI_INVALID_OUTPUT';
+      if (suggestions.length === 0) {
+        fallbackReason = 'AI_INVALID_OUTPUT';
+        failure = { aiError: 'AI returned no usable suggestions', providerStatus: null };
+      }
     } catch (error) {
       fallbackReason = error instanceof LlmError ? error.code : 'AI_UNAVAILABLE';
+      failure = describeAiFailure(error);
     }
     if (fallbackReason) suggestions = fallbackSuggestions(request);
 
@@ -218,13 +239,15 @@ export class PicocSuggestionService {
       promptVersion: PICOC_SUGGESTION_PROMPT_VERSION,
     };
 
-    // AI failures are logged at warn level with their reason code (never the prompt or response text).
-    logger[fallbackReason ? 'warn' : 'info']({
+    // AI failures are logged at warn level with the reason code and a safe error description
+    // (HTTP status when available); never the key, headers, prompt, or research text.
+    this.log[fallbackReason ? 'warn' : 'info']({
       projectId,
       component: request.component,
       mode: request.mode,
       source: response.source,
       fallbackReason,
+      ...(failure ?? {}),
       count: suggestions.length,
       durationMs: Date.now() - startedAt,
     }, 'PICOC suggestions generated');
@@ -242,7 +265,7 @@ export class PicocSuggestionService {
         createdAt: this.now().toISOString(),
       });
     } catch (error) {
-      logger.warn({ err: error, projectId }, 'Could not record PICOC suggestion provenance');
+      this.log.warn({ err: error, projectId }, 'Could not record PICOC suggestion provenance');
     }
     return response;
   }

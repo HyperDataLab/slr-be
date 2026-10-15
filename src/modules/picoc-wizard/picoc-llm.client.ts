@@ -4,7 +4,8 @@ import { env } from '../../config/env.js';
 export type LlmErrorCode = 'AI_NOT_CONFIGURED' | 'AI_TIMEOUT' | 'AI_UNAVAILABLE' | 'AI_INVALID_OUTPUT';
 
 export class LlmError extends Error {
-  constructor(readonly code: LlmErrorCode, message: string) {
+  /** `status` is the provider's HTTP status when one was received; messages never contain keys or prompts. */
+  constructor(readonly code: LlmErrorCode, message: string, readonly status?: number) {
     super(message);
     this.name = 'LlmError';
   }
@@ -91,6 +92,7 @@ export class ProviderLlmClient implements LlmJsonClient {
         throw new LlmError(
           timedOut ? 'AI_TIMEOUT' : 'AI_UNAVAILABLE',
           timedOut ? 'AI request timed out' : `AI provider request failed${status ? ` (HTTP ${status})` : ''}`,
+          status,
         );
       }
     }
