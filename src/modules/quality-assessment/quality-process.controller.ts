@@ -13,6 +13,7 @@ import { parseResolutionId } from './quality-resolution.js';
 import { QualityResolutionService } from './quality-resolution.service.js';
 import { QualityService } from './quality.service.js';
 import { projectIdFromProcessId, toProcessId } from './quality-strategy.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 const success = <T>(data: T, message = '') => ({
   isSuccess: true,
@@ -139,6 +140,16 @@ export class QualityProcessController {
     try {
       const projectId = projectIdFromProcessId(req.body.qualityAssessmentProcessId);
       const result = await this.assignmentService.assign(projectId, req.body, req.user!.uid);
+      const notifications = new NotificationsService();
+      await Promise.allSettled(Object.entries(result.newlyAssignedByUser).map(([userId, count]) => (
+        notifications.send(userId, {
+          type: 'QUALITY_ASSIGNMENT',
+          title: 'New papers assigned',
+          message: `You have been assigned ${count} paper${count === 1 ? '' : 's'} for quality assessment.`,
+          projectId,
+          actionUrl: `/projects/${projectId}/quality-assessment`,
+        })
+      )));
       await recordQaAudit(projectId, req.user!.uid, 'Assigned quality assessment reviewers', toProcessId(projectId), {
         reviewerIds: req.body.userIds,
         paperIds: req.body.paperIds,

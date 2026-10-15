@@ -3,6 +3,7 @@ import type { Query } from 'firebase-admin/firestore';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { ProjectRole } from '../../middleware/role.middleware.js';
 import { mergeProjectMemberIds } from '../projects/project-membership.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 export class InvitationsService {
   async getInvitationsFrom(projectId: string, status?: number) {
@@ -95,6 +96,15 @@ export class InvitationsService {
     });
 
     await batch.commit();
+
+    const notifications = new NotificationsService();
+    await Promise.allSettled(userIds.map((userId) => notifications.send(userId, {
+      type: 'PROJECT_INVITATION',
+      title: 'You joined a project',
+      message: `You have been added to ${projectData.name || projectData.title || 'a project'}.`,
+      projectId,
+      actionUrl: `/projects/${projectId}`,
+    })));
     return { success: true };
   }
 

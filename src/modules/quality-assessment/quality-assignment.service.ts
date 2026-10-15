@@ -21,6 +21,7 @@ export interface AssignResult {
   assigned: number;
   alreadyAssigned: number;
   papersBelowMinimum: string[];
+  newlyAssignedByUser: Record<string, number>;
 }
 
 const unique = (values: string[]) => [...new Set(values)];
@@ -84,6 +85,10 @@ export class QualityAssignmentService {
 
     const existing = await db.getAll(...wanted.map(({ id }) => assignmentsRef.doc(id)));
     const missing = wanted.filter((_, index) => !existing[index].exists);
+    const newlyAssignedByUser: Record<string, number> = {};
+    missing.forEach(({ userId }) => {
+      newlyAssignedByUser[userId] = (newlyAssignedByUser[userId] ?? 0) + 1;
+    });
 
     const now = new Date().toISOString();
     for (let start = 0; start < missing.length; start += BATCH_SIZE) {
@@ -103,6 +108,7 @@ export class QualityAssignmentService {
       assigned: missing.length,
       alreadyAssigned: wanted.length - missing.length,
       papersBelowMinimum: paperIds.filter((id) => (reviewersPerPaper.get(id) ?? 0) < MIN_REVIEWERS_PER_PAPER),
+      newlyAssignedByUser,
     };
   }
 }

@@ -4,6 +4,8 @@ import { StudySelectionService } from './study-selection.service.js';
 import { getProjectIdFromStudySelectionId } from './study-selection.service.js';
 import { ScreeningService } from '../screening/screening.service.js';
 import type { ScreeningDecisionValue, ScreeningStage } from '../screening/screening.types.js';
+import { db } from '../../config/firebase.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 const success = <T>(data: T, message = '') => ({
   success: true,
@@ -394,6 +396,12 @@ export class StudySelectionController {
         : Number(req.body.decision) === 1
           ? 'EXCLUDE'
           : 'UNCERTAIN';
+      const previousPaper = await this.service.getPaper(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      );
       await this.screeningService.submitDecision(
         projectId,
         req.params.paperId,
@@ -412,6 +420,24 @@ export class StudySelectionController {
         req.user!.uid,
         isGlobalAdmin(req),
       );
+      if (!previousPaper.hasConflict && data.hasConflict) {
+        try {
+          const projectSnapshot = await db.collection('projects').doc(projectId).get();
+          const ownerId = projectSnapshot.data()?.ownerId;
+          if (typeof ownerId === 'string' && ownerId && ownerId !== req.user!.uid) {
+            const paperTitle = String(data.title || 'A paper');
+            await new NotificationsService().send(ownerId, {
+              type: 'SCREENING_CONFLICT',
+              title: 'Screening conflict needs review',
+              message: `Reviewers disagree on “${paperTitle}”. Resolve the decision to continue.`,
+              projectId,
+              actionUrl: `/projects/${projectId}/screening`,
+            });
+          }
+        } catch {
+          // Keep decision submission successful if notification delivery is unavailable.
+        }
+      }
       const submittedDecision =
         data.decisions.find(
           (d) => d.reviewerId === req.user!.uid && d.phase === (phase === 'FULL_TEXT' ? 1 : 0),
