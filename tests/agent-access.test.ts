@@ -562,10 +562,22 @@ describe('reviewer-scoped AI agent access', () => {
     });
     expect(draft.status).toBe(200);
     expect(draft.body.data.canonicalRecordUntouched).toBe(true);
+    state.records.set(`projects/project-1/papers/paper-1/extractionRecords/reviewer-1`, {
+      id: 'reviewer-1', projectId: 'project-1', paperId: 'paper-1', reviewerId: 'reviewer-1',
+      templateId: 'template-1', templateVersion: 1, values: {}, evidence: [], status: 'DRAFT', version: 1,
+      createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T01:00:00.000Z',
+    });
+    vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: fullText });
+    const rebasedDraft = await request(app).put(`/api/agent/v1/extraction/tasks/${task.body.data.id}/draft`).set(bearerToken).send({
+      templateId: 'template-1', templateVersion: 1, sourceAssetId, sourceRevision, sourceHash,
+      values: { required: { stringValue: 'positive' } }, evidence: draft.body.data.draft.evidence, expectedVersion: 1,
+    });
+    expect(rebasedDraft.status).toBe(200);
+    expect(rebasedDraft.body.data.draft).toMatchObject({ version: 2, baseVersion: 1 });
     vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: fullText });
     const staleDraft = await request(app).put(`/api/agent/v1/extraction/tasks/${task.body.data.id}/draft`).set(bearerToken).send({
       templateId: 'template-1', templateVersion: 1, sourceAssetId, sourceRevision, sourceHash: '0'.repeat(64),
-      values: { required: { stringValue: 'changed' } }, evidence: [], expectedVersion: 1,
+      values: { required: { stringValue: 'changed' } }, evidence: [], expectedVersion: 2,
     });
     expect(staleDraft.status).toBe(409);
     expect(staleDraft.body.error.code).toBe('SOURCE_REVISION_MISMATCH');

@@ -603,7 +603,12 @@ router.put('/tasks/:taskId/draft', wrap(async (req, res) => {
     templateId: input.templateId,
     templateVersion: input.templateVersion, values: input.values, evidence,
     sourceAssetId: fullText.sourceAssetId, sourceRevision: fullText.sourceRevision, sourceHash: fullText.sourceHash,
-    baseVersion: current?.baseVersion ?? await currentCanonicalVersion(task.projectId, task.paperId, task.reviewerId!),
+    // A subsequent explicit draft save is the agent's rebase point. Keep the
+    // isolated draft's content/version concurrency check above, but root the
+    // new draft at the canonical reviewer version that exists now. Submission
+    // still rechecks this value inside its transaction to protect against a
+    // concurrent canonical write between save and submit.
+    baseVersion: await currentCanonicalVersion(task.projectId, task.paperId, task.reviewerId!),
     version: currentVersion + 1, status: 'DRAFT', createdAt: current?.createdAt || now, updatedAt: now,
   };
   await reference.set(next);
