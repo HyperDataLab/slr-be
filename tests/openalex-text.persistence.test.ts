@@ -95,6 +95,19 @@ describe('Firestore OpenAlex text persistence', () => {
     expect(firestore.records.get('systemRateLimits/openalexText')).toEqual({
       nextAllowedAtMs: 11_000,
       updatedAt: new Date(10_000),
+      usageDay: '1970-01-01',
+      usageCount: 1,
     });
+  });
+
+  it('counts granted requests per UTC day and resets the count on a new day', async () => {
+    const firestore = new FakeFirestore();
+    const persistence = new FirestoreOpenAlexTextPersistence(firestore as never);
+    expect((await persistence.acquireRateSlot(10_000)).requestsToday).toBe(1);
+    expect((await persistence.acquireRateSlot(10_500)).requestsToday).toBeUndefined();
+    expect((await persistence.acquireRateSlot(12_000)).requestsToday).toBe(2);
+    const nextDay = 24 * 60 * 60 * 1000 + 5_000;
+    expect((await persistence.acquireRateSlot(nextDay)).requestsToday).toBe(1);
+    expect(firestore.records.get('systemRateLimits/openalexText')).toMatchObject({ usageDay: '1970-01-02', usageCount: 1 });
   });
 });

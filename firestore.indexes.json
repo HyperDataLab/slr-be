@@ -50,6 +50,12 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "picocWizardConsents",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "members",
       "fieldPath": "userId",
       "indexes": [

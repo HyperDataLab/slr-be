@@ -1,53 +1,54 @@
-import { Router, type NextFunction, type Response } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireProjectRole } from '../../middleware/role.middleware.js';
 import { BadRequestError } from '../../shared/errors/app-error.js';
-import type { AuthenticatedRequest } from '../../shared/types/common.types.js';
+import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { OpenAlexTaxonomyService } from './openalex-taxonomy.service.js';
-import { openAlexTaxonomyQuerySchema } from './openalex-taxonomy.schemas.js';
-import { PicocFieldClassificationService } from './picoc-field-classification.service.js';
-import { toPicocWizardHttpError } from './picoc-wizard.errors.js';
+import { CachedOpenAlexTaxonomyService } from './openalex-taxonomy.cache.js';
+import { picocWizardClassifyRequestSchema, taxonomyQuerySchema } from './openalex-taxonomy.schemas.js';
 
-export interface PicocWizardRouteDeps {
-  taxonomyService?: Pick<OpenAlexTaxonomyService, 'browse'>;
-  classificationService?: Pick<PicocFieldClassificationService, 'classify'>;
+export interface PicocWizardRouteOptions {
+  service?: Pick<OpenAlexTaxonomyService, 'browse' | 'classify'>;
+  auth?: RequestHandler;
+  owner?: RequestHandler;
+  member?: RequestHandler;
 }
 
-const ok = (res: Response, data: unknown) =>
-  res.status(200).json({ success: true, isSuccess: true, data, message: '', errors: null });
-
-export function createPicocWizardRoutes(deps: PicocWizardRouteDeps = {}) {
-  const taxonomyService = deps.taxonomyService ?? new OpenAlexTaxonomyService();
-  const classificationService = deps.classificationService ?? new PicocFieldClassificationService();
+export function createPicocWizardRouter(options: PicocWizardRouteOptions = {}) {
   const router = Router({ mergeParams: true });
-  router.use(requireAuth);
+  const service = options.service ?? new CachedOpenAlexTaxonomyService(new OpenAlexTaxonomyService());
+  const auth = options.auth ?? requireAuth;
+  const owner = options.owner ?? requireProjectRole('OWNER');
+  const member = options.member ?? requireProjectRole('MEMBER');
+  router.use(auth);
 
-  // Browsing is part of the OWNER-operated, unconfirmed field workflow.
-  router.get('/taxonomy', requireProjectRole('OWNER'), async (req, res, next) => {
+  router.get('/taxonomy', owner, async (req, res, next) => {
+    const parsed = taxonomyQuerySchema.safeParse(req.query);
+    if (!parsed.success) return next(new BadRequestError('Invalid taxonomy query', 'TAXONOMY_INVALID_QUERY'));
     try {
-      const query = openAlexTaxonomyQuerySchema.parse(req.query);
-      const data = await taxonomyService.browse(query);
-      ok(res, data);
-    } catch (error) {
-      if (error instanceof Error && 'issues' in error) {
-        return next(new BadRequestError('Invalid taxonomy query', 'PICOC_WIZARD_INVALID_TAXONOMY_QUERY'));
-      }
-      return next(error);
-    }
+      const data = await service.browse(parsed.data);
+      return res.json({ success: true, data, message: '' });
+    } catch (error) { return next(error); }
   });
 
-  // This endpoint returns suggestions only. Every request carries fresh consent and records
-  // hash-only consent evidence before calling T-03, including when its cache serves the result.
-  router.post('/classify', requireProjectRole('OWNER'), async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  router.post('/classify', owner, async (req: AuthenticatedRequest, res, next) => {
+    const parsed = picocWizardClassifyRequestSchema.safeParse(req.body);
+    if (!parsed.success) return next(new BadRequestError('Invalid classification request', 'OPENALEX_INVALID_INPUT'));
     try {
-      const data = await classificationService.classify(req.params.projectId, req.user!.uid, req.body);
-      return ok(res, data);
-    } catch (error) {
-      return next(toPicocWizardHttpError(error));
-    }
+      const data = await service.classify(req.params.projectId, req.user!.uid, parsed.data);
+      return res.json({ success: true, data, message: '' });
+    } catch (error) { return next(error); }
   });
+
+  // Snapshot/history persistence is intentionally disabled until the organization retention policy is approved.
+  // This endpoint returns no inputs, drafts, suggestions, consent evidence, or prior history.
+  router.get('/confirmation', member, (_req, res) => res.json({
+    success: true,
+    data: { state: 'noCurrentConfirmedResult', confirmation: null },
+    message: '',
+  }));
 
   return router;
 }
 
-export default createPicocWizardRoutes();
+export default createPicocWizardRouter();

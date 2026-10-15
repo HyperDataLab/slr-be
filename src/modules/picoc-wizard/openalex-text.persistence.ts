@@ -1,5 +1,6 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
+import { env } from '../../config/env.js';
 import { createLogger } from '../../config/logger.js';
 import {
   OPENALEX_TEXT_CACHE_TTL_MS,
@@ -21,7 +22,14 @@ export interface OpenAlexTextCacheEntry {
 export interface OpenAlexTextPersistence {
   getCache(key: string, nowMs: number): Promise<OpenAlexTextCacheEntry | undefined>;
   setCache(key: string, result: OpenAlexTextResult, nowMs: number): Promise<void>;
-  acquireRateSlot(nowMs: number): Promise<{ granted: boolean; retryAtMs: number }>;
+  acquireRateSlot(nowMs: number): Promise<OpenAlexRateSlot>;
+}
+
+export interface OpenAlexRateSlot {
+  granted: boolean;
+  retryAtMs: number;
+  /** Granted outbound OpenAlex requests in the current UTC day, including this one. */
+  requestsToday?: number;
 }
 
 function timestampToMillis(value: unknown): number | undefined {
@@ -35,7 +43,10 @@ function timestampToMillis(value: unknown): number | undefined {
 
 /** Shared Firestore cache and global /text request gate. Cache documents contain no source text. */
 export class FirestoreOpenAlexTextPersistence implements OpenAlexTextPersistence {
-  constructor(private readonly firestore: Firestore = db) {}
+  constructor(
+    private readonly firestore: Firestore = db,
+    private readonly cacheTtlMs: number = env.OPENALEX_TEXT_CACHE_TTL_MS ?? OPENALEX_TEXT_CACHE_TTL_MS,
+  ) {}
 
   async getCache(key: string, nowMs: number): Promise<OpenAlexTextCacheEntry | undefined> {
     const snapshot = await this.firestore.collection(CACHE_COLLECTION).doc(key).get();
@@ -50,7 +61,7 @@ export class FirestoreOpenAlexTextPersistence implements OpenAlexTextPersistence
   }
 
   async setCache(key: string, result: OpenAlexTextResult, nowMs: number): Promise<void> {
-    const expiresAtMs = nowMs + OPENALEX_TEXT_CACHE_TTL_MS;
+    const expiresAtMs = nowMs + this.cacheTtlMs;
     await this.firestore.collection(CACHE_COLLECTION).doc(key).set({
       result,
       createdAt: new Date(nowMs),
@@ -58,7 +69,7 @@ export class FirestoreOpenAlexTextPersistence implements OpenAlexTextPersistence
     });
   }
 
-  async acquireRateSlot(nowMs: number): Promise<{ granted: boolean; retryAtMs: number }> {
+  async acquireRateSlot(nowMs: number): Promise<OpenAlexRateSlot> {
     const ref = this.firestore.collection(LIMITER_COLLECTION).doc(LIMITER_DOCUMENT);
     return this.firestore.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(ref);
@@ -67,9 +78,13 @@ export class FirestoreOpenAlexTextPersistence implements OpenAlexTextPersistence
         return { granted: false, retryAtMs: nextAllowedAtMs };
       }
 
+      // The shared gate doubles as the daily usage counter: every granted slot is one billed request.
+      const usageDay = new Date(nowMs).toISOString().slice(0, 10);
+      const previousCount = snapshot.exists && snapshot.get('usageDay') === usageDay ? snapshot.get('usageCount') : 0;
+      const requestsToday = (typeof previousCount === 'number' ? previousCount : 0) + 1;
       const retryAtMs = nowMs + MIN_REQUEST_INTERVAL_MS;
-      transaction.set(ref, { nextAllowedAtMs: retryAtMs, updatedAt: new Date(nowMs) });
-      return { granted: true, retryAtMs };
+      transaction.set(ref, { nextAllowedAtMs: retryAtMs, updatedAt: new Date(nowMs), usageDay, usageCount: requestsToday });
+      return { granted: true, retryAtMs, requestsToday };
     });
   }
 }

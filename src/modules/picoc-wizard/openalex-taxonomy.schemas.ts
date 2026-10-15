@@ -1,113 +1,64 @@
 import { z } from 'zod';
-import { openAlexTextInputSchema, openAlexTextResultSchema } from './openalex-text.schemas.js';
+import { normalizeOpenAlexInputText, type OpenAlexTextResult } from './openalex-text.schemas.js';
 
-export const OPENALEX_TAXONOMY_LEVELS = ['domain', 'field', 'subfield', 'topic'] as const;
-export const openAlexTaxonomyLevelSchema = z.enum(OPENALEX_TAXONOMY_LEVELS);
+export const PICOC_WIZARD_DISCLOSURE_VERSION = 'openalex-2026-10' as const;
+export const PICOC_WIZARD_CONSENT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
-const optionalBoundedQueryString = (max: number) => z.preprocess(
-  (value) => value === undefined ? undefined : value,
-  z.string().trim().min(1).max(max).optional(),
-);
+const canonicalId = z.string().max(500).regex(/^https:\/\/openalex\.org\/(?:domains\/[1-4]|fields\/\d+|subfields\/\d+|T\d+)$/);
+const levelSchema = z.enum(['domain', 'field', 'subfield', 'topic']);
 
-export const openAlexTaxonomyQuerySchema = z.object({
-  level: openAlexTaxonomyLevelSchema,
-  parentId: optionalBoundedQueryString(512),
-  search: optionalBoundedQueryString(200),
-  cursor: optionalBoundedQueryString(5000),
-  limit: z.preprocess((value) => value === undefined ? 25 : value, z.coerce.number().int().min(1).max(100)),
-}).strict().superRefine((value, context) => {
-  const parentLevel = value.level === 'field'
-    ? 'domain'
-    : value.level === 'subfield'
-      ? 'field'
-      : value.level === 'topic'
-        ? 'subfield'
-        : null;
-  if (value.parentId && !parentLevel) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['parentId'], message: 'Domains do not accept a parent ID' });
-  }
-  if (value.parentId && parentLevel && !isCanonicalTaxonomyId(value.parentId, parentLevel)) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['parentId'], message: `parentId must be a canonical OpenAlex ${parentLevel} ID` });
+export const taxonomyQuerySchema = z.object({
+  level: levelSchema,
+  parentId: canonicalId.optional(),
+  search: z.string().trim().max(200).optional(),
+  cursor: z.string().min(1).max(2048).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+}).strict().superRefine((value, ctx) => {
+  const parentLevel = { field: 'domain', subfield: 'field', topic: 'subfield' } as const;
+  if (value.level === 'domain' && value.parentId) ctx.addIssue({ code: 'custom', path: ['parentId'], message: 'Domains cannot have a parent' });
+  if (value.level !== 'domain' && !value.parentId) ctx.addIssue({ code: 'custom', path: ['parentId'], message: `${value.level} browsing requires its parent ID` });
+  if (value.parentId && value.level !== 'domain') {
+    const expected = parentLevel[value.level];
+    const actual = value.parentId.includes('/domains/') ? 'domain' : value.parentId.includes('/fields/') ? 'field' : value.parentId.includes('/subfields/') ? 'subfield' : 'topic';
+    if (actual !== expected) ctx.addIssue({ code: 'custom', path: ['parentId'], message: `${value.level} requires a ${expected} parent` });
   }
 });
-
-export type OpenAlexTaxonomyLevel = z.infer<typeof openAlexTaxonomyLevelSchema>;
-export type OpenAlexTaxonomyQuery = z.infer<typeof openAlexTaxonomyQuerySchema>;
-
-const pathByLevel: Record<OpenAlexTaxonomyLevel, string> = {
-  domain: 'domains',
-  field: 'fields',
-  subfield: 'subfields',
-  topic: 'topics',
-};
-
-export function isCanonicalTaxonomyId(value: string, level: OpenAlexTaxonomyLevel): boolean {
-  if (level === 'topic') return /^https:\/\/openalex\.org\/T\d+$/.test(value);
-  const escapedPath = pathByLevel[level];
-  const match = new RegExp(`^https://openalex\\.org/${escapedPath}/([^/?#]+)$`).exec(value);
-  if (!match) return false;
-  const id = match[1];
-  if (level === 'domain') return /^[1-4]$/.test(id);
-  if (level === 'field') return /^\d{1,2}$/.test(id);
-  return /^\d{1,4}$/.test(id);
-}
-
-export function getOpenAlexFilterId(value: string): string | undefined {
-  const segments = value.split('/');
-  return segments.at(-1);
-}
-
-export const openAlexTaxonomyItemSchema = z.object({
-  id: z.string().url().max(512),
-  label: z.string().min(1).max(500),
-  level: openAlexTaxonomyLevelSchema,
-  parent: z.object({
-    id: z.string().url().max(512),
-    label: z.string().min(1).max(500),
-    level: openAlexTaxonomyLevelSchema,
-  }).strict().optional(),
-  description: z.string().max(2000).optional(),
-}).strict();
-
-export const openAlexTaxonomyPageSchema = z.object({
-  items: z.array(openAlexTaxonomyItemSchema).max(100),
-  nextCursor: z.string().max(5000).nullable(),
-}).strict();
-
-export type OpenAlexTaxonomyItem = z.infer<typeof openAlexTaxonomyItemSchema>;
-export type OpenAlexTaxonomyPage = z.infer<typeof openAlexTaxonomyPageSchema>;
 
 export const picocWizardClassifyRequestSchema = z.object({
-  title: z.string().trim().min(1).max(4000),
-  abstract: z.string().trim().min(1).max(4000),
-  consent: z.object({ accepted: z.literal(true), disclosureVersion: z.string().trim().min(1).max(100) }).strict(),
-}).strict().superRefine((value, context) => {
-  const validated = openAlexTextInputSchema.safeParse({ title: value.title, abstract: value.abstract });
-  if (!validated.success) {
-    for (const issue of validated.error.issues) context.addIssue(issue);
+  title: z.string().max(4000),
+  abstract: z.string().max(4000),
+  consent: z.object({
+    accepted: z.literal(true),
+    disclosureVersion: z.literal(PICOC_WIZARD_DISCLOSURE_VERSION),
+  }).strict(),
+}).strict().superRefine(({ title, abstract }, ctx) => {
+  const titleLength = Array.from(normalizeOpenAlexInputText(title)).length;
+  const abstractLength = Array.from(normalizeOpenAlexInputText(abstract)).length;
+  const combined = titleLength + abstractLength;
+  if (!titleLength || !abstractLength || titleLength > 2000 || abstractLength > 2000 || combined < 20 || combined > 2000) {
+    ctx.addIssue({ code: 'custom', path: ['abstract'], message: 'Title and abstract must both be present and total 20 to 2000 normalized characters' });
   }
 });
 
-export const picocWizardClassifyResultSchema = z.object({
-  classifierVersion: z.literal('2'),
-  primaryTopic: openAlexTextResultSchema.shape.primaryTopic,
-  alternatives: z.array(openAlexTextResultSchema.shape.topics.element).max(100),
-  keywords: z.array(openAlexTextResultSchema.shape.keywords.element.extend({ provenance: z.literal('openalex') })).max(200),
-  providerNote: z.string().max(1000).nullable(),
+export const taxonomyItemSchema = z.object({
+  id: canonicalId,
+  label: z.string().min(1).max(500),
+  level: levelSchema,
+  parent: z.object({ id: canonicalId, label: z.string().min(1).max(500), level: levelSchema }).strict().optional(),
+  description: z.string().max(2000).optional(),
 }).strict();
 
-export type PicocWizardClassifyResult = z.infer<typeof picocWizardClassifyResultSchema>;
+export const taxonomyPageSchema = z.object({
+  items: z.array(taxonomyItemSchema).max(100),
+  nextCursor: z.string().max(2048).nullable(),
+}).strict();
 
-export const openAlexTaxonomyProviderResponseSchema = z.object({
-  meta: z.object({ next_cursor: z.string().max(5000).nullable().optional() }).passthrough().optional(),
-  results: z.array(z.unknown()).max(100),
-}).passthrough();
-
-export const openAlexTaxonomyProviderItemSchema = z.object({
-  id: z.string().url().max(512),
-  display_name: z.string().min(1).max(500),
-  description: z.string().max(2000).optional(),
-  domain: z.object({ id: z.string().url().max(512), display_name: z.string().min(1).max(500) }).passthrough().optional(),
-  field: z.object({ id: z.string().url().max(512), display_name: z.string().min(1).max(500) }).passthrough().optional(),
-  subfield: z.object({ id: z.string().url().max(512), display_name: z.string().min(1).max(500) }).passthrough().optional(),
-}).passthrough();
+export type TaxonomyLevel = z.infer<typeof levelSchema>;
+export type TaxonomyQuery = z.infer<typeof taxonomyQuerySchema>;
+export type TaxonomyItem = z.infer<typeof taxonomyItemSchema>;
+export type TaxonomyPage = z.infer<typeof taxonomyPageSchema>;
+export type PicocWizardClassification = Pick<OpenAlexTextResult, 'classifierVersion' | 'primaryTopic' | 'providerNote'> & {
+  alternatives: OpenAlexTextResult['topics'];
+  keywords: Array<OpenAlexTextResult['keywords'][number] & { provenance: 'openalex' }>;
+  consentId: string;
+};
