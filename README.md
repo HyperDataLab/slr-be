@@ -87,10 +87,9 @@ DEV_AUTH_UID=admin_user
 DEV_AUTH_EMAIL=admin@slr.local
 DEV_AUTH_DISPLAY_NAME=Admin User
 DEV_AUTH_ROLE=ADMIN
-ENABLE_COMPATIBILITY_ROUTES=true
 ```
 
-Keep `DEV_AUTH_ENABLED=false` and `ENABLE_COMPATIBILITY_ROUTES=false` in production. The seed command also requires `SEED_ADMIN_PASSWORD` and `SEED_REVIEWER_PASSWORD`.
+Keep `DEV_AUTH_ENABLED=false` in production. The seed command also requires `SEED_ADMIN_PASSWORD` and `SEED_REVIEWER_PASSWORD`.
 
 ### Public PDF upload API
 

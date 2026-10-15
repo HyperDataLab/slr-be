@@ -1,5 +1,6 @@
 import { db } from '../../config/firebase.js';
 import { hydratePaper, hydratePapers, paperAssetBaseName, paperBibliography, paperRecord, removePaperAsset, uploadPaperMetadata } from './paper-assets.js';
+import { findPaperById } from './paper-lookup.js';
 import { isPaperPoolVisible } from './papers.service.js';
 import { Paper } from './papers.types.js';
 import {
@@ -7,9 +8,30 @@ import {
   CandidateStatus,
   PaperWithCandidateDto,
 } from './candidate-papers.types.js';
-import { NotFoundError } from '../../shared/errors/app-error.js';
+import { AppError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
+import { resolveProjectRole } from '../../middleware/role.middleware.js';
+import type { AuthenticatedUser } from '../../shared/types/common.types.js';
+import { PdfProcessingError } from '../grobid/grobid.errors.js';
+import { GrobidService } from '../grobid/grobid.service.js';
+import { assertPdfBuffer } from '../grobid/pdf-validation.js';
+import { parseTei } from '../grobid/tei-parser.js';
+import { downloadPaperPdf } from '../pdf-processing/pdf-download.js';
+import { buildCandidates, normalizeDoi, normalizeTitle } from './candidate-references.js';
+
+/** Candidates are read by any member of the project and changed by its owner or lecturers. */
+const requireMember = (projectId: string, user: AuthenticatedUser) => resolveProjectRole(projectId, user);
+const requireContributor = async (projectId: string, user: AuthenticatedUser): Promise<void> => {
+  if ((await resolveProjectRole(projectId, user)) === 'REVIEWER') {
+    throw new ForbiddenError('Reviewers cannot change snowballing candidates');
+  }
+};
+
+const GROBID_UNAVAILABLE_STATUS = 503;
+const PDF_UNPROCESSABLE_STATUS = 422;
 
 export class CandidatePapersService {
+  private grobid = new GrobidService();
+
   async getPapersWithCandidates(
     projectId: string,
     options: {
@@ -122,18 +144,8 @@ export class CandidatePapersService {
   }
 
   async findPaperLocation(paperId: string): Promise<{ projectId: string; paper: Paper }> {
-    const groupSnapshot = await db.collectionGroup('papers').get();
-    const paperDoc = groupSnapshot.docs.find(
-      (doc) => doc.id === paperId || doc.data().id === paperId,
-    );
-    if (!paperDoc) {
-      throw new NotFoundError('Paper not found');
-    }
-    const projectId = paperDoc.ref.parent.parent?.id;
-    if (!projectId) {
-      throw new NotFoundError('Project for paper not found');
-    }
-    return { projectId, paper: await hydratePaper({ id: paperDoc.id, ...paperDoc.data() } as Paper) };
+    const { projectId, doc } = await findPaperById(paperId);
+    return { projectId, paper: await hydratePaper({ ...doc.data(), id: doc.id } as Paper) };
   }
 
   async getCandidatesByPaperId(
@@ -145,53 +157,25 @@ export class CandidatePapersService {
       status?: number;
       year?: string;
     },
+    user: AuthenticatedUser,
   ) {
     const pageNumber = Math.max(Number(options.pageNumber) || 1, 1);
     const pageSize = Math.min(Math.max(Number(options.pageSize) || 10, 1), 100);
 
-    let projectId = '';
-    let paper: Paper | null = null;
-    try {
-      const loc = await this.findPaperLocation(paperId);
-      projectId = loc.projectId;
-      paper = loc.paper;
-    } catch {
-      // Paper not found, continue with empty list
-    }
+    const location = await this.findPaperLocation(paperId);
+    const { projectId } = location;
+    await requireMember(projectId, user);
 
+    // Candidates are stored under the paper and mirrored in a root collection; the root copy wins.
+    const [subSnapshot, topSnapshot] = await Promise.all([
+      db.collection('projects').doc(projectId).collection('papers').doc(paperId).collection('candidates').get(),
+      db.collection('candidate_papers').where('originPaperId', '==', paperId).where('projectId', '==', projectId).get(),
+    ]);
     const candidatesMap = new Map<string, CandidatePaperDto>();
-
-    if (projectId) {
-      const subColSnapshot = await db
-        .collection('projects')
-        .doc(projectId)
-        .collection('papers')
-        .doc(paperId)
-        .collection('candidates')
-        .get();
-
-      subColSnapshot.docs.forEach((doc) => {
-        const data = doc.data() as CandidatePaperDto;
-        const candidateId = data.candidateId || doc.id;
-        candidatesMap.set(candidateId, {
-          ...data,
-          candidateId,
-        });
-      });
-    }
-
-    const topColSnapshot = await db
-      .collection('candidate_papers')
-      .where('originPaperId', '==', paperId)
-      .get();
-
-    topColSnapshot.docs.forEach((doc) => {
+    [...subSnapshot.docs, ...topSnapshot.docs].forEach((doc) => {
       const data = doc.data() as CandidatePaperDto;
       const candidateId = data.candidateId || doc.id;
-      candidatesMap.set(candidateId, {
-        ...data,
-        candidateId,
-      });
+      candidatesMap.set(candidateId, { ...data, candidateId });
     });
 
     let candidates = Array.from(candidatesMap.values());
@@ -230,108 +214,78 @@ export class CandidatePapersService {
     };
   }
 
-  async extractReferences(paperId: string) {
+  /**
+   * Reads the reference list of the paper's PDF with GROBID and stores each reference as a candidate.
+   * References found earlier are left as they are, so a decision made on them is never reset.
+   */
+  async extractReferences(paperId: string, user: AuthenticatedUser) {
     const { projectId, paper } = await this.findPaperLocation(paperId);
+    await requireContributor(projectId, user);
 
-    // Generate or extract references for this paper
-    const paperTitle = paper.title || 'Source Paper';
-    const now = new Date().toISOString();
+    const pdfId = paper.pdf?.storagePath;
+    if (!pdfId) {
+      throw new ConflictError('Upload the full text of this paper before extracting its references', 'PAPER_PDF_REQUIRED');
+    }
+    const references = await this.readReferences(pdfId);
 
-    const sampleCandidates: CandidatePaperDto[] = [
-      {
-        candidateId: `cand_${paperId}_1`,
-        originPaperId: paperId,
-        originPaperTitle: paperTitle,
-        title: `Foundations of Systematic Literature Reviews in Software Engineering`,
-        authors: `Kitchenham, B., & Charters, S.`,
-        publicationYear: `2021`,
-        doi: `10.1016/j.infsof.2021.106543`,
-        rawReference: `Kitchenham, B., & Charters, S. (2021). Guidelines for performing Systematic Literature Reviews in Software Engineering. Information and Software Technology.`,
-        status: CandidateStatus.Suggested,
-        statusText: 'Suggested',
-        confidenceScore: 0.94,
-        extractionQualityScore: 0.92,
-        matchConfidenceScore: 0.2,
-        isSelectedInProjectRepository: false,
-        validationNote: 'High extraction confidence. Reference metadata fully resolved.',
-      },
-      {
-        candidateId: `cand_${paperId}_2`,
-        originPaperId: paperId,
-        originPaperTitle: paperTitle,
-        title: `Backward and Forward Snowballing for Evidence-Based Engineering`,
-        authors: `Wohlin, C.`,
-        publicationYear: `2022`,
-        doi: `10.1145/2601248.2601268`,
-        rawReference: `Wohlin, C. (2022). Guidelines for snowballing in systematic literature studies and a replication in software engineering. EASE Conference.`,
-        status: CandidateStatus.Suggested,
-        statusText: 'Suggested',
-        confidenceScore: 0.91,
-        extractionQualityScore: 0.88,
-        matchConfidenceScore: 0.35,
-        isSelectedInProjectRepository: false,
-        validationNote: 'High extraction confidence. Key snowballing methodology citation.',
-      },
-      {
-        candidateId: `cand_${paperId}_3`,
-        originPaperId: paperId,
-        originPaperTitle: paperTitle,
-        title: `Automated Reference Extraction and Citation Graph Analysis in Digital Libraries`,
-        authors: `Smith, A., Taylor, R., & Nguyen, M.`,
-        publicationYear: `2023`,
-        doi: `10.1109/TSE.2023.3241551`,
-        rawReference: `Smith, A., Taylor, R., & Nguyen, M. (2023). Automated Reference Extraction. IEEE Transactions on Software Engineering.`,
-        status: CandidateStatus.Detected,
-        statusText: 'Detected',
-        confidenceScore: 0.82,
-        extractionQualityScore: 0.79,
-        matchConfidenceScore: 0.45,
-        isSelectedInProjectRepository: false,
-        validationNote: 'Reference extracted from bibliography section.',
-      },
-    ];
-
-    const batch = db.batch();
     const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+    const known = await this.knownPapers(projectId, paperId);
+    const candidates = buildCandidates({ id: paperId, title: paper.title || '' }, references, known);
 
-    sampleCandidates.forEach((cand) => {
-      // Save under subcollection
-      const subDocRef = paperRef.collection('candidates').doc(cand.candidateId);
-      batch.set(subDocRef, { ...cand, createdAt: now, updatedAt: now }, { merge: true });
+    const existing = await paperRef.collection('candidates').get();
+    const existingIds = new Set(existing.docs.map((doc) => doc.id));
+    const added = candidates.filter((candidate) => !existingIds.has(candidate.candidateId));
 
-      // Save under top-level collection for fast global queries
-      const topDocRef = db.collection('candidate_papers').doc(cand.candidateId);
-      batch.set(
-        topDocRef,
-        { ...cand, projectId, createdAt: now, updatedAt: now },
-        { merge: true },
-      );
+    const now = new Date().toISOString();
+    const batch = db.batch();
+    added.forEach((candidate) => {
+      batch.set(paperRef.collection('candidates').doc(candidate.candidateId), { ...candidate, createdAt: now, updatedAt: now });
+      // Root copy for queries across a project's papers.
+      batch.set(db.collection('candidate_papers').doc(candidate.candidateId), { ...candidate, projectId, createdAt: now, updatedAt: now });
     });
-
-    batch.set(
-      paperRef,
-      {
-        candidateCount: sampleCandidates.length,
-        suggestedCount: sampleCandidates.filter((c) => c.status === CandidateStatus.Suggested).length,
-        duplicateCount: sampleCandidates.filter((c) => c.status === CandidateStatus.Matched).length,
-        hasReferencesExtracted: true,
-        referencesExtractedAt: now,
-        updatedAt: now,
-      },
-      { merge: true },
-    );
-
+    batch.set(paperRef, {
+      candidateCount: existingIds.size + added.length,
+      hasReferencesExtracted: true,
+      referencesExtractedAt: now,
+      updatedAt: now,
+    }, { merge: true });
     await batch.commit();
 
+    return { found: references.length, added: added.length, message: `${added.length} new reference(s) added to the candidate pool.` };
+  }
+
+  private async readReferences(pdfPublicId: string) {
+    try {
+      if (!await this.grobid.isAlive()) {
+        throw new PdfProcessingError('GROBID_UNAVAILABLE', 'GROBID service is unreachable', true);
+      }
+      const pdf = await downloadPaperPdf(pdfPublicId);
+      assertPdfBuffer(pdf);
+      return parseTei(await this.grobid.processFulltext(pdf)).references;
+    } catch (error) {
+      if (error instanceof PdfProcessingError) {
+        throw new AppError(error.message, error.retryable ? GROBID_UNAVAILABLE_STATUS : PDF_UNPROCESSABLE_STATUS, error.code);
+      }
+      throw error;
+    }
+  }
+
+  /** DOIs and titles of the project's other papers. */
+  private async knownPapers(projectId: string, exceptPaperId: string) {
+    const snapshot = await db.collection('projects').doc(projectId).collection('papers').get();
+    const papers = await hydratePapers(snapshot.docs
+      .filter((doc) => doc.id !== exceptPaperId)
+      .map((doc) => ({ ...doc.data(), id: doc.id }) as Paper));
     return {
-      success: true,
-      isSuccess: true,
-      message: 'References extraction started successfully. Candidates populated.',
+      dois: new Set(papers.map((paper) => normalizeDoi(paper.doi)).filter(Boolean)),
+      titles: new Set(papers.map((paper) => normalizeTitle(paper.title)).filter(Boolean)),
     };
   }
 
-  async selectCandidates(input: { projectId: string; candidateIds: string[] }, userId: string) {
+  async selectCandidates(input: { projectId: string; candidateIds: string[] }, user: AuthenticatedUser) {
     const { projectId, candidateIds } = input;
+    const userId = user.uid;
+    await requireContributor(projectId, user);
     if (!candidateIds || !candidateIds.length) {
       return { success: true, isSuccess: true, message: 'No candidates selected.' };
     }
@@ -345,7 +299,11 @@ export class CandidatePapersService {
         // Find candidate from top-level or subcollection
         const topRef = db.collection('candidate_papers').doc(candidateId);
         const topDoc = await topRef.get();
-        const candData = topDoc.exists ? (topDoc.data() as CandidatePaperDto) : null;
+        const candData = topDoc.exists ? (topDoc.data() as CandidatePaperDto & { projectId?: string }) : null;
+        if (!candData || candData.projectId !== projectId) {
+          throw new NotFoundError(`Candidate ${candidateId} not found in this project`, 'CANDIDATE_NOT_FOUND');
+        }
+        if (candData.isSelectedInProjectRepository) continue;
 
         if (topDoc.exists) {
           batch.set(
@@ -362,7 +320,7 @@ export class CandidatePapersService {
           );
         }
 
-        if (candData && candData.originPaperId) {
+        if (candData.originPaperId) {
           const subRef = db
             .collection('projects')
             .doc(projectId)
@@ -421,8 +379,9 @@ export class CandidatePapersService {
     };
   }
 
-  async rejectCandidates(input: { candidateIds: string[] }, userId: string) {
+  async rejectCandidates(input: { candidateIds: string[] }, user: AuthenticatedUser) {
     const { candidateIds } = input;
+    const userId = user.uid;
     if (!candidateIds || !candidateIds.length) {
       return { success: true, isSuccess: true, message: 'No candidates provided.' };
     }
@@ -430,11 +389,19 @@ export class CandidatePapersService {
     const now = new Date().toISOString();
     const batch = db.batch();
 
+    const checkedProjects = new Set<string>();
     for (const candidateId of candidateIds) {
       const topRef = db.collection('candidate_papers').doc(candidateId);
       const topDoc = await topRef.get();
-      if (topDoc.exists) {
+      if (!topDoc.exists) {
+        throw new NotFoundError(`Candidate ${candidateId} not found`, 'CANDIDATE_NOT_FOUND');
+      }
+      {
         const candData = topDoc.data() as CandidatePaperDto & { projectId?: string };
+        if (candData.projectId && !checkedProjects.has(candData.projectId)) {
+          await requireContributor(candData.projectId, user);
+          checkedProjects.add(candData.projectId);
+        }
         batch.set(
           topRef,
           {
@@ -488,8 +455,10 @@ export class CandidatePapersService {
       status?: number;
       year?: string;
     },
+    user: AuthenticatedUser,
   ) {
     const projectId = processId.replace(/^(?:rp_|sp_)/, '');
+    await requireMember(projectId, user);
     const topSnapshot = await db
       .collection('candidate_papers')
       .where('projectId', '==', projectId)

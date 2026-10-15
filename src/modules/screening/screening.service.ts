@@ -156,7 +156,7 @@ export class ScreeningService {
 
     const decisions = snapshot.docs.map((doc: QueryDocumentSnapshot) => doc.data() as ScreeningDecision);
 
-    // If user is regular REVIEWER and less than 2 decisions exist, only show own decision
+    // Double-blind: a REVIEWER sees only their own decisions
     if (userRole === 'REVIEWER' && requestingUserId) {
       const ownDecisions = decisions.filter((d: ScreeningDecision) => d.reviewerId === requestingUserId);
       return ownDecisions;

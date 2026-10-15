@@ -12,7 +12,9 @@ import { requestLogger } from './middleware/request-logger.middleware.js';
 export const createApp = () => {
   const app = express();
 
-  // Global Middlewares
+  // Global Middlewares. This is a JSON API consumed from another origin: no CSP (the Swagger UI needs inline
+  // scripts) and resources stay readable cross-origin, such as the PDF and DOCX downloads.
+  app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(requestLogger);
   const origins = env.FRONTEND_URL.split(',').map(url => url.trim());
   app.use(cors({

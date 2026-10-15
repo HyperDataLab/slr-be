@@ -1,6 +1,6 @@
-import axios from 'axios';
 import { env } from '../../config/env.js';
 import { createLogger } from '../../config/logger.js';
+import { generateGeminiJson } from './gemini.client.js';
 
 const logger = createLogger('AI');
 
@@ -52,11 +52,7 @@ Respond in JSON format with fields:
 
     try {
       if (this.provider === 'gemini') {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${env.AI_MODEL}:generateContent?key=${this.apiKey}`;
-        const response = await axios.post(url, {
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json' },
-        });
+        const response = await generateGeminiJson(this.apiKey, env.AI_MODEL, prompt);
 
         const textResponse = response.data.candidates[0].content.parts[0].text;
         return JSON.parse(textResponse) as AIScreeningRecommendation;
@@ -86,11 +82,7 @@ Respond in JSON format with fields:
 
     try {
       if (this.provider === 'gemini') {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${env.AI_MODEL}:generateContent?key=${this.apiKey}`;
-        const response = await axios.post(url, {
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json' },
-        });
+        const response = await generateGeminiJson(this.apiKey, env.AI_MODEL, prompt);
 
         const textResponse = response.data.candidates[0].content.parts[0].text;
         return JSON.parse(textResponse) as T;

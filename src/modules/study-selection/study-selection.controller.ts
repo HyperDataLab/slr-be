@@ -6,6 +6,7 @@ import { ScreeningService } from '../screening/screening.service.js';
 import type { ScreeningDecisionValue, ScreeningStage } from '../screening/screening.types.js';
 import { db } from '../../config/firebase.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { hideOtherReviewerStatuses, hideOtherVotes, isBlindViewer } from './study-selection.blind.js';
 
 const success = <T>(data: T, message = '') => ({
   success: true,
@@ -21,23 +22,9 @@ export class StudySelectionController {
   private service = new StudySelectionService();
   private screeningService = new ScreeningService();
 
-  getPhaseStatus = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-      const { processId } = req.params;
-      const process = await this.service.getProcess(processId, req.user!.uid, isGlobalAdmin(req));
-      res.status(200).json(success({
-        currentPhase: 0,
-        currentPhaseText: 'Title/Abstract',
-        titleAbstractStarted: true,
-        titleAbstractCompleted: false,
-        fullTextStarted: false,
-        fullTextCompleted: false,
-        status: process.statusText,
-      }));
-    } catch (error) {
-      next(error);
-    }
-  };
+  /** Reviewers screen blind: what they read never carries another reviewer's vote. */
+  private blind = <T extends Parameters<typeof hideOtherVotes>[0]>(req: AuthenticatedRequest, paper: T): T =>
+    isBlindViewer(req.projectContext?.role) ? hideOtherVotes(paper, req.user!.uid) : paper;
 
   start = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
@@ -174,7 +161,7 @@ export class StudySelectionController {
         },
         stage,
       );
-      res.status(200).json(success(data));
+      res.status(200).json(success({ ...data, items: data.items.map((paper) => this.blind(req, paper)) }));
     } catch (error) {
       next(error);
     }
@@ -193,7 +180,7 @@ export class StudySelectionController {
       const myDecision = data.decisions.find(
         (decision) => decision.reviewerId === req.user!.uid && decision.phase === phase,
       ) || null;
-      res.status(200).json(success({ ...data, myDecision }));
+      res.status(200).json(success({ ...this.blind(req, data), myDecision }));
     } catch (error) {
       next(error);
     }
@@ -237,7 +224,7 @@ export class StudySelectionController {
         req.user!.uid,
         isGlobalAdmin(req),
       );
-      res.status(200).json(success(data));
+      res.status(200).json(success(this.blind(req, { decisions: data }).decisions));
     } catch (error) {
       next(error);
     }
@@ -381,7 +368,9 @@ export class StudySelectionController {
         isGlobalAdmin(req),
         Number(req.query.phase) === 1 ? 'FULL_TEXT' : 'TITLE_ABSTRACT',
       );
-      res.status(200).json(success(decisions));
+      res.status(200).json(success(
+        isBlindViewer(req.projectContext?.role) ? hideOtherReviewerStatuses(decisions, req.user!.uid) : decisions,
+      ));
     } catch (error) {
       next(error);
     }
