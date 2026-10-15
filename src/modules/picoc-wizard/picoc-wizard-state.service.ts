@@ -14,6 +14,13 @@ import {
   type PicocWizardRecord,
 } from './picoc-wizard-state.schemas.js';
 import { FirestorePicocWizardStateStore, type PicocWizardStateStore } from './picoc-wizard-state.persistence.js';
+import {
+  buildPicocExport,
+  draftOf,
+  picocWizardImportRequestSchema,
+  renderPicocMarkdown,
+  type PicocWizardExport,
+} from './picoc-wizard-export.js';
 
 const logger = createLogger('PICOC_WIZARD');
 
@@ -79,8 +86,8 @@ export class PicocWizardStateService {
   async get(projectId: string, role: ProjectRole): Promise<PicocWizardRecord> {
     const stored = await this.store.get(projectId);
     if (stored) {
-      const { schemaVersion: _v, revision, initializedFrom, createdAt, updatedAt, updatedBy, qualityGate: _g, qualityGateEvaluatedAt: _e, status: _s, ...draft } = stored;
-      return viewForRole(this.toRecord(draft, { revision, initializedFrom, createdAt, updatedAt, updatedBy }), role);
+      const { revision, initializedFrom, createdAt, updatedAt, updatedBy } = stored;
+      return viewForRole(this.toRecord(draftOf(stored as never) as PicocWizardDraft, { revision, initializedFrom, createdAt, updatedAt, updatedBy }), role);
     }
 
     let legacyDraft: PicocWizardDraft | null = null;
@@ -124,6 +131,28 @@ export class PicocWizardStateService {
         }),
         events: diffDecisionEvents(current, draft, actorId, nowIso, revision),
       };
+    });
+  }
+
+  /** T-15: full OWNER export (schema-versioned) with the decision log. */
+  async exportJson(projectId: string): Promise<PicocWizardExport> {
+    const [record, events] = await Promise.all([this.get(projectId, 'OWNER'), this.listEvents(projectId, 200)]);
+    return buildPicocExport(projectId, record, events, this.now());
+  }
+
+  async exportMarkdown(projectId: string, role: ProjectRole): Promise<string> {
+    return renderPicocMarkdown(await this.get(projectId, role));
+  }
+
+  /** Re-imports an exported document as a new revision; server stamps and gates are recomputed. */
+  async importDocument(projectId: string, actorId: string, body: unknown): Promise<PicocWizardRecord> {
+    const parsed = picocWizardImportRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestError(`Unsupported PICOC export document (expected schema_version picoc-wizard/2)`, 'PICOC_WIZARD_INVALID_IMPORT');
+    }
+    return this.save(projectId, actorId, {
+      expectedRevision: parsed.data.expectedRevision,
+      state: draftOf(parsed.data.document.picoc),
     });
   }
 

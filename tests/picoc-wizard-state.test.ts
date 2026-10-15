@@ -271,3 +271,53 @@ describe('PICOC wizard state API', () => {
     expect((await request(app).get('/projects/p1/picoc-wizard/state/events').set('x-role', 'LECTURER')).status).toBe(403);
   });
 });
+
+describe('PICOC export/import (T-15)', () => {
+  it('exports schema-versioned JSON with provenance, gate and decision log, and re-imports it unchanged', async () => {
+    const { app } = setup();
+    const draft = completeDraft();
+    draft.keywords = [{ id: 'https://openalex.org/keywords/edge', label: 'Edge computing', origin: 'openalex', kept: true }];
+    draft.picoc.population.push(item('p2', 'IoT gateways', { origin: 'user', synonyms: ['IoT hubs'] }));
+    await request(app).put('/projects/p1/picoc-wizard/state').send({ expectedRevision: 0, state: draft });
+
+    const exported = await request(app).get('/projects/p1/picoc-wizard/state/export?format=json');
+    expect(exported.status).toBe(200);
+    expect(exported.headers['content-disposition']).toContain('picoc-p1.json');
+    expect(exported.body).toMatchObject({ schema_version: 'picoc-wizard/2', project_id: 'p1', picoc: { revision: 1 } });
+    expect(exported.body.decision_log.length).toBeGreaterThan(0);
+    expect(exported.body.picoc.qualityGate).toHaveLength(5);
+
+    const { app: otherApp, store } = setup();
+    const imported = await request(otherApp).post('/projects/p2/picoc-wizard/state/import').send({ expectedRevision: 0, document: exported.body });
+    expect(imported.status).toBe(200);
+    const strip = (record: PicocWizardRecord) => JSON.parse(JSON.stringify(record, (key, value) => (
+      ['selectedBy', 'selectedAt', 'confirmedBy', 'confirmedAt', 'setBy', 'setAt', 'updatedAt', 'createdAt', 'qualityGateEvaluatedAt'].includes(key) ? undefined : value
+    )));
+    expect(strip(store.record!)).toEqual(strip(exported.body.picoc));
+  });
+
+  it('renders Markdown in P–I–C–O–C order with provenance and gate statuses, readable by members without private inputs', async () => {
+    const { app } = setup();
+    await request(app).put('/projects/p1/picoc-wizard/state').send({ expectedRevision: 0, state: completeDraft() });
+    const markdown = await request(app).get('/projects/p1/picoc-wizard/state/export?format=md').set('x-role', 'REVIEWER');
+
+    expect(markdown.status).toBe(200);
+    expect(markdown.headers['content-type']).toContain('text/markdown');
+    const text = markdown.text;
+    const order = ['## Population', '## Intervention', '## Comparison', '## Outcome', '## Context'].map((heading) => text.indexOf(heading));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(text).toContain('- Edge devices — AI suggestion');
+    expect(text).toContain('N/A — Mapping study without a baseline');
+    expect(text).toContain('| G7 Search feasibility | Not Run |');
+    expect(text).toContain('Physical Sciences → Computer Science → Artificial Intelligence → Federated learning (OpenAlex classifier v2)');
+    expect(text).not.toContain('Private title');
+  });
+
+  it('rejects JSON export for non-owners and unknown import documents', async () => {
+    const { app } = setup();
+    expect((await request(app).get('/projects/p1/picoc-wizard/state/export').set('x-role', 'REVIEWER')).status).toBe(403);
+    expect((await request(app).get('/projects/p1/picoc-wizard/state/export?format=pdf')).status).toBe(400);
+    const badImport = await request(app).post('/projects/p1/picoc-wizard/state/import').send({ expectedRevision: 0, document: { schema_version: 'v0', picoc: {} } });
+    expect(badImport.body.error.code).toBe('PICOC_WIZARD_INVALID_IMPORT');
+  });
+});
