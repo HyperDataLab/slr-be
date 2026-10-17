@@ -9,6 +9,15 @@ import type { DocumentSnapshot, QueryDocumentSnapshot, Transaction } from 'fireb
 const REVIEW_PROCESS_PREFIX = 'rp_';
 const ASSIGNMENT_COLLECTION = 'reviewProcessPapers';
 
+async function hasIdentificationWork(projectId: string): Promise<boolean> {
+  const projectRef = db.collection('projects').doc(projectId);
+  const [searchesSnapshot, papersSnapshot] = await Promise.all([
+    projectRef.collection('searchExecutions').limit(1).get(),
+    projectRef.collection('papers').limit(1).get(),
+  ]);
+  return !searchesSnapshot.empty || !papersSnapshot.empty;
+}
+
 export function getProjectIdFromReviewProcessId(reviewProcessId: string): string {
   const normalized = reviewProcessId.trim();
   const projectId = normalized.startsWith(REVIEW_PROCESS_PREFIX)
@@ -204,12 +213,15 @@ export function buildReviewProcessOverview(
     status?: number;
     statusText?: string;
   };
-  const identificationStatus = typeof identificationMeta.status === 'number' ? identificationMeta.status : 2;
+  const identificationStatus = typeof identificationMeta.status === 'number' ? identificationMeta.status : 0;
   const identificationStatusText = identificationMeta.statusText || (identificationStatus === 2 ? 'Completed' : identificationStatus === 1 ? 'InProgress' : 'NotStarted');
 
   const isExplicitlyCompleted = (configuredProcess as any)?.status === 2 || (configuredProcess as any)?.statusText === 'Completed';
-  const isAllPhasesCompleted = studySelectionStatus === 2 && qualityAssessmentStatus === 2 && dataExtractionStatus === 2 && synthesisStatus === 2;
-  const reviewProcessStatus = (isExplicitlyCompleted || isAllPhasesCompleted) ? 2 : ((configuredProcess as any)?.status === 0 ? 0 : 1);
+  const isAllPhasesCompleted = identificationStatus === 2 && studySelectionStatus === 2 && qualityAssessmentStatus === 2 && dataExtractionStatus === 2 && synthesisStatus === 2;
+  const identificationIsIncomplete = identificationStatusText !== 'Completed';
+  const reviewProcessStatus = identificationIsIncomplete
+    ? identificationStatusText === 'NotStarted' && (configuredProcess as any)?.status === 0 ? 0 : 1
+    : (isExplicitlyCompleted || isAllPhasesCompleted) ? 2 : ((configuredProcess as any)?.status === 0 ? 0 : 1);
   const reviewProcessStatusText = reviewProcessStatus === 2 ? 'Completed' : (reviewProcessStatus === 0 ? 'NotStarted' : 'InProgress');
 
   return {
@@ -292,7 +304,9 @@ export function buildReviewProcessOverview(
       modifiedAt: String(project.updatedAt || createdAt),
     },
     startedAt: (configuredProcess as any)?.startedAt || createdAt,
-    completedAt: (configuredProcess as any)?.completedAt || (isAllPhasesCompleted ? (synthesisCompletedAt || now) : null),
+    completedAt: reviewProcessStatus === 2
+      ? (configuredProcess as any)?.completedAt || (isAllPhasesCompleted ? (synthesisCompletedAt || now) : null)
+      : null,
     notes: typeof configuredProcess?.notes === 'string'
       ? configuredProcess.notes
       : 'Primary review process running on Firebase backend.',
@@ -388,11 +402,30 @@ export class ReviewProcessesService {
       userId,
       isGlobalAdmin,
     );
-    const [assignmentsSnapshot, papersSnapshot, templatesSnapshot] = await Promise.all([
+    const [assignmentsSnapshot, papersSnapshot, templatesSnapshot, searchExecutionsSnapshot] = await Promise.all([
       projectRef.collection(ASSIGNMENT_COLLECTION).get(),
       projectRef.collection('papers').get(),
       projectRef.collection('qualityTemplates').get(),
+      projectRef.collection('searchExecutions').limit(1).get(),
     ]);
+
+    const identification = ((project as any).identification || {}) as Record<string, unknown>;
+    const hasWork = !searchExecutionsSnapshot.empty || !papersSnapshot.empty;
+    const storedIdentificationStatus = typeof identification.status === 'number'
+      ? identification.status
+      : 0;
+    const storedIdentificationStatusText = String(identification.statusText || (
+      storedIdentificationStatus === 2 ? 'Completed' : storedIdentificationStatus === 1 ? 'InProgress' : 'NotStarted'
+    ));
+    const normalizedIdentification = !hasWork && storedIdentificationStatusText === 'Completed'
+      ? {
+          ...identification,
+          status: identification.startedAt ? 1 : 0,
+          statusText: identification.startedAt ? 'InProgress' : 'NotStarted',
+          completedAt: null,
+        }
+      : identification;
+    const overviewProject = { ...project, identification: normalizedIdentification };
 
     const assignments: ReviewProcessAssignment[] = assignmentsSnapshot.docs.map((doc: QueryDocumentSnapshot) => doc.data() as ReviewProcessAssignment);
     const papers: ReviewProcessPaper[] = papersSnapshot.docs.map((doc: QueryDocumentSnapshot) => ({
@@ -445,7 +478,7 @@ export class ReviewProcessesService {
     return buildReviewProcessOverview(
       reviewProcessId,
       projectId,
-      project,
+      overviewProject,
       assignments,
       papers,
       new Date().toISOString(),
@@ -730,6 +763,15 @@ export class ReviewProcessesService {
       userId,
       isGlobalAdmin,
     );
+
+    const identification = (project as Record<string, any>).identification || {};
+    const identificationStatus = typeof identification.status === 'number' ? identification.status : 0;
+    const identificationStatusText = identification.statusText || (
+      identificationStatus === 2 ? 'Completed' : identificationStatus === 1 ? 'InProgress' : 'NotStarted'
+    );
+    if (identificationStatusText !== 'Completed' || !(await hasIdentificationWork(projectId))) {
+      throw new ConflictError('Complete the Identification phase before completing the review process', 'IDENTIFICATION_INCOMPLETE');
+    }
 
     const now = new Date().toISOString();
     const currentReviewProcess = (project as any)?.reviewProcess;

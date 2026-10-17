@@ -473,10 +473,22 @@ export class PaperImportService {
     content: string,
     format: 'RIS' | 'BIBTEX',
     searchSourceId?: string,
+    searchExecutionId?: string,
   ): Promise<PaperImportResult> {
+    let resolvedSearchSourceId = searchSourceId;
+    if (searchExecutionId) {
+      const executionSnapshot = await db.collection('projects').doc(projectId)
+        .collection('searchExecutions').doc(searchExecutionId).get();
+      if (!executionSnapshot.exists) {
+        throw new NotFoundError('Search run not found in this project', 'SEARCH_EXECUTION_NOT_FOUND');
+      }
+      const execution = executionSnapshot.data() || {};
+      resolvedSearchSourceId ||= String(execution.searchSourceId || execution.searchSource || '') || undefined;
+    }
+
     const parsedPapers = format === 'RIS'
-      ? parseRis(content.replace(/^\uFEFF/, ''), searchSourceId)
-      : parseBibTex(content.replace(/^\uFEFF/, ''), searchSourceId);
+      ? parseRis(content.replace(/^\uFEFF/, ''), resolvedSearchSourceId)
+      : parseBibTex(content.replace(/^\uFEFF/, ''), resolvedSearchSourceId);
 
     if (!parsedPapers.length) {
       throw new BadRequestError(`No valid papers found in the ${format} file`, 'NO_IMPORTABLE_PAPERS');
@@ -493,6 +505,8 @@ export class PaperImportService {
     }))));
 
     const papersToImport: ParsedPaper[] = [];
+    const duplicatePaperIds: string[] = [];
+    const duplicateImportedPaperIndexes: number[] = [];
     let duplicateRecords = 0;
     let skippedRecords = 0;
 
@@ -502,8 +516,15 @@ export class PaperImportService {
         continue;
       }
 
-      if (deduplicationService.findDuplicateInList(paper, seenPapers)) {
+      const duplicate = deduplicationService.findDuplicateInList(paper, seenPapers);
+      if (duplicate) {
         duplicateRecords += 1;
+        const importedMatch = /^import-(\d+)$/.exec(duplicate.duplicateOfId);
+        if (importedMatch) {
+          duplicateImportedPaperIndexes.push(Number(importedMatch[1]) - 1);
+        } else {
+          duplicatePaperIds.push(duplicate.duplicateOfId);
+        }
         continue;
       }
 
@@ -528,8 +549,17 @@ export class PaperImportService {
       });
     }
 
-    const importResult = papersToImport.length
-      ? await this.papersService.importBatch(projectId, format, papersToImport)
+    const importResult = papersToImport.length || searchExecutionId
+      ? await this.papersService.importBatch(projectId, format, papersToImport, {
+        searchExecutionId,
+        searchSource: resolvedSearchSourceId,
+        fileType: format,
+        totalRecords: parsedPapers.length,
+        duplicateRecords,
+        skippedRecords,
+        duplicatePaperIds,
+        duplicateImportedPaperIndexes,
+      })
       : null;
 
     return {

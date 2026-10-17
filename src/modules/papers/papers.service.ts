@@ -335,29 +335,54 @@ export class PapersService {
       year?: number;
         journal?: string;
         sourceId?: string;
-      }>
+      }>,
+    metadata: {
+      searchExecutionId?: string;
+      searchSource?: string;
+      fileType?: string;
+      totalRecords?: number;
+      duplicateRecords?: number;
+      skippedRecords?: number;
+      duplicatePaperIds?: string[];
+      duplicateImportedPaperIndexes?: number[];
+    } = {},
   ): Promise<{ importedCount: number; batchId: string; importedPaperIds: string[] }> {
     const projectRef = db.collection('projects').doc(projectId);
     const batchDoc = projectRef.collection('importBatches').doc();
     const now = new Date().toISOString();
 
     const batch = db.batch();
+    const papersRef = projectRef.collection('papers');
+    const paperRefs = papersList.map(() => papersRef.doc());
+    const linkedPaperIds = Array.from(new Set([
+      ...paperRefs.map((paperRef) => paperRef.id),
+      ...(metadata.duplicatePaperIds || []),
+      ...(metadata.duplicateImportedPaperIndexes || [])
+        .map((index) => paperRefs[index]?.id)
+        .filter((id): id is string => Boolean(id)),
+    ]));
 
     batch.set(batchDoc, {
       id: batchDoc.id,
-      source,
+      source: metadata.searchSource || source,
+      fileType: metadata.fileType || source,
       count: papersList.length,
+      totalRecords: metadata.totalRecords ?? papersList.length,
+      importedRecords: papersList.length,
+      duplicateRecords: metadata.duplicateRecords ?? 0,
+      skippedRecords: metadata.skippedRecords ?? 0,
+      ...(metadata.searchExecutionId ? { searchExecutionId: metadata.searchExecutionId } : {}),
+      ...(metadata.searchSource ? { searchSource: metadata.searchSource } : {}),
+      paperIds: linkedPaperIds,
       createdAt: now,
     });
-
-    const papersRef = projectRef.collection('papers');
 
     const importedPaperIds: string[] = [];
 
     const uploadedMetadata: NonNullable<Paper['metadataFile']>[] = [];
     try {
-      for (const item of papersList) {
-        const doc = papersRef.doc();
+      for (const [index, item] of papersList.entries()) {
+        const doc = paperRefs[index];
         importedPaperIds.push(doc.id);
         const paper: Paper = {
           id: doc.id,
