@@ -280,6 +280,15 @@ describe('access control', () => {
 
       const started = await request(app).post(`${base}/start`).set(as(users.owner));
       expect([started.status, started.body.data.statusText]).toEqual([200, 'InProgress']);
+
+      const emptyCompletion = await request(app).post(`${base}/complete`).set(as(users.owner));
+      expect(emptyCompletion.status).toBe(409);
+
+      const strategyId = `ac-search-${run}`;
+      await db.collection('projects').doc(projectId).collection('searchExecutions').doc(strategyId).set({
+        id: strategyId,
+        projectId,
+      });
       const done = await request(app).post(`${base}/complete`).set(as(users.owner));
       expect([done.status, done.body.data.statusText]).toEqual([200, 'Completed']);
       expect((await request(app).post(`${base}/reopen`).set(as(users.owner))).status).toBe(200);
