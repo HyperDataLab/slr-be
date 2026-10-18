@@ -209,7 +209,7 @@ describe('systematic review, end to end', { timeout: STEP_TIMEOUT_MS }, () => {
     expect(ok(await call.get(users.owner, `/api/study-selection/sp_${projectId}/conflicts`))).toEqual([]);
   });
 
-  it('reports the PRISMA flow after title and abstract, counting papers without a PDF as not retrieved', async () => {
+  it('reports the PRISMA flow after title and abstract without counting retrieved papers as assessed before full-text review', async () => {
     const awaiting = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u10'];
     // Five of the seven have their PDF; the other two are still to be retrieved.
     await Promise.all(awaiting.slice(0, 5).map((paper) =>
@@ -222,7 +222,7 @@ describe('systematic review, end to end', { timeout: STEP_TIMEOUT_MS }, () => {
       recordsExcludedTitleAbstract: 3,
       reportsSoughtForRetrieval: 7,
       reportsNotRetrieved: 2,
-      reportsAssessedForEligibility: 5,
+      reportsAssessedForEligibility: 0,
       reportsExcludedFullText: 0,
       studiesIncluded: 0,
     });
