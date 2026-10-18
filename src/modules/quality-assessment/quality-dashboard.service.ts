@@ -103,7 +103,10 @@ export class QualityDashboardService {
     const rows = workspace.papers.map((paper: any) => {
       const assessments = workspace.assessments.get(paper.id) ?? [];
       const reviewerIds = workspace.reviewersByPaper.get(paper.id) ?? [];
-      const resolution = paper.qualityResolution || null;
+      const rawResolution = paper.qualityResolution || null;
+      const resolution = isResolutionFinal(rawResolution)
+        ? { ...rawResolution, finalDecision: Number(rawResolution.finalDecision) }
+        : rawResolution;
       const completionPercentage = calculatePaperCompletion(
         isResolutionFinal(resolution),
         reviewerIds.map((userId) => this.reviewerCompletion(workspace, paper.id, userId)),
@@ -138,7 +141,13 @@ export class QualityDashboardService {
     });
 
     // Header statistics describe the whole phase, so they ignore the search box.
-    const overall = summarizeProgress(rows.map((row) => row.completionPercentage));
+    // Leader completion means an official resolution exists. Reviewer coverage
+    // may already be 100% while the leader is still expected to resolve the
+    // paper; that state must remain In Progress in the phase summary too.
+    const overall = summarizeProgress(rows.map((row) => {
+      if (isResolutionFinal(row.resolution)) return 100;
+      return row.completionPercentage > 0 ? Math.min(row.completionPercentage, 99) : 0;
+    }));
     const visible = rows.filter((row) => matchesSearch(row, params.search));
 
     return {
@@ -165,7 +174,9 @@ export class QualityDashboardService {
         ...toQaPaperBase(paper),
         decisions: own.map((assessment) =>
           toDecisionDto(projectId, assessment, paper.id, this.nameOf(workspace, userId), workspace.criteria)),
-        resolution: paper.qualityResolution || null,
+        resolution: isResolutionFinal(paper.qualityResolution)
+          ? { ...paper.qualityResolution, finalDecision: Number(paper.qualityResolution.finalDecision) }
+          : paper.qualityResolution || null,
         completionPercentage: this.reviewerCompletion(workspace, paper.id, userId),
       };
     });
