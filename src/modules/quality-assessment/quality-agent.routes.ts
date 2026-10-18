@@ -206,6 +206,7 @@ async function assessmentsOf(projectId: string, paperId: string) {
 
 function evidenceChecks(items: any[], criterionId: string, source?: QualitySource): string[] {
   if (!items.length) return ['EVIDENCE_MISSING'];
+  if (!source) return ['EVIDENCE_SOURCE_UNAVAILABLE'];
   const checks = ['EVIDENCE_PRESENT'];
   for (const item of items) {
     try {
@@ -216,6 +217,25 @@ function evidenceChecks(items: any[], criterionId: string, source?: QualitySourc
     }
   }
   return checks;
+}
+
+function evidenceGaps(
+  assessment: StoredAssessment | undefined,
+  criteria: CriterionRef[],
+  source: QualitySource,
+  reviewerLabel: string,
+): string[] {
+  if (!assessment) return criteria.map((criterion) => `${reviewerLabel}:${criterion.id}:ASSESSMENT_MISSING`);
+  return criteria.flatMap((criterion) => {
+    const evidence = assessment.scores[criterion.id]?.evidence || [];
+    if (!evidence.length) return [`${reviewerLabel}:${criterion.id}:EVIDENCE_MISSING`];
+    try {
+      evidence.forEach((item) => validateQualityEvidence(item, criterion.id, source));
+      return [];
+    } catch {
+      return [`${reviewerLabel}:${criterion.id}:EVIDENCE_INVALID_OR_UNBOUND`];
+    }
+  });
 }
 
 async function buildComparison(req: AgentRequest, paperId: string) {
@@ -271,6 +291,9 @@ async function buildComparison(req: AgentRequest, paperId: string) {
     };
   });
   const hasConflict = fields.some((field) => field.status !== 'AGREE');
+  const evidenceBlocked = fields.some((field) => field.checks.some((check) =>
+    ['EVIDENCE_MISSING', 'EVIDENCE_INVALID_OR_UNBOUND', 'EVIDENCE_SOURCE_UNAVAILABLE'].includes(check)));
+  const analysisStatus = hasConflict ? 'CONFLICT' : evidenceBlocked ? 'BLOCKED' : 'READY';
   return {
     taskId: `qa:${req.projectAccess!.projectId}:${paperId}`,
     projectId: req.projectAccess!.projectId,
@@ -291,8 +314,12 @@ async function buildComparison(req: AgentRequest, paperId: string) {
     }),
     analysis: {
       schemaVersion: 'quality-consensus-v1',
-      status: hasConflict ? 'CONFLICT' : 'READY',
-      summary: hasConflict ? 'Reviewer assessments require leader comparison or resolution.' : 'Reviewer assessments agree on every criterion.',
+      status: analysisStatus,
+      summary: hasConflict
+        ? 'Reviewer assessments require leader comparison or resolution.'
+        : evidenceBlocked
+          ? 'Reviewer assessments agree on values, but every criterion must have valid source-bound evidence before resolution.'
+          : 'Reviewer assessments agree on every criterion.',
       generatedAt: new Date().toISOString(),
       fields,
     },
@@ -357,7 +384,20 @@ async function resolutionReady(req: AgentRequest, paperId: string) {
   if (reviewerIds.length < 2 || completed.length < 2) {
     throw new ConflictError('Both assigned reviewers must submit complete QA assessments first', 'QA_REVIEWERS_REQUIRED');
   }
-  return { assignments, assessments, reviewerIds };
+  const source = await loadSource(req.projectAccess!.projectId, paperId);
+  const reviewer1 = assessments.find((assessment) => assessment.reviewerId === reviewerIds[0]);
+  const reviewer2 = assessments.find((assessment) => assessment.reviewerId === reviewerIds[1]);
+  const missingEvidence = [
+    ...evidenceGaps(reviewer1, criteria, source, 'R1'),
+    ...evidenceGaps(reviewer2, criteria, source, 'R2'),
+  ];
+  if (missingEvidence.length) {
+    throw new ConflictError(
+      `Every reviewer criterion requires exact quote/source-bound evidence before QA resolution: ${missingEvidence.slice(0, 20).join(', ')}`,
+      'QA_EVIDENCE_REQUIRED',
+    );
+  }
+  return { assignments, assessments, reviewerIds, source };
 }
 
 router.get('/context', wrap(async (req, res) => {
@@ -527,7 +567,34 @@ router.post('/papers/:paperId/resolution', wrap(async (req, res) => {
   const input = parse(challengeSubmitSchema, req.body);
   const receipt = receiptRef(req.projectAccess!.projectId, req.params.paperId, req.agent!.id, 'RESOLUTION_SUBMIT', input.idempotencyKey);
   const existingReceipt = await receipt.get();
-  if (existingReceipt.exists) return send(res, existingReceipt.data()?.result);
+  if (existingReceipt.exists) {
+    const storedResult = existingReceipt.data()?.result as {
+      resolution?: { id?: string; resolvedAt?: string; finalDecision?: number };
+    } | undefined;
+    const currentPaper = await paperRef(req.projectAccess!.projectId, req.params.paperId).get();
+    const currentResolution = currentPaper.data()?.qualityResolution as {
+      id?: string; resolvedAt?: string; finalDecision?: number;
+    } | undefined;
+
+    // A receipt can outlive a Leader Reopen. Never replay an old success when
+    // the official resolution was removed, or when the paper was resolved
+    // again with different data.
+    const receiptMatchesCurrentResolution =
+      isResolutionFinal(currentResolution)
+      && storedResult?.resolution?.id === currentResolution?.id
+      && storedResult?.resolution?.resolvedAt === currentResolution?.resolvedAt
+      && storedResult?.resolution?.finalDecision === currentResolution?.finalDecision;
+
+    if (receiptMatchesCurrentResolution) return send(res, storedResult);
+    if (!isResolutionFinal(currentResolution)) {
+      await receipt.delete();
+    } else {
+      throw new ConflictError(
+        'This paper already has a different official resolution; reopen it before submitting another one',
+        'QA_PAPER_RESOLVED',
+      );
+    }
+  }
   const challenge = await consumeChallenge(req, req.params.paperId, input, 'RESOLUTION_SUBMIT');
   const payload = parse(resolutionChallengeSchema, challenge.payload);
   const resolution = await new QualityResolutionService().resolvePaper(req.projectAccess!.projectId, req.params.paperId, payload, req.agent!.id, 'create');

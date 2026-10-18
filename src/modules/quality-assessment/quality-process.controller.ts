@@ -221,6 +221,21 @@ export class QualityProcessController {
     }
   };
 
+  reopenPaper = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const projectId = projectIdFromProcessId(req.params.processId);
+      const result = await this.resolutionService.reopenPaper(projectId, req.params.paperId, req.user!.uid);
+      await recordQaAudit(projectId, req.user!.uid, 'Reopened quality assessment paper', req.params.paperId, {
+        paperId: req.params.paperId,
+        phaseReopened: result.phaseReopened,
+        previousResolution: result.previousResolution,
+      });
+      res.status(200).json(success(result, 'Quality assessment paper reopened successfully'));
+    } catch (error) {
+      next(error);
+    }
+  };
+
   autoResolve = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const projectId = projectIdFromProcessId(req.body.qualityAssessmentProcessId);
