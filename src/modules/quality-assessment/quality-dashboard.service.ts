@@ -141,7 +141,13 @@ export class QualityDashboardService {
     });
 
     // Header statistics describe the whole phase, so they ignore the search box.
-    const overall = summarizeProgress(rows.map((row) => row.completionPercentage));
+    // Leader completion means an official resolution exists. Reviewer coverage
+    // may already be 100% while the leader is still expected to resolve the
+    // paper; that state must remain In Progress in the phase summary too.
+    const overall = summarizeProgress(rows.map((row) => {
+      if (isResolutionFinal(row.resolution)) return 100;
+      return row.completionPercentage > 0 ? Math.min(row.completionPercentage, 99) : 0;
+    }));
     const visible = rows.filter((row) => matchesSearch(row, params.search));
 
     return {

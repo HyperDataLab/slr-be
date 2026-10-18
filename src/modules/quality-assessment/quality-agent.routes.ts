@@ -567,7 +567,34 @@ router.post('/papers/:paperId/resolution', wrap(async (req, res) => {
   const input = parse(challengeSubmitSchema, req.body);
   const receipt = receiptRef(req.projectAccess!.projectId, req.params.paperId, req.agent!.id, 'RESOLUTION_SUBMIT', input.idempotencyKey);
   const existingReceipt = await receipt.get();
-  if (existingReceipt.exists) return send(res, existingReceipt.data()?.result);
+  if (existingReceipt.exists) {
+    const storedResult = existingReceipt.data()?.result as {
+      resolution?: { id?: string; resolvedAt?: string; finalDecision?: number };
+    } | undefined;
+    const currentPaper = await paperRef(req.projectAccess!.projectId, req.params.paperId).get();
+    const currentResolution = currentPaper.data()?.qualityResolution as {
+      id?: string; resolvedAt?: string; finalDecision?: number;
+    } | undefined;
+
+    // A receipt can outlive a Leader Reopen. Never replay an old success when
+    // the official resolution was removed, or when the paper was resolved
+    // again with different data.
+    const receiptMatchesCurrentResolution =
+      isResolutionFinal(currentResolution)
+      && storedResult?.resolution?.id === currentResolution?.id
+      && storedResult?.resolution?.resolvedAt === currentResolution?.resolvedAt
+      && storedResult?.resolution?.finalDecision === currentResolution?.finalDecision;
+
+    if (receiptMatchesCurrentResolution) return send(res, storedResult);
+    if (!isResolutionFinal(currentResolution)) {
+      await receipt.delete();
+    } else {
+      throw new ConflictError(
+        'This paper already has a different official resolution; reopen it before submitting another one',
+        'QA_PAPER_RESOLVED',
+      );
+    }
+  }
   const challenge = await consumeChallenge(req, req.params.paperId, input, 'RESOLUTION_SUBMIT');
   const payload = parse(resolutionChallengeSchema, challenge.payload);
   const resolution = await new QualityResolutionService().resolvePaper(req.projectAccess!.projectId, req.params.paperId, payload, req.agent!.id, 'create');

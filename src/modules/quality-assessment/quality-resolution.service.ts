@@ -201,6 +201,17 @@ export class QualityResolutionService {
       }
     });
 
+    // Reopening invalidates old agent idempotency receipts. Otherwise a retry
+    // with the same resolution payload can replay the previous success without
+    // writing a new `qualityResolution` to the paper.
+    const oldReceipts = await paperRef.collection('agentQualityReceipts').get();
+    const receiptDeletes = oldReceipts.docs.filter((doc) => doc.data().action === 'RESOLUTION_SUBMIT');
+    if (receiptDeletes.length > 0) {
+      const batch = db.batch();
+      receiptDeletes.forEach((doc) => batch.delete(doc.ref));
+      await batch.commit();
+    }
+
     return {
       paperId,
       status: 'OPEN' as const,
