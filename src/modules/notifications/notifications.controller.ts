@@ -26,14 +26,19 @@ export class NotificationsController {
     }
   };
 
+  markAllAsRead = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const updated = await this.notifService.markAllAsRead(req.user!.uid);
+      res.status(200).json({ success: true, data: { updated }, message: 'Notifications marked as read' });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getUnreadCount = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const userId = req.user?.uid;
-      let count = 0;
-      if (userId) {
-        const notifs = await this.notifService.listUserNotifications(userId);
-        count = notifs.filter((n) => !n.read).length;
-      }
+      const count = userId ? await this.notifService.countUnread(userId) : 0;
       res.status(200).json({ success: true, isSuccess: true, data: count, message: '', errors: null });
     } catch (error) {
       next(error);

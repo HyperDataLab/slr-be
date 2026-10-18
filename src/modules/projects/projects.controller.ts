@@ -86,10 +86,10 @@ export class ProjectsController {
   list = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const userId = req.user!.uid;
-      const allProjects = await this.projectsService.listUserProjectsWithLeaders(
+      const allProjects = (await this.projectsService.listUserProjectsWithLeaders(
         userId,
         req.user!.roles?.includes('ADMIN') ?? false,
-      );
+      )).filter((project) => !project.deletedAt);
 
       let filtered = [...allProjects];
 
@@ -143,6 +143,43 @@ export class ProjectsController {
           completedCount: allProjects.filter((p: any) => p.statusText === 'Completed').length,
           draftCount: allProjects.filter((p: any) => p.statusText === 'Draft').length,
           allTotalCount: allProjects.length,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  listDeleted = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const userId = req.user!.uid;
+      const isSystemAdmin = req.user!.roles?.includes('ADMIN') ?? false;
+      const projects = await this.projectsService.listUserProjectsWithLeaders(userId, isSystemAdmin);
+      let filtered = projects.filter((project) => Boolean(project.deletedAt)
+        && (isSystemAdmin || project.ownerId === userId));
+      const searchQuery = String(req.query.search || '').trim().toLowerCase();
+      if (searchQuery) {
+        filtered = filtered.filter((project) =>
+          [project.name, project.id, project.domain]
+            .some((value) => String(value || '').toLowerCase().includes(searchQuery)),
+        );
+      }
+
+      const pageNumber = Math.max(1, Number.parseInt(String(req.query.pageNumber || '1'), 10) || 1);
+      const pageSize = Math.max(1, Number.parseInt(String(req.query.pageSize || '10'), 10) || 10);
+      const totalCount = filtered.length;
+      const start = (pageNumber - 1) * pageSize;
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        message: '',
+        errors: null,
+        data: {
+          items: filtered.slice(start, start + pageSize),
+          pageNumber,
+          pageSize,
+          totalCount,
+          totalPages: Math.ceil(totalCount / pageSize),
         },
       });
     } catch (error) {
@@ -269,6 +306,32 @@ export class ProjectsController {
         req.user!.roles?.includes('ADMIN') ?? false,
       );
       res.status(200).json({ success: true, message: 'Project deleted successfully' });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  softDelete = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      await this.projectsService.softDeleteProject(
+        req.params.projectId,
+        req.user!.uid,
+        req.user!.roles?.includes('ADMIN') ?? false,
+      );
+      res.status(200).json({ success: true, message: 'Project moved to deleted projects' });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  restore = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      await this.projectsService.restoreProject(
+        req.params.projectId,
+        req.user!.uid,
+        req.user!.roles?.includes('ADMIN') ?? false,
+      );
+      res.status(200).json({ success: true, message: 'Project restored successfully' });
     } catch (error) {
       next(error);
     }

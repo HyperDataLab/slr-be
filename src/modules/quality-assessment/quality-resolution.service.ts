@@ -1,4 +1,4 @@
-import type { DocumentReference } from 'firebase-admin/firestore';
+import { FieldValue, type DocumentReference } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
 import { ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
 import { QualityAssignmentService } from './quality-assignment.service.js';
@@ -144,6 +144,82 @@ export class QualityResolutionService {
     });
 
     return resolution;
+  }
+
+  /**
+   * Reopens one resolved paper for Leader correction. The previous resolution is removed from the
+   * paper, while the caller records it in the audit log. If the QA phase was already completed, it is
+   * moved back to InProgress as part of the same transaction so reviewers can edit their assessments.
+   */
+  async reopenPaper(projectId: string, paperId: string, userId: string) {
+    const projectRef = this.projectRef(projectId);
+    const paperRef = projectRef.collection('papers').doc(paperId);
+    const processPaperRef = projectRef.collection('reviewProcessPapers').doc(paperId);
+
+    const [projectSnapshot, paperSnapshot, processPaperSnapshot] = await Promise.all([
+      projectRef.get(),
+      paperRef.get(),
+      processPaperRef.get(),
+    ]);
+    if (!projectSnapshot.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+    if (!paperSnapshot.exists || !processPaperSnapshot.exists) {
+      throw new NotFoundError('Paper is not an included paper of this quality assessment', 'QA_PAPER_NOT_FOUND');
+    }
+
+    const paperData = paperSnapshot.data() ?? {};
+    if (String(paperData.status || '').trim().toUpperCase() !== 'INCLUDED' || paperData.isDuplicate === true) {
+      throw new NotFoundError('Paper is not an included paper of this quality assessment', 'QA_PAPER_NOT_FOUND');
+    }
+
+    const previousResolution = paperData.qualityResolution as QualityResolution | undefined;
+    if (!isResolutionFinal(previousResolution)) {
+      throw new ConflictError('This paper is already open', 'QA_PAPER_NOT_RESOLVED');
+    }
+
+    const now = new Date().toISOString();
+    const phaseWasCompleted = Number(projectSnapshot.data()?.qualityAssessment?.status) === 2;
+    await db.runTransaction(async (tx) => {
+      const current = await tx.get(paperRef);
+      const currentResolution = current.data()?.qualityResolution as QualityResolution | undefined;
+      if (!isResolutionFinal(currentResolution)) {
+        throw new ConflictError('This paper is already open', 'QA_PAPER_NOT_RESOLVED');
+      }
+
+      tx.update(paperRef, {
+        qualityResolution: FieldValue.delete(),
+        updatedAt: now,
+      });
+      if (phaseWasCompleted) {
+        tx.update(projectRef, {
+          'qualityAssessment.status': 1,
+          'qualityAssessment.statusText': 'InProgress',
+          'qualityAssessment.completedAt': FieldValue.delete(),
+          'qualityAssessment.updatedAt': now,
+        });
+      }
+    });
+
+    // Reopening invalidates old agent idempotency receipts. Otherwise a retry
+    // with the same resolution payload can replay the previous success without
+    // writing a new `qualityResolution` to the paper.
+    const oldReceipts = await paperRef.collection('agentQualityReceipts').get();
+    const receiptDeletes = oldReceipts.docs.filter((doc) => doc.data().action === 'RESOLUTION_SUBMIT');
+    if (receiptDeletes.length > 0) {
+      const batch = db.batch();
+      receiptDeletes.forEach((doc) => batch.delete(doc.ref));
+      await batch.commit();
+    }
+
+    return {
+      paperId,
+      status: 'OPEN' as const,
+      phaseReopened: phaseWasCompleted,
+      reopenedAt: now,
+      reopenedBy: userId,
+      previousResolution,
+    };
   }
 
   /**

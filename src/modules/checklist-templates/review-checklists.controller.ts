@@ -133,16 +133,4 @@ export class ReviewChecklistsController {
       next(error);
     }
   };
-
-  autoFillChecklist = async (
-    req: AuthenticatedRequest,
-    res: Response,
-    next: NextFunction,
-  ) => {
-    try {
-      res.status(202).json(success({ taskId: `task_${Date.now()}`, status: 'Queued' }, 'Auto-fill queued successfully'));
-    } catch (error) {
-      next(error);
-    }
-  };
 }

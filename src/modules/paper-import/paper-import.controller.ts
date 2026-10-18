@@ -120,6 +120,7 @@ export class PaperImportController {
         file.buffer.toString('utf8'),
         'RIS',
         typeof req.body.searchSourceId === 'string' ? req.body.searchSourceId : undefined,
+        typeof req.body.searchExecutionId === 'string' ? req.body.searchExecutionId : undefined,
       );
       res.status(201).json({
         isSuccess: true,
@@ -145,6 +146,7 @@ export class PaperImportController {
         file.buffer.toString('utf8'),
         'BIBTEX',
         typeof req.body.searchSourceId === 'string' ? req.body.searchSourceId : undefined,
+        typeof req.body.searchExecutionId === 'string' ? req.body.searchExecutionId : undefined,
       );
       res.status(201).json({
         isSuccess: true,

@@ -18,3 +18,6 @@ docker-compose.override.yml
 .mcp.json
 AGENTS.md
 .jdk21/
+
+# Tool lock files (accidentally committed once)
+state/inuse.*.lock

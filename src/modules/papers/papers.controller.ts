@@ -37,11 +37,11 @@ export class PapersController {
       const { projectId } = req.params;
       const {
         status, limit, cursor, pageNumber, pageSize, searchText, keyword,
-        yearFrom, yearTo, searchSourceId, importBatchId, doiState,
+        yearFrom, yearTo, paperSource, searchSourceId, importBatchId, doiState,
         fullTextState, onlyUnused, recentlyImported,
       } = req.query;
 
-      if (pageNumber !== undefined || pageSize !== undefined || searchText !== undefined || keyword !== undefined) {
+      if (pageNumber !== undefined || pageSize !== undefined || searchText !== undefined || keyword !== undefined || paperSource !== undefined) {
         const result = await this.papersService.listPaperPool(projectId, {
           pageNumber: pageNumber ? Number(pageNumber) : undefined,
           pageSize: pageSize ? Number(pageSize) : undefined,
@@ -49,6 +49,7 @@ export class PapersController {
           keyword: keyword as string | undefined,
           yearFrom: yearFrom ? Number(yearFrom) : undefined,
           yearTo: yearTo ? Number(yearTo) : undefined,
+          paperSource: paperSource as string | undefined,
           searchSourceId: searchSourceId as string | undefined,
           importBatchId: importBatchId as string | undefined,
           doiState: doiState as 'all' | 'has' | 'missing' | undefined,

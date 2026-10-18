@@ -4,16 +4,13 @@ import { PICOC_COMPONENTS, REVIEW_TYPES, type PicocComponent } from './picoc-wiz
 const term = z.string().trim().min(1).max(300);
 const terms = z.array(term).max(50).default([]);
 
-export const picocSuggestionRequestSchema = z.object({
-  component: z.enum(PICOC_COMPONENTS),
-  // refresh: first load or after an earlier step changed; more: "Show more suggestions".
-  mode: z.enum(['refresh', 'more']).default('refresh'),
-  context: z.object({
+export const picocSuggestionContextSchema = z.object({
     topic: z.string().trim().min(1).max(200),
     description: z.string().max(4000).default(''),
     reviewType: z.enum(REVIEW_TYPES).nullable().default(null),
     researchField: z.object({
       topic: term,
+    topicId: z.string().regex(/^https:\/\/openalex\.org\/T\d+$/).optional(),
       subfield: term.optional(),
       field: term.optional(),
       domain: term.optional(),
@@ -27,7 +24,13 @@ export const picocSuggestionRequestSchema = z.object({
       outcome: terms,
       context: terms,
     }).strict().default({}),
-  }).strict(),
+  }).strict();
+
+export const picocSuggestionRequestSchema = z.object({
+  component: z.enum(PICOC_COMPONENTS),
+  // refresh: first load or after an earlier step changed; more: "Show more suggestions".
+  mode: z.enum(['refresh', 'more']).default('refresh'),
+  context: picocSuggestionContextSchema,
   // Labels already shown for this component; "more" must not repeat them.
   exclude: z.array(term).max(200).default([]),
   // Current choices in the requested component, used to flag selections needing review.
@@ -35,8 +38,23 @@ export const picocSuggestionRequestSchema = z.object({
     id: z.string().min(1).max(128),
     label: term,
     synonyms: z.array(term).max(20).default([]),
-    origin: z.enum(['openalex', 'ai', 'user']),
+    origin: z.enum(['openalex', 'ai', 'storage', 'default', 'user']),
   }).strict()).max(50).default([]),
+}).strict();
+
+export const picocSuggestionBatchRequestSchema = z.object({
+  context: picocSuggestionContextSchema,
+}).strict();
+
+const batchTerms = z.array(z.string().trim().min(2).max(100)).max(3).default([]);
+export const llmSuggestionBatchSchema = z.object({
+  components: z.object({
+    context: batchTerms,
+    population: batchTerms,
+    intervention: batchTerms,
+    outcome: batchTerms,
+    comparison: batchTerms,
+  }).strict(),
 }).strict();
 
 export type PicocSuggestionRequest = z.infer<typeof picocSuggestionRequestSchema>;
@@ -60,15 +78,21 @@ export interface PicocSuggestion {
   component: PicocComponent;
   synonyms: string[];
   rationale: string;
-  sourceType: 'ai' | 'openalex';
+  sourceType: 'ai' | 'openalex' | 'storage' | 'default';
   evidenceRefs: never[];
   selectionStatus: 'suggested';
   confidence: 'high' | 'medium' | 'low';
 }
 
+export type PicocSuggestionContext = z.infer<typeof picocSuggestionContextSchema>;
+export type PicocSuggestionBatchResponse = {
+  components: Record<PicocComponent, Omit<PicocSuggestionResponse, 'component'>>;
+  cached: boolean;
+};
+
 export interface PicocSuggestionResponse {
   component: PicocComponent;
-  source: 'ai' | 'openalex_fallback';
+  source: 'ai' | 'openalex_fallback' | 'storage_fallback' | 'default_fallback';
   fallbackReason: string | null;
   suggestions: PicocSuggestion[];
   /** IDs of non-custom selections that no longer appear in refreshed suggestions (T-08). */

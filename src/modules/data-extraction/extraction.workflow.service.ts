@@ -19,6 +19,7 @@ import {
 } from './extraction.workflow.shared.js';
 import type {
   ExtractionAssignment,
+  ExtractionConsensusAnalysis,
   ExtractionConsensusRecord,
   ExtractionEvidence,
   ExtractionField,
@@ -79,11 +80,17 @@ function consensusRecord(value: unknown): ExtractionConsensusRecord | null {
     citation: isExtractionDocumentData(value.citation) ? buildExtractionCitation(value.citation) : { title: 'Untitled Paper', authors: [] },
     values: isExtractionDocumentData(value.values) ? value.values : {},
     findings,
+    ...(typeof value.sourceAssetId === 'string' ? { sourceAssetId: value.sourceAssetId } : {}),
+    ...(typeof value.sourceRevision === 'string' ? { sourceRevision: value.sourceRevision } : {}),
+    ...(typeof value.sourceHash === 'string' ? { sourceHash: value.sourceHash } : {}),
     status: value.status === 'COMPLETED' || value.status === 'REOPENED' ? value.status : 'DRAFT',
     version: recordVersion(value),
     createdAt: typeof value.createdAt === 'string' ? value.createdAt : '',
     updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : '',
     ...(typeof value.completedAt === 'string' ? { completedAt: value.completedAt } : {}),
+    ...(isExtractionDocumentData(value.agentAnalysis) ? { agentAnalysis: value.agentAnalysis as unknown as ExtractionConsensusAnalysis } : {}),
+    ...(typeof value.finalizedByAgentId === 'string' ? { finalizedByAgentId: value.finalizedByAgentId } : {}),
+    ...(typeof value.finalizedByTaskId === 'string' ? { finalizedByTaskId: value.finalizedByTaskId } : {}),
   };
 }
 
@@ -580,6 +587,12 @@ export class ExtractionWorkflowService {
         citation: buildExtractionCitation(extractionData(paperSnapshot.data())), values: input.values,
         findings: input.findings, status: 'DRAFT', version: nextVersion,
         createdAt: current?.createdAt || now, updatedAt: now,
+        ...(current?.agentAnalysis ? { agentAnalysis: current.agentAnalysis } : {}),
+        ...(current?.finalizedByAgentId ? { finalizedByAgentId: current.finalizedByAgentId } : {}),
+        ...(current?.finalizedByTaskId ? { finalizedByTaskId: current.finalizedByTaskId } : {}),
+        ...(current?.sourceAssetId ? { sourceAssetId: current.sourceAssetId } : {}),
+        ...(current?.sourceRevision ? { sourceRevision: current.sourceRevision } : {}),
+        ...(current?.sourceHash ? { sourceHash: current.sourceHash } : {}),
       };
       transaction.set(consensusRef, draft);
       this.writeAudit(transaction, projectRef, {

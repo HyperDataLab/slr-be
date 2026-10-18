@@ -17,7 +17,7 @@ const handle = (handler: Handler) => async (req: AuthenticatedRequest, res: Resp
   }
 };
 
-export function createPicocWizardStateRoutes(service: Pick<PicocWizardStateService, 'get' | 'save' | 'listEvents' | 'exportJson' | 'exportMarkdown' | 'importDocument'> = new PicocWizardStateService()) {
+export function createPicocWizardStateRoutes(service: Pick<PicocWizardStateService, 'get' | 'save' | 'listEvents' | 'exportJson' | 'exportMarkdown' | 'importDocument' | 'runSemanticCheck'> = new PicocWizardStateService()) {
   const router = Router({ mergeParams: true });
   router.use(requireAuth);
 
@@ -51,6 +51,11 @@ export function createPicocWizardStateRoutes(service: Pick<PicocWizardStateServi
     res.status(200)
       .set('Content-Disposition', `attachment; filename="picoc-${req.params.projectId}.json"`)
       .json(await service.exportJson(req.params.projectId));
+  }));
+
+  // On-demand AI consistency gates (G3/G5) for the saved revision.
+  router.post('/state/semantic-check', requireProjectRole('OWNER'), handle(async (req, res) => {
+    ok(res, await service.runSemanticCheck(req.params.projectId, req.body?.expectedRevision));
   }));
 
   router.post('/state/import', requireProjectRole('OWNER'), handle(async (req, res) => {

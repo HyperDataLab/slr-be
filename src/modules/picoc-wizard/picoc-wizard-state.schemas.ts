@@ -4,7 +4,7 @@ import { z } from 'zod';
 export const PICOC_COMPONENTS = ['population', 'intervention', 'comparison', 'outcome', 'context'] as const;
 export const WIZARD_STEPS = ['intent', 'field', 'context', 'population', 'intervention', 'outcome', 'comparison', 'review'] as const;
 export const REVIEW_TYPES = ['mapping', 'comparative', 'exploratory'] as const;
-export const PICOC_ORIGINS = ['openalex', 'ai', 'user'] as const;
+export const PICOC_ORIGINS = ['openalex', 'ai', 'storage', 'default', 'user'] as const;
 export const PICOC_ITEM_STATUSES = ['selected', 'unsure'] as const;
 
 export type PicocComponent = typeof PICOC_COMPONENTS[number];
@@ -125,7 +125,7 @@ export const GATE_STATUSES = ['passed', 'needs_review', 'blocked', 'not_run'] as
 export type GateStatus = typeof GATE_STATUSES[number];
 
 export interface QualityGateResult {
-  gateId: 'G1' | 'G2' | 'G4' | 'G6' | 'G7';
+  gateId: 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6' | 'G7';
   name: string;
   status: GateStatus;
   reason: string;
@@ -167,7 +167,7 @@ export interface DecisionEvent {
   component: PicocComponent | null;
   actorId: string;
   at: string;
-  source: 'openalex' | 'ai' | 'user';
+  source: 'openalex' | 'ai' | 'storage' | 'default' | 'user';
   before: unknown;
   after: unknown;
   reason: string | null;

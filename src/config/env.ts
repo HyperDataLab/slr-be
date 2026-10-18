@@ -25,7 +25,6 @@ const envSchema = z.object({
   DEV_AUTH_REVIEWER_EMAIL: z.string().email().default('reviewer@slr.local'),
   DEV_AUTH_REVIEWER_DISPLAY_NAME: z.string().default('Jane Doe (Reviewer)'),
   DEV_AUTH_EXTRA_USERS_JSON: z.string().optional(),
-  ENABLE_COMPATIBILITY_ROUTES: booleanEnv,
   PUBLIC_UPLOAD_API_KEY: z.string().min(16).optional(),
   AGENT_TOKEN_ENCRYPTION_KEY: z.string().optional(),
 

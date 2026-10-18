@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import {
   answerToPoints,
   buildDecisionId,
@@ -79,6 +80,27 @@ describe('quality score preparation', () => {
       criteria,
     );
     expect(scores.c1).toEqual({ score: 1, pdfHighlightCoordinates: '{"x":1}' });
+  });
+
+  it('stores source-bound evidence and rejects a forged quote hash', () => {
+    const quote = 'The quality criterion is supported by this sentence.';
+    const evidence = {
+      criterionId: 'c1',
+      quote,
+      sourceAssetId: 'slr-system/projects/p1/papers/p1.md',
+      sourceRevision: 'p1.md:revision-1',
+      sourceHash: 'a'.repeat(64),
+      startOffset: 10,
+      endOffset: 10 + quote.length,
+      quoteHash: createHash('sha256').update(quote).digest('hex'),
+    };
+    const { scores } = prepareScores([{ qualityCriterionId: 'c1', value: 0, evidence: [evidence] }], criteria);
+    expect(scores.c1.evidence).toEqual([evidence]);
+    expect(() => prepareScores([{
+      qualityCriterionId: 'c1',
+      value: 0,
+      evidence: [{ ...evidence, quoteHash: 'b'.repeat(64) }],
+    }], criteria)).toThrow(/quote hash/);
   });
 
   it('only accepts 0 (Yes), 1 (No) and 2 (Unclear)', () => {

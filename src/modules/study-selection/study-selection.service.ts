@@ -203,7 +203,8 @@ export class StudySelectionService {
     // Reconcile persisted paper status from human votes. Older runs could leave
     // AI-created conflicts behind, or clear the conflict flag without advancing
     // a unanimous human decision to the next stage. AI suggestions are not votes.
-    await Promise.all(papers.map(async (paper) => {
+    // Duplicates are out of the screening pool; never overwrite their DUPLICATE status.
+    await Promise.all(papers.filter(isPaperPoolVisible).map(async (paper) => {
       const stage = paper.screeningStage || 'TITLE_ABSTRACT';
       const humanVotes = (await this.getDecisions(projectId, paper.id))
         .filter((decision) => decision.stage === stage)

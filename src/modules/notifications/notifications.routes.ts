@@ -9,6 +9,7 @@ router.use(requireAuth);
 
 router.get('/', controller.list);
 router.get('/unread-count', controller.getUnreadCount);
+router.patch('/read-all', controller.markAllAsRead);
 router.patch('/:notificationId/read', controller.markAsRead);
 
 export default router;

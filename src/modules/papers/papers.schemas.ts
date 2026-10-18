@@ -54,6 +54,7 @@ export const listPapersQuerySchema = z.object({
     keyword: z.string().optional(),
     yearFrom: z.coerce.number().int().optional(),
     yearTo: z.coerce.number().int().optional(),
+    paperSource: z.string().optional(),
     searchSourceId: z.string().optional(),
     importBatchId: z.string().optional(),
     doiState: z.enum(['all', 'has', 'missing']).optional(),
