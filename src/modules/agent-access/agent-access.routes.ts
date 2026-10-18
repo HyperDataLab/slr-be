@@ -522,6 +522,34 @@ export const requireAgentToken = async (req: AgentRequest, _res: Response, next:
     }
     req.agent = agent;
     req.projectAccess = access;
+    // QA is a reviewer-scoped capability on the same isolated reviewer token.
+    // Add it lazily so existing reviewer connections receive the new workflow
+    // without reusing or decrypting a leader token.
+    if (access.reviewerId && !access.agentCapabilities?.includes('quality:review')) {
+      access.agentCapabilities = [...new Set([...(access.agentCapabilities || []), 'quality:review'])];
+      await accessRef(agent.id, access.id).update({ agentCapabilities: access.agentCapabilities, updatedAt: new Date().toISOString() });
+    }
+    // Leader access records issued before QA consensus was introduced only
+    // contain screening/extraction capabilities. Migrate those records lazily
+    // after the token has already passed authentication so the existing leader
+    // token keeps working and does not need to be copied again.
+    const capabilities = access.agentCapabilities || [];
+    const isLeaderAccess = !access.reviewerId
+      && capabilities.some((capability) => ['screening:leader', 'extraction:leader'].includes(capability));
+    if (isLeaderAccess && (
+      !capabilities.includes('quality:leader')
+      || !capabilities.includes('quality:submit-resolution')
+    )) {
+      access.agentCapabilities = [...new Set([
+        ...capabilities,
+        'quality:leader',
+        'quality:submit-resolution',
+      ])];
+      await accessRef(agent.id, access.id).update({
+        agentCapabilities: access.agentCapabilities,
+        updatedAt: new Date().toISOString(),
+      });
+    }
     resSetNoStore(_res);
     next();
   } catch (error) {
@@ -696,7 +724,7 @@ reviewerAgentRoutes.post('/agents', wrap(async (req: AuthenticatedRequest, res) 
       id: ref.id, agentId, projectId, reviewerId,
       projectName: project.data()?.name || project.data()?.title || projectId,
       isActive: true,
-      agentCapabilities: ['screening:review', 'extraction:review'],
+      agentCapabilities: ['screening:review', 'extraction:review', 'quality:review'],
       tokenHash: hash(issuedToken),
       tokenCiphertext: encryptToken(`${agentId}:${ref.id}`, issuedToken),
       createdAt: existingAccess?.createdAt || now,
@@ -900,8 +928,9 @@ projectAgentRoutes.post('/', wrap(async (req: AuthenticatedRequest, res) => {
 
 projectAgentRoutes.get('/:agentId/token', wrap(async (req, res) => {
   const access = await getProjectAccess(req.params.agentId, req.params.projectId);
-  if (!access.isActive || !access.agentCapabilities?.includes('screening:leader')) {
-    throw new ForbiddenError('A project screening capability is required', 'SCREENING_CAPABILITY_REQUIRED');
+  if (!access.isActive || !access.agentCapabilities?.some((capability) =>
+    ['screening:leader', 'extraction:leader', 'quality:leader'].includes(capability))) {
+    throw new ForbiddenError('A project leader capability is required', 'LEADER_CAPABILITY_REQUIRED');
   }
   resSetNoStore(res);
   send(res, { accessToken: decryptToken(access) });
@@ -923,7 +952,35 @@ projectAgentRoutes.post('/:agentId/leader-access', wrap(async (req, res) => {
     id: ref.id, agentId: agent.id, projectId,
     projectName: project.data()?.name || project.data()?.title || projectId,
     isActive: true,
-    agentCapabilities: [...new Set([...(existingAccess?.agentCapabilities || []), 'extraction:leader'])],
+    agentCapabilities: [...new Set([...(existingAccess?.agentCapabilities || []), 'extraction:leader', 'quality:leader', 'quality:submit-resolution'])],
+    tokenHash: hash(accessToken),
+    tokenCiphertext: encryptToken(`${agent.id}:${ref.id}`, accessToken),
+    createdAt: existingAccess?.createdAt || now,
+    updatedAt: now,
+    createdBy: existingAccess?.createdBy || req.user!.uid,
+  };
+  await ref.set(access);
+  resSetNoStore(res);
+  send(res, { access: publicAccess(access), accessToken }, existing.exists ? 200 : 201);
+}));
+
+/** Issue the project-scoped QA leader capability without requiring extraction access. */
+projectAgentRoutes.post('/:agentId/quality-access', wrap(async (req, res) => {
+  const agent = await getAgent(req.params.agentId);
+  const projectId = req.params.projectId;
+  const project = await db.collection('projects').doc(projectId).get();
+  if (!project.exists) throw new NotFoundError('Project not found');
+  if (!agent.isActive) throw new ConflictError('Agent access is disabled');
+  const ref = projectAccessRef(agent.id, projectId);
+  const existing = await ref.get();
+  const now = new Date().toISOString();
+  const accessToken = issueToken(agent.id, ref.id);
+  const existingAccess = existing.exists ? existing.data() as ProjectAccess : undefined;
+  const access: ProjectAccess = {
+    id: ref.id, agentId: agent.id, projectId,
+    projectName: project.data()?.name || project.data()?.title || projectId,
+    isActive: true,
+    agentCapabilities: [...new Set([...(existingAccess?.agentCapabilities || []), 'quality:leader', 'quality:submit-resolution'])],
     tokenHash: hash(accessToken),
     tokenCiphertext: encryptToken(`${agent.id}:${ref.id}`, accessToken),
     createdAt: existingAccess?.createdAt || now,

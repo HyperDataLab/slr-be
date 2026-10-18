@@ -14,6 +14,7 @@ import papersRoutes from './modules/papers/papers.routes.js';
 import deduplicationRoutes, { duplicatePairsRouter } from './modules/deduplication/deduplication.routes.js';
 import screeningRoutes from './modules/screening/screening.routes.js';
 import qualityRoutes from './modules/quality-assessment/quality.routes.js';
+import qualityAgentRoutes from './modules/quality-assessment/quality-agent.routes.js';
 import qualityProcessRoutes from './modules/quality-assessment/quality-process.routes.js';
 import extractionRoutes from './modules/data-extraction/extraction.routes.js';
 import synthesisRoutes from './modules/synthesis/synthesis.routes.js';
@@ -75,6 +76,7 @@ router.use('/public/papers', publicPaperImportRoutes);
 router.use('/admin/agents', adminAgentRoutes);
 router.use('/agent/v1', externalAgentRoutes);
 router.use('/agent/v1/extraction', agentExtractionRoutes);
+router.use('/agent/v1/quality', qualityAgentRoutes);
 router.use('/projects/:projectId/agents', projectAgentRoutes);
 router.use('/projects/:projectId/ai-review', reviewerAgentRoutes);
 
