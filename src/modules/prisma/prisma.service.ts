@@ -13,7 +13,10 @@ import {
 import { generatePrismaDocxReport } from './prisma-report.generator.js';
 
 /** The only paper fields the flow numbers depend on, so counting reads little more than ids. */
-const FLOW_FIELDS = ['status', 'isDuplicate', 'screeningStage', 'pdfUrl', 'pdf.storagePath'] as const;
+// Select the PDF map as a whole instead of projecting `pdf.storagePath`. The latter is
+// valid in production Firestore but has returned an incomplete projection in some emulator
+// versions, making papers with a top-level pdfUrl look like they had not been retrieved.
+const FLOW_FIELDS = ['status', 'isDuplicate', 'screeningStage', 'pdfUrl', 'pdf'] as const;
 
 const sameStatistics = (previous: PrismaStatistics | undefined, current: PrismaStatistics): boolean =>
   previous !== undefined &&

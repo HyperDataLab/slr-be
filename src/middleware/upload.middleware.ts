@@ -1,8 +1,10 @@
 import multer from 'multer';
+import { env } from '../config/env.js';
 
 // Memory storage to get Buffer directly
 const storage = multer.memoryStorage();
 export const PAPER_IMPORT_MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const PAPER_PDF_BATCH_MAX_FILE_BYTES = env.PDF_PROCESSING_MAX_BYTES;
 
 export const upload = multer({
   storage,
@@ -11,11 +13,11 @@ export const upload = multer({
   },
 });
 
-// Multi-PDF import shares the 10 MB per-file limit used by the other paper-import routes.
+// PDF batch imports use the same server-wide limit as downstream PDF processing.
 export const paperPdfBatchUpload = multer({
   storage,
   limits: {
-    fileSize: PAPER_IMPORT_MAX_FILE_BYTES,
+    fileSize: PAPER_PDF_BATCH_MAX_FILE_BYTES,
   },
 });
 

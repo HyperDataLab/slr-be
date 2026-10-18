@@ -47,7 +47,9 @@ const envSchema = z.object({
   PDF_PROCESSING_ENABLED: booleanEnvDefaultTrue,
   PDF_PROCESSING_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   PDF_PROCESSING_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
-  PDF_PROCESSING_MAX_BYTES: z.coerce.number().default(50 * 1024 * 1024),
+  // Batch PDF import must remain above the legacy 10 MB upload cap. A lower
+  // environment override would make the public import contract nondeterministic.
+  PDF_PROCESSING_MAX_BYTES: z.coerce.number().transform((value) => Math.max(value, 50 * 1024 * 1024)).default(50 * 1024 * 1024),
   CROSSREF_BASE_URL: z.string().url().default('https://api.crossref.org'),
   CROSSREF_MAILTO: z.string().email().optional(),
   OPENALEX_BASE_URL: z.string().url().default('https://api.openalex.org'),
