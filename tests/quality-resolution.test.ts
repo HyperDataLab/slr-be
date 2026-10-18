@@ -4,6 +4,7 @@ import {
   buildResolutionId,
   decideByThreshold,
   isFullyAssessed,
+  papersMissingReviewerCoverage,
   parseResolutionId,
   requiredScore,
 } from '../src/modules/quality-assessment/quality-resolution.js';
@@ -51,9 +52,18 @@ describe('quality resolution scoring', () => {
 
   it('auto-resolves only papers every assigned reviewer has completed', () => {
     expect(isFullyAssessed([100, 100])).toBe(true);
+    expect(isFullyAssessed([100])).toBe(false);
     expect(isFullyAssessed([100, 50])).toBe(false);
     expect(isFullyAssessed([100, 0])).toBe(false);
     expect(isFullyAssessed([])).toBe(false);
+  });
+
+  it('requires two completed reviewer assessments for each paper', () => {
+    expect(papersMissingReviewerCoverage([
+      { paperId: 'complete', assignedReviewerIds: ['r1', 'r2'], completedReviewerIds: ['r1', 'r2'] },
+      { paperId: 'one-reviewer', assignedReviewerIds: ['r1'], completedReviewerIds: ['r1'] },
+      { paperId: 'partial', assignedReviewerIds: ['r1', 'r2'], completedReviewerIds: ['r1'] },
+    ])).toEqual(['one-reviewer', 'partial']);
   });
 });
 

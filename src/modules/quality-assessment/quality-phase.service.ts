@@ -2,13 +2,15 @@ import { db } from '../../config/firebase.js';
 import { assertPhasePrerequisites } from '../../shared/utils/phase-order.js';
 import { ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
 import { listEligiblePapers } from './quality-eligibility.js';
+import { QualityAssignmentService } from './quality-assignment.service.js';
+import { calculateReviewerCompletion } from './quality-dashboard.js';
 import {
   QA_COMPLETED_STATUS,
   QA_IN_PROGRESS_STATUS,
   QA_NOT_STARTED_STATUS,
   qaStatusOf,
 } from './quality-project.js';
-import { unresolvedPaperIds } from './quality-resolution.js';
+import { papersMissingReviewerCoverage, unresolvedPaperIds } from './quality-resolution.js';
 import { QualityStrategyService } from './quality-strategy.service.js';
 
 const STATUS_TEXT: Record<number, string> = {
@@ -25,6 +27,7 @@ const MAX_LISTED_PAPERS = 5;
  */
 export class QualityPhaseService {
   private strategies = new QualityStrategyService();
+  private assignments = new QualityAssignmentService();
 
   private projectRef(projectId: string) {
     return db.collection('projects').doc(projectId);
@@ -97,6 +100,41 @@ export class QualityPhaseService {
     }
     if (!(await this.strategies.hasCriteria(projectId))) {
       throw new ConflictError('Set up quality assessment criteria first', 'QA_NO_CRITERIA');
+    }
+
+    const criteria = (await this.strategies.listStrategies(projectId)).flatMap((strategy) =>
+      strategy.checklists.flatMap((checklist) => checklist.criteria));
+    const assignments = await this.assignments.listAssignments(projectId);
+    const eligible = await listEligiblePapers(this.projectRef(projectId));
+    const coverage = await Promise.all(eligible.map(async ({ id: paperId }) => {
+      const assignedReviewerIds = [...new Set(assignments
+        .filter((assignment) => assignment.paperId === paperId)
+        .map((assignment) => assignment.userId))];
+      const snapshots = await Promise.all(assignedReviewerIds.map((reviewerId) =>
+        this.projectRef(projectId).collection('papers').doc(paperId).collection('qualityAssessments').doc(reviewerId).get()));
+      const completedReviewerIds = snapshots.flatMap((snapshot, index) => {
+        if (!snapshot.exists) return [];
+        const data = snapshot.data() ?? {};
+        const completed = calculateReviewerCompletion({
+          id: snapshot.id,
+          reviewerId: assignedReviewerIds[index],
+          scores: data.scores && typeof data.scores === 'object' ? data.scores : {},
+          totalScore: Number(data.totalScore) || 0,
+        }, criteria);
+        return completed === 100 ? [assignedReviewerIds[index]] : [];
+      });
+      return { paperId, assignedReviewerIds, completedReviewerIds };
+    }));
+    const missingReviewerCoverage = papersMissingReviewerCoverage(coverage);
+    if (missingReviewerCoverage.length > 0) {
+      const listed = missingReviewerCoverage.slice(0, MAX_LISTED_PAPERS).join(', ');
+      const more = missingReviewerCoverage.length > MAX_LISTED_PAPERS
+        ? ` and ${missingReviewerCoverage.length - MAX_LISTED_PAPERS} more`
+        : '';
+      throw new ConflictError(
+        `${missingReviewerCoverage.length} included paper(s) need two completed reviewer assessments before QA can be completed: ${listed}${more}`,
+        'QA_REVIEWERS_REQUIRED',
+      );
     }
 
     if (!options.force) {
