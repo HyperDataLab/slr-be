@@ -529,6 +529,27 @@ export const requireAgentToken = async (req: AgentRequest, _res: Response, next:
       access.agentCapabilities = [...new Set([...(access.agentCapabilities || []), 'quality:review'])];
       await accessRef(agent.id, access.id).update({ agentCapabilities: access.agentCapabilities, updatedAt: new Date().toISOString() });
     }
+    // Leader access records issued before QA consensus was introduced only
+    // contain screening/extraction capabilities. Migrate those records lazily
+    // after the token has already passed authentication so the existing leader
+    // token keeps working and does not need to be copied again.
+    const capabilities = access.agentCapabilities || [];
+    const isLeaderAccess = !access.reviewerId
+      && capabilities.some((capability) => ['screening:leader', 'extraction:leader'].includes(capability));
+    if (isLeaderAccess && (
+      !capabilities.includes('quality:leader')
+      || !capabilities.includes('quality:submit-resolution')
+    )) {
+      access.agentCapabilities = [...new Set([
+        ...capabilities,
+        'quality:leader',
+        'quality:submit-resolution',
+      ])];
+      await accessRef(agent.id, access.id).update({
+        agentCapabilities: access.agentCapabilities,
+        updatedAt: new Date().toISOString(),
+      });
+    }
     resSetNoStore(_res);
     next();
   } catch (error) {
