@@ -10,7 +10,7 @@ Use the backend API base URL, for example:
 https://<backend-host>/api
 ```
 
-Screening and reviewer extraction endpoints require the reviewer/project-scoped token issued when a Human Reviewer connects the agent from their screening workspace. Leader-only consensus endpoints require a separate project-scoped token provisioned with the `extraction:leader` capability. Send the applicable token as a bearer token:
+Screening and reviewer extraction endpoints require the reviewer/project-scoped token issued when a Human Reviewer connects the agent from their screening workspace. Leader-only extraction consensus and Quality Assessment endpoints require a separate project-scoped token provisioned with the applicable `extraction:leader` and/or `quality:leader` capability. Official QA resolution additionally requires `quality:submit-resolution`. Send the applicable token as a bearer token:
 
 ```http
 Authorization: Bearer <project-agent-token>
@@ -312,7 +312,97 @@ The draft is stored under a task/agent/reviewer-scoped extraction namespace and 
 
 The Open-Science adapter exposes `get_extraction_context`, `get_extraction_fulltext`, `save_extraction_draft`, `check_extraction_draft`, `submit_extraction_draft`, and `finalize_extraction_consensus`. The last name is retained for compatibility but creates or updates a leader consensus proposal; it does not finalize canonical consensus. `submit_extraction_draft` and `finalize_extraction_consensus` each require one explicit user confirmation and perform the backend challenge/idempotency handshake internally.
 
-## 8. Common HTTP errors
+## 8. Phase-3 quality assessment agent contract
+
+Quality Assessment is a separate workflow from Phase-2 extraction. QA criteria
+and weights come from the project's configured strategy; the agent must not
+invent or alter them. Reviewer-scoped access returns only assigned papers and
+the caller's own assessment. Leader-scoped access may compare both submitted
+reviewer assessments, but an agent recommendation is not an official quality
+resolution until the project leader explicitly submits it.
+
+Each criterion answer may include UI-compatible `pdfHighlightCoordinates` and
+agent evidence. Agent evidence uses the following source-bound shape:
+
+```json
+{
+  "criterionId": "criterion-1",
+  "quote": "Exact sentence copied from the normalized full text.",
+  "sourceAssetId": "slr-system/projects/project-1/papers/paper-1.md",
+  "sourceRevision": "paper-1.md:2026-10-18T10:00:00.000Z",
+  "sourceHash": "<64 lowercase hex characters>",
+  "startOffset": 120,
+  "endOffset": 172,
+  "quoteHash": "<SHA-256 of quote>",
+  "pdfPage": 4,
+  "section": "Methods"
+}
+```
+
+`sourceAssetId`, `sourceRevision`, `sourceHash`, `quote`, and `quoteHash` are
+required for agent evidence. When offsets are supplied, both offsets are
+required and must identify the exact quote in the current source. PDF page and
+highlight coordinates are supplemental and never replace source binding.
+
+QA completion requires at least two assigned reviewers with complete
+criterion-level assessments for every eligible included, non-duplicate paper.
+Missing R1/R2, incomplete criteria, stale evidence, or a missing source-bound
+quote is a blocking state. Automatic resolution follows the same two-reviewer
+gate. The backend calculates weighted scores and final scores; clients and
+agents cannot provide trusted totals.
+
+### Quality Assessment agent endpoints and capabilities
+
+All paths below are mounted under `/api/agent/v1/quality` and require an agent
+token issued for the same project. Reviewer tokens carry `quality:review` and a
+`reviewerId`; leader tokens are project-scoped and carry `quality:leader`, with
+`quality:submit-resolution` required for the official resolution write. A
+reviewer token can never read the other reviewer's assessment.
+
+| Method and path | Capability | Purpose |
+| --- | --- | --- |
+| `GET /context` | reviewer or leader | Read QA phase, strategy, assignments, and role scope |
+| `GET /strategy` | reviewer or leader | Read the canonical checklists, criteria, and weights |
+| `GET /source/{paperId}` | reviewer or leader | Read the completed Cloudinary Markdown source and source hash |
+| `GET /tasks` | reviewer or leader | List assigned reviewer papers or leader QA coverage |
+| `GET /papers/{paperId}/assessment` | reviewer or leader | Read own assessment, or leader-visible submitted assessments |
+| `PUT /papers/{paperId}/assessment/draft` | reviewer | Save an isolated source-bound draft |
+| `POST /papers/{paperId}/assessment/check` | reviewer | Run completeness, value, and evidence checks |
+| `POST /papers/{paperId}/assessment/submit-challenge` | reviewer | Bind the exact draft payload for submission |
+| `POST /papers/{paperId}/assessment/submit` | reviewer | Consume the challenge and write the canonical reviewer assessment |
+| `GET /papers/{paperId}/consensus` | leader | Compare every criterion, both values, comments, evidence, and checks |
+| `PUT /papers/{paperId}/resolution-draft` | leader | Save a non-official recommendation draft |
+| `POST /papers/{paperId}/resolution/submit-challenge` | leader | Bind the proposed official final decision |
+| `POST /papers/{paperId}/resolution` | leader + submit capability | Write the server-recomputed official resolution |
+| `POST /start` | leader | Start the QA phase through the canonical lifecycle service |
+| `POST /complete` | leader | Complete QA only after every eligible paper has two valid reviews and a resolution |
+
+Assessment submission uses a ten-minute, one-time challenge containing the
+draft version and payload digest. The MCP connector performs the challenge and
+idempotency handshake after one explicit user confirmation; it must report the
+backend `SUBMITTED` result and never infer success from the draft response.
+Resolution submission follows the same pattern and returns
+`OFFICIAL_RESOLUTION_SUBMITTED` only after the canonical service succeeds.
+
+The leader comparison is semantic workflow support, not string equality: it
+checks answer values, scores, comments, criterion weights, completion, and
+source-bound evidence for every configured criterion. `AGREE`, `CONFLICT`, and
+`MISSING` must remain visible in the complete table. Semantic agreement can be
+recommended, but only the leader's explicit resolution becomes official.
+
+### Quality Assessment MCP tool mapping
+
+The Open-Science and Claude connectors expose the same tool names:
+`get_quality_context`, `list_quality_tasks`, `get_quality_strategy`,
+`get_quality_source`, `get_quality_assessment`, `save_quality_assessment`,
+`check_quality_assessment`, `submit_quality_assessment`,
+`analyze_quality_consensus`, `save_quality_resolution_draft`,
+`submit_quality_resolution`, `start_quality_phase`, and
+`complete_quality_phase`. Every assessment or consensus response must render a
+complete criterion/evidence table by default; a compact summary cannot replace
+the detailed table.
+
+## 9. Common HTTP errors
 
 | HTTP status | Typical cause |
 | --- | --- |
@@ -323,7 +413,7 @@ The Open-Science adapter exposes `get_extraction_context`, `get_extraction_fullt
 | `500` | Unexpected backend error; retry with backoff |
 | `502` | Backend could not read a paper asset |
 
-## 9. Recommended agent workflow
+## 10. Recommended agent workflow
 
 1. Request a task page for a single stage (`stage=TITLE_ABSTRACT` or `stage=FULL_TEXT`) and retain `nextCursor` for pagination. Call separately for each round so one round's cursor cannot mix with the other.
 2. Process only tasks with `status: "ASSIGNED"` and follow `reviewPolicy.scope` and `allowedRecommendations`.

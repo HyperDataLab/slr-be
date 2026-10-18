@@ -1,4 +1,5 @@
 import { buildDecisionId, pointsToAnswer } from './quality-decision.js';
+import type { QualityEvidence } from './quality.types.js';
 
 /** Pure builders for the Quality Assessment dashboards. No I/O here so they can be unit tested. */
 
@@ -11,7 +12,7 @@ export interface StoredAssessment {
   id: string;
   reviewerId: string;
   reviewerName?: string;
-  scores: Record<string, { score?: number; comment?: string; pdfHighlightCoordinates?: string }>;
+  scores: Record<string, { score?: number; comment?: string; pdfHighlightCoordinates?: string; evidence?: QualityEvidence[] }>;
   totalScore: number;
   notes?: string;
 }
@@ -94,6 +95,7 @@ export const toDecisionDto = (
       value: pointsToAnswer(Number(value.score) || 0),
       comment: value.comment || null,
       pdfHighlightCoordinates: value.pdfHighlightCoordinates ?? null,
+      evidence: value.evidence ?? [],
     })),
   };
 };

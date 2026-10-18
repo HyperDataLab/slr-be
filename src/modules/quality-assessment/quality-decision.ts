@@ -1,4 +1,6 @@
 import { BadRequestError } from '../../shared/errors/app-error.js';
+import { validateQualityEvidence } from './quality-evidence.js';
+import type { QualityEvidence } from './quality.types.js';
 
 /**
  * Wire value of one answer, as the frontend sends and expects it (inherited from the .NET contract):
@@ -49,6 +51,7 @@ export interface DecisionItemInput {
   value: number;
   comment?: string | null;
   pdfHighlightCoordinates?: string | null;
+  evidence?: QualityEvidence[] | null;
 }
 
 export interface WeightedCriterion {
@@ -60,6 +63,7 @@ export interface StoredScore {
   score: number;
   comment?: string;
   pdfHighlightCoordinates?: string;
+  evidence?: QualityEvidence[];
 }
 
 const round = (value: number): number => Math.round(value * 100) / 100;
@@ -86,11 +90,13 @@ export const prepareScores = (items: DecisionItemInput[], criteria: WeightedCrit
     if (!ALLOWED_ANSWERS.includes(item.value as (typeof ALLOWED_ANSWERS)[number])) {
       throw new BadRequestError('Answer must be 0 (Yes), 1 (No) or 2 (Unclear)', 'INVALID_SCORE');
     }
+    item.evidence?.forEach((evidence) => validateQualityEvidence(evidence, item.qualityCriterionId));
     seen.add(item.qualityCriterionId);
     scores[item.qualityCriterionId] = {
       score: answerToPoints(item.value),
       ...(item.comment ? { comment: item.comment } : {}),
       ...(item.pdfHighlightCoordinates ? { pdfHighlightCoordinates: item.pdfHighlightCoordinates } : {}),
+      ...(item.evidence?.length ? { evidence: item.evidence } : {}),
     };
   }
 
