@@ -74,6 +74,7 @@ router.put('/decisions/:id', validate(updateQualityDecisionSchema), fromDecision
 router.post('/resolutions', validate(createQualityResolutionSchema), fromProcessBody, requireProjectRole('OWNER'), controller.createResolution);
 router.put('/resolutions/:id', validate(updateQualityResolutionSchema), fromResolutionId, requireProjectRole('OWNER'), controller.updateResolution);
 router.post('/auto-resolve', validate(autoResolveQualitySchema), fromProcessBody, requireProjectRole('OWNER'), controller.autoResolve);
+router.post('/:processId/papers/:paperId/reopen', fromProcessParam, requireProjectRole('OWNER'), controller.reopenPaper);
 
 // Phase lifecycle.
 router.get('/:processId', fromProcessParam, requireProjectRole('MEMBER'), controller.getProcess);

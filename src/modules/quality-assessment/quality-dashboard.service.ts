@@ -103,7 +103,10 @@ export class QualityDashboardService {
     const rows = workspace.papers.map((paper: any) => {
       const assessments = workspace.assessments.get(paper.id) ?? [];
       const reviewerIds = workspace.reviewersByPaper.get(paper.id) ?? [];
-      const resolution = paper.qualityResolution || null;
+      const rawResolution = paper.qualityResolution || null;
+      const resolution = isResolutionFinal(rawResolution)
+        ? { ...rawResolution, finalDecision: Number(rawResolution.finalDecision) }
+        : rawResolution;
       const completionPercentage = calculatePaperCompletion(
         isResolutionFinal(resolution),
         reviewerIds.map((userId) => this.reviewerCompletion(workspace, paper.id, userId)),
@@ -165,7 +168,9 @@ export class QualityDashboardService {
         ...toQaPaperBase(paper),
         decisions: own.map((assessment) =>
           toDecisionDto(projectId, assessment, paper.id, this.nameOf(workspace, userId), workspace.criteria)),
-        resolution: paper.qualityResolution || null,
+        resolution: isResolutionFinal(paper.qualityResolution)
+          ? { ...paper.qualityResolution, finalDecision: Number(paper.qualityResolution.finalDecision) }
+          : paper.qualityResolution || null,
         completionPercentage: this.reviewerCompletion(workspace, paper.id, userId),
       };
     });
