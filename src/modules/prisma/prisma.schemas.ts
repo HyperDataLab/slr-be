@@ -11,3 +11,10 @@ export const generateReportSchema = z.object({
     generatedBy: z.string().trim().max(MAX_AUTHOR_LENGTH).nullish(),
   }),
 });
+
+export const classifySourceSchema = z.object({
+  params: z.object({ sourceId: z.string().min(1) }),
+  body: z.object({
+    group: z.enum(['DATABASES_AND_REGISTERS', 'OTHER_METHODS']),
+  }),
+});

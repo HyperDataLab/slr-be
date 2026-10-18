@@ -20,7 +20,7 @@ vi.mock('../src/modules/grobid/grobid.service.js', () => ({
 import { db } from '../src/config/firebase.js';
 import { parseTei } from '../src/modules/grobid/tei-parser.js';
 import { PdfProcessingError } from '../src/modules/grobid/grobid.errors.js';
-import { buildCandidates, candidateIdOf, normalizeTitle } from '../src/modules/papers/candidate-references.js';
+import { buildCandidates, candidateIdOf, countDuplicateCandidates, normalizeTitle } from '../src/modules/papers/candidate-references.js';
 import { CandidatePapersService } from '../src/modules/papers/candidate-papers.service.js';
 import { CandidateStatus } from '../src/modules/papers/candidate-papers.types.js';
 
@@ -76,6 +76,16 @@ describe('buildCandidates', () => {
     const secondTitle = normalizeTitle(references[1].title);
     const byTitle = buildCandidates(origin, references, { dois: new Set(), titles: new Set([secondTitle]) });
     expect(byTitle[1]).toMatchObject({ status: CandidateStatus.Matched, matchConfidenceScore: 1 });
+  });
+});
+
+describe('countDuplicateCandidates', () => {
+  it('does not count candidates promoted into the repository as duplicates', () => {
+    expect(countDuplicateCandidates([
+      { status: CandidateStatus.Matched },
+      { status: CandidateStatus.Matched, selectedAt: '2026-10-17T00:00:00.000Z' },
+      { status: CandidateStatus.Detected },
+    ])).toBe(1);
   });
 });
 

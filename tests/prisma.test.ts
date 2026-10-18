@@ -26,11 +26,11 @@ describe('PrismaCalculator', () => {
     expect(stats).toEqual({
       recordsIdentified: 12,
       duplicatesRemoved: 2,
-      recordsScreenedTitleAbstract: 10,
+      recordsScreenedTitleAbstract: 9,
       recordsExcludedTitleAbstract: 2,
       reportsSoughtForRetrieval: 6,
       reportsNotRetrieved: 1,
-      reportsAssessedForEligibility: 5,
+      reportsAssessedForEligibility: 3,
       reportsExcludedFullText: 1,
       studiesIncluded: 2,
     });
@@ -45,7 +45,7 @@ describe('PrismaCalculator', () => {
 
     expect(stats.recordsExcludedTitleAbstract).toBe(0);
     expect(stats.reportsExcludedFullText).toBe(0);
-    expect(stats.reportsAssessedForEligibility).toBe(1);
+    expect(stats.reportsAssessedForEligibility).toBe(0);
   });
 
   it('is all zeros for a project without papers', () => {

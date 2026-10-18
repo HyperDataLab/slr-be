@@ -16,7 +16,8 @@ import { GrobidService } from '../grobid/grobid.service.js';
 import { assertPdfBuffer } from '../grobid/pdf-validation.js';
 import { parseTei } from '../grobid/tei-parser.js';
 import { downloadPaperPdf } from '../pdf-processing/pdf-download.js';
-import { buildCandidates, normalizeDoi, normalizeTitle } from './candidate-references.js';
+import { buildCandidates, countDuplicateCandidates, normalizeDoi, normalizeTitle } from './candidate-references.js';
+import { mapCrossrefWorkToPaper, PaperImportService } from '../paper-import/paper-import.service.js';
 
 /** Candidates are read by any member of the project and changed by its owner or lecturers. */
 const requireMember = (projectId: string, user: AuthenticatedUser) => resolveProjectRole(projectId, user);
@@ -31,6 +32,7 @@ const PDF_UNPROCESSABLE_STATUS = 422;
 
 export class CandidatePapersService {
   private grobid = new GrobidService();
+  private paperImport = new PaperImportService();
 
   async getPapersWithCandidates(
     projectId: string,
@@ -52,8 +54,11 @@ export class CandidatePapersService {
 
     let papers = await hydratePapers(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() } as Paper)));
 
-    // Only include visible papers
-    papers = papers.filter((p) => isPaperPoolVisible(p));
+    // Keep imported source papers in this overview; snowballed references are
+    // reviewed from their source paper's candidate workspace instead.
+    papers = papers.filter(
+      (p) => isPaperPoolVisible(p) && p.source?.toUpperCase() !== 'SNOWBALLING',
+    );
 
     if (options.searchTerm) {
       const search = options.searchTerm.trim().toLowerCase();
@@ -108,9 +113,7 @@ export class CandidatePapersService {
         const suggestedCount =
           (paper as any).suggestedCount ??
           candidates.filter((c) => c.status === CandidateStatus.Suggested).length;
-        const duplicateCount =
-          (paper as any).duplicateCount ??
-          candidates.filter((c) => c.status === CandidateStatus.Matched).length;
+        const duplicateCount = countDuplicateCandidates(candidates);
 
         const authorsText = Array.isArray(paper.authors)
           ? paper.authors.join(', ')
@@ -305,6 +308,14 @@ export class CandidatePapersService {
         }
         if (candData.isSelectedInProjectRepository) continue;
 
+        const metadataWork = await this.paperImport.findWorkWithAbstract({
+          doi: candData.doi || undefined,
+          title: candData.title || '',
+          authors: candData.authors || undefined,
+          year: candData.publicationYear ? Number(candData.publicationYear) : undefined,
+        });
+        const resolved = metadataWork ? mapCrossrefWorkToPaper(metadataWork) : null;
+
         if (topDoc.exists) {
           batch.set(
             topRef,
@@ -346,14 +357,14 @@ export class CandidatePapersService {
           const paper: Paper = {
             id: newPaperRef.id,
             projectId,
-            title: candData.title,
-            normalizedTitle: (candData.title || '').trim().toLowerCase(),
-            authors: candData.authors ? candData.authors.split(', ') : [],
-            doi: candData.doi || undefined,
-            normalizedDoi: candData.doi ? candData.doi.trim().toLowerCase() : undefined,
-            year: candData.publicationYear ? Number(candData.publicationYear) : undefined,
-            abstract: '',
-            journal: '',
+            title: resolved?.title || candData.title,
+            normalizedTitle: normalizeTitle(resolved?.title || candData.title),
+            authors: resolved?.authors.length ? resolved.authors : (candData.authors ? candData.authors.split(', ') : []),
+            doi: resolved?.doi || candData.doi || undefined,
+            normalizedDoi: normalizeDoi(resolved?.doi || candData.doi || undefined) || undefined,
+            year: resolved?.year || (candData.publicationYear ? Number(candData.publicationYear) : undefined),
+            abstract: resolved?.abstract || '',
+            journal: resolved?.journal || '',
             source: 'SNOWBALLING',
             status: 'IMPORTED',
             isDuplicate: false,

@@ -39,8 +39,11 @@ describe('synthesis ids', () => {
 
   it('maps process ids to projects', () => {
     expect(projectIdFromProcessId(toProcessId('proj-1'))).toBe('proj-1');
+    expect(projectIdFromProcessId('rp_proj-1')).toBe('proj-1');
+    expect(projectIdFromProcessId('  rp_proj-1  ')).toBe('proj-1');
     expect(projectIdFromProcessId('proj-1')).toBe('proj-1');
     expect(() => projectIdFromProcessId('sy_')).toThrow(expect.objectContaining({ code: 'INVALID_SYNTHESIS_ID' }));
+    expect(() => projectIdFromProcessId('rp_')).toThrow(expect.objectContaining({ code: 'INVALID_SYNTHESIS_ID' }));
   });
 });
 

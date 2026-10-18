@@ -474,6 +474,7 @@ export class PapersService {
     keyword?: string;
     yearFrom?: number;
     yearTo?: number;
+    paperSource?: string;
     searchSourceId?: string;
     importBatchId?: string;
     doiState?: 'all' | 'has' | 'missing';
@@ -502,6 +503,11 @@ export class PapersService {
         if (!isPaperPoolVisible(paper)) return false;
         const hasFullText = Boolean(paper.pdfUrl || paper.pdf?.storagePath);
         const createdAt = Date.parse(paper.createdAt);
+        if (
+          hasSelectedPoolFilter(options.paperSource) &&
+          (paper.source?.trim() || 'Unknown source').toLowerCase() !==
+            options.paperSource?.trim().toLowerCase()
+        ) return false;
         if (hasSelectedPoolFilter(options.searchSourceId) && paper.sourceId !== options.searchSourceId) return false;
         if (hasSelectedPoolFilter(options.importBatchId) && paper.importBatchId !== options.importBatchId) return false;
         if (options.fullTextState === 'has' && !hasFullText) return false;

@@ -86,7 +86,8 @@ export function buildReviewProcessOverview(
     ),
   );
   const assignedPaperIds = new Set(paperIds);
-  const assignedPapers = papers.filter((paper) => assignedPaperIds.has(paper.id));
+  // Duplicates leave the screening pool, so they never block or count toward Study Selection.
+  const assignedPapers = papers.filter((paper) => assignedPaperIds.has(paper.id) && isPaperPoolVisible(paper));
   const eligiblePapers = papers.filter(isPaperPoolVisible);
   const finalIncludedCount = assignedPapers.filter((paper) => paper.status === 'INCLUDED').length;
   const finalExcludedCount = assignedPapers.filter((paper) => paper.status === 'EXCLUDED').length;
@@ -642,6 +643,7 @@ export class ReviewProcessesService {
       keyword: typeof filters.keyword === 'string' ? filters.keyword : undefined,
       yearFrom: typeof filters.yearFrom === 'number' ? filters.yearFrom : undefined,
       yearTo: typeof filters.yearTo === 'number' ? filters.yearTo : undefined,
+      paperSource: typeof filters.paperSource === 'string' ? filters.paperSource : undefined,
       searchSourceId: typeof filters.searchSourceId === 'string' ? filters.searchSourceId : undefined,
       importBatchId: typeof filters.importBatchId === 'string' ? filters.importBatchId : undefined,
       doiState: filters.doiState as PaperPoolQueryOptions['doiState'],

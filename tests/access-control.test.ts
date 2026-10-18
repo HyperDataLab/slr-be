@@ -268,6 +268,39 @@ describe('access control', () => {
   });
 
   describe('identification phase', () => {
+    it('allows only the project owner to delete a batch and its imported papers', async () => {
+      const base = `/api/identification-processes/${projectId}/import-batches`;
+      const batchId = `ac-batch-${run}`;
+      const importedPaperId = `ac-imported-${run}`;
+      const duplicatePaperId = `ac-duplicate-${run}`;
+      const projectRef = db.collection('projects').doc(projectId);
+
+      await projectRef.collection('importBatches').doc(batchId).set({
+        id: batchId,
+        paperIds: [importedPaperId, duplicatePaperId],
+      });
+      await projectRef.collection('papers').doc(importedPaperId).set({
+        id: importedPaperId,
+        projectId,
+        importBatchId: batchId,
+        title: 'Imported paper',
+      });
+      await projectRef.collection('papers').doc(duplicatePaperId).set({
+        id: duplicatePaperId,
+        projectId,
+        title: 'Existing duplicate paper',
+      });
+
+      expect((await request(app).delete(`${base}/${batchId}`).set(as(users.reviewer))).status).toBe(403);
+      const deleted = await request(app).delete(`${base}/${batchId}`).set(as(users.owner));
+
+      expect(deleted.status).toBe(200);
+      expect((await projectRef.collection('importBatches').doc(batchId).get()).exists).toBe(false);
+      expect((await projectRef.collection('papers').doc(importedPaperId).get()).exists).toBe(false);
+      expect((await projectRef.collection('papers').doc(duplicatePaperId).get()).exists).toBe(true);
+      await projectRef.collection('papers').doc(duplicatePaperId).delete();
+    });
+
     it('is started, completed and reopened by the project owner only', async () => {
       const base = `/api/identification-processes/${projectId}`;
 

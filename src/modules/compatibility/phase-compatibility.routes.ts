@@ -287,6 +287,53 @@ const listImportBatches = async (req: Request, res: Response, next: NextFunction
   }
 };
 
+const getIdentificationStatistics = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const projectRef = db.collection('projects').doc(req.params.projectId);
+    const [batchesSnapshot, papersSnapshot, assignmentsSnapshot] = await Promise.all([
+      projectRef.collection('importBatches').get(),
+      projectRef.collection('papers').get(),
+      projectRef.collection('reviewProcessPapers').get(),
+    ]);
+
+    const assignedPaperIds = new Set(assignmentsSnapshot.docs.map((doc) => {
+      const assignment = doc.data();
+      return String(assignment.paperId || doc.id);
+    }));
+    const papers = papersSnapshot.docs.map((doc) => ({
+      ...doc.data(),
+      id: doc.id,
+    }) as Paper);
+    const uniquePapers = papers.filter((paper) =>
+      isPaperPoolVisible(paper) && paper.status !== 'IMPORTED',
+    );
+    const pendingPapers = uniquePapers.filter((paper) => !assignedPaperIds.has(paper.id));
+
+    const totalRecordsImported = batchesSnapshot.docs.reduce((total, doc) => {
+      const batch = doc.data();
+      const count = Number(batch.totalRecords ?? batch.count ?? 0);
+      return total + (Number.isFinite(count) ? Math.max(0, count) : 0);
+    }, 0);
+    const duplicatesFromImports = batchesSnapshot.docs.reduce((total, doc) => {
+      const count = Number(doc.data().duplicateRecords ?? 0);
+      return total + (Number.isFinite(count) ? Math.max(0, count) : 0);
+    }, 0);
+    const duplicatesFromDeduplication = papers.filter((paper) =>
+      paper.status === 'DUPLICATE' || paper.isDuplicate === true,
+    ).length;
+
+    res.status(200).json(success({
+      totalRecordsImported,
+      duplicateRecords: duplicatesFromImports + duplicatesFromDeduplication,
+      uniqueRecords: uniquePapers.length,
+      importBatchCount: batchesSnapshot.size,
+      pendingSelectionCount: pendingPapers.length,
+    }, 'Identification statistics retrieved successfully.'));
+  } catch (error) {
+    next(error);
+  }
+};
+
 const listImportBatchPapers = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const projectRef = db.collection('projects').doc(req.params.projectId);
@@ -333,6 +380,31 @@ const listImportBatchPapers = async (req: Request, res: Response, next: NextFunc
     }));
 
     res.status(200).json(success(data, 'Import batch papers retrieved successfully.'));
+  } catch (error) {
+    next(error);
+  }
+};
+
+const deleteImportBatch = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const projectRef = db.collection('projects').doc(req.params.projectId);
+    const batchRef = projectRef.collection('importBatches').doc(req.params.batchId);
+    const batchSnapshot = await batchRef.get();
+    if (!batchSnapshot.exists) {
+      throw new NotFoundError('Import batch not found', 'IMPORT_BATCH_NOT_FOUND');
+    }
+
+    const importedPapers = await projectRef.collection('papers')
+      .where('importBatchId', '==', req.params.batchId)
+      .get();
+    for (const paperSnapshot of importedPapers.docs) {
+      const paperRef = paperSnapshot.ref;
+      await papersService.deletePaper(req.params.projectId, paperSnapshot.id);
+      await db.recursiveDelete(paperRef);
+    }
+
+    await batchRef.delete();
+    res.status(200).json(success(null, 'Import batch and its imported papers deleted successfully.'));
   } catch (error) {
     next(error);
   }
@@ -553,11 +625,13 @@ router.post('/identification-processes/:processId/start', owner, identificationT
 router.post('/identification-processes/:processId/complete', owner, completeIdentificationProcess);
 router.post('/identification-processes/:processId/reopen', owner, identificationTransition(IN_PROGRESS, () => ({ completedAt: null })));
 router.get('/identification-processes/:processId', identificationReader, getIdentificationProcess);
+router.get('/identification-processes/:processId/statistics', identificationReader, getIdentificationStatistics);
 router.post('/identification-processes/:processId/search-executions', owner, validate(createSearchExecutionSchema), createSearchExecution);
 router.delete('/identification-processes/:processId/search-executions/:executionId', owner, deleteSearchExecution);
 router.get('/identification-processes/:processId/search-executions', identificationReader, listSearchExecutions);
 router.get('/identification-processes/:processId/import-batches', identificationReader, listImportBatches);
 router.get('/identification-processes/:processId/import-batches/:batchId/papers', identificationReader, listImportBatchPapers);
+router.delete('/identification-processes/:processId/import-batches/:batchId', owner, deleteImportBatch);
 router.get('/identification-processes/:processId/ready-papers', identificationReader, listReadyPapers);
 router.get('/identification-processes/:processId/snapshot', identificationReader, listSnapshotPapers);
 router.post('/identification-processes/:processId/snapshot', identificationReader, addPapersToSnapshot);

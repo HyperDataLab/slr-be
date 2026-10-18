@@ -12,6 +12,7 @@
     "start": "node dist/server.js",
     "emulators": "node scripts/start-emulators.js",
     "seed": "tsx src/scripts/seed.ts",
+    "seed:prisma-demo": "tsx src/scripts/seed-prisma-demo.ts",
     "seed:synthesis-ready": "tsx src/scripts/seed-synthesis-ready.ts",
     "migrate:paper-assets": "tsx src/scripts/migrate-paper-assets.ts",
     "refresh:openalex-taxonomy": "tsx src/scripts/refresh-openalex-taxonomy-cache.ts",

@@ -11,6 +11,7 @@ import { assertUploadablePdf } from '../grobid/pdf-validation.js';
 import { hydratePapers, verifyPaperPdfAsset } from '../papers/paper-assets.js';
 import { tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.service.js';
 import type { PdfProcessingTicket } from '../pdf-processing/pdf-processing.types.js';
+import { SearchService } from '../search/search.service.js';
 
 const logger = createLogger('PAPER_IMPORT');
 
@@ -162,7 +163,8 @@ function reconstructOpenAlexAbstract(index?: Record<string, number[]>): string |
 }
 
 export function mapOpenAlexWorkToCrossrefWork(work: OpenAlexWork, fallbackDoi: string): CrossrefWork {
-  const normalizedDoi = deduplicationService.normalizeDoi(work.doi) || normalizeDoiInput(fallbackDoi);
+  const normalizedDoi = deduplicationService.normalizeDoi(work.doi)
+    || (fallbackDoi ? normalizeDoiInput(fallbackDoi) : undefined);
   const dateParts = work.publication_date?.split('-').map(Number).filter(Number.isFinite);
 
   return {
@@ -183,7 +185,7 @@ export function mapOpenAlexWorkToCrossrefWork(work: OpenAlexWork, fallbackDoi: s
 }
 
 export function mapCrossrefWorkToPaper(work: CrossrefWork, searchSourceId?: string) {
-  const doi = normalizeDoiInput(work.DOI || '');
+  const doi = work.DOI ? normalizeDoiInput(work.DOI) : undefined;
   const title = work.title?.find(Boolean)?.trim();
 
   if (!title) {
@@ -205,6 +207,36 @@ export function mapCrossrefWorkToPaper(work: CrossrefWork, searchSourceId?: stri
   };
 }
 
+function normalizeWorkTitle(title: string): string {
+  return title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+}
+
+function workYear(work: CrossrefWork): number | undefined {
+  return getYear(work);
+}
+
+function workAuthorsMatch(referenceAuthors: string, work: CrossrefWork): boolean {
+  const expected = referenceAuthors.split(/[,;]+/).map((name) => name.trim().split(/\s+/).pop()?.toLowerCase())
+    .filter((name): name is string => Boolean(name));
+  const actual = (work.author || []).map((author) => (author.family || author.given || '').trim().split(/\s+/).pop()?.toLowerCase())
+    .filter((name): name is string => Boolean(name));
+  return !expected.length || !actual.length || expected.some((name) => actual.includes(name));
+}
+
+function isMatchingWork(reference: { doi?: string; title: string; authors?: string; year?: number }, work: CrossrefWork): boolean {
+  const referenceDoi = reference.doi ? deduplicationService.normalizeDoi(reference.doi) : '';
+  const workDoi = work.DOI ? deduplicationService.normalizeDoi(work.DOI) : '';
+  if (referenceDoi && workDoi === referenceDoi) return true;
+
+  const referenceTitle = normalizeWorkTitle(reference.title);
+  const workTitle = normalizeWorkTitle(work.title?.find(Boolean) || '');
+  if (!referenceTitle || referenceTitle !== workTitle) return false;
+  const year = workYear(work);
+  if (reference.year && year && Math.abs(reference.year - year) > 1) return false;
+  return workAuthorsMatch(reference.authors || '', work);
+}
+
 export function mapCrossrefWorkToDto(work: CrossrefWork, isImported = false): CrossrefWorkDto {
   return {
     ...work,
@@ -216,6 +248,7 @@ export function mapCrossrefWorkToDto(work: CrossrefWork, isImported = false): Cr
 
 export class PaperImportService {
   private papersService = new PapersService();
+  private searchService = new SearchService();
 
   async importPdf(
     projectId: string,
@@ -618,6 +651,64 @@ export class PaperImportService {
       }
       throw new BadRequestError('Crossref lookup failed. Please try again later.', 'CROSSREF_LOOKUP_FAILED');
     }
+  }
+
+  /** Finds a reference's scholarly record and returns it only when identity and abstract are verified. */
+  async findWorkWithAbstract(reference: {
+    doi?: string;
+    title: string;
+    authors?: string;
+    year?: number;
+  }): Promise<CrossrefWork | null> {
+    const candidates: CrossrefWork[] = [];
+
+    if (reference.doi) {
+      try {
+        candidates.push(await this.getWorkByDoi(reference.doi));
+      } catch (error) {
+        logger.warn({ err: error, doi: reference.doi }, 'Reference DOI metadata lookup failed; trying title search');
+      }
+    }
+
+    if (reference.title.trim()) {
+      try {
+        const response = await axios.get<{ message: CrossrefMessageList }>(
+          `${env.CROSSREF_BASE_URL}/works`,
+          { params: { 'query.title': reference.title, rows: 5 }, headers: this.headers, timeout: 15000 },
+        );
+        candidates.push(...(response.data.message.items || []));
+      } catch (error) {
+        logger.warn({ err: error, title: reference.title }, 'Crossref title lookup failed');
+      }
+
+      try {
+        const response = await axios.get<{ results?: OpenAlexWork[] }>(
+          `${env.OPENALEX_BASE_URL}/works`,
+          { params: { search: reference.title, 'per-page': 5 }, headers: this.openAlexHeaders, timeout: 15000 },
+        );
+        candidates.push(...(response.data.results || []).map((work) => mapOpenAlexWorkToCrossrefWork(work, '')));
+      } catch (error) {
+        logger.warn({ err: error, title: reference.title }, 'OpenAlex title lookup failed');
+      }
+
+      const workWithAbstract = candidates.find((work) =>
+        isMatchingWork(reference, work) && Boolean(stripMarkup(work.abstract)),
+      );
+      if (workWithAbstract) return workWithAbstract;
+
+      const semanticScholar = await this.searchService.searchSemanticScholar(reference.title, 5);
+      candidates.push(...semanticScholar.data.map((paper): CrossrefWork => ({
+        DOI: paper.doi,
+        title: paper.title ? [paper.title] : [],
+        abstract: paper.abstract,
+        author: paper.authors.map((name) => ({ given: name })),
+        published: paper.year ? { 'date-parts': [[paper.year]] } : undefined,
+      })));
+    }
+
+    return candidates.find((work) =>
+      isMatchingWork(reference, work) && Boolean(stripMarkup(work.abstract)),
+    ) || null;
   }
 
   async importByDoi(projectId: string, doi: string, searchSourceId?: string): Promise<PaperImportResult> {

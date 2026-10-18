@@ -7,11 +7,14 @@ import { BadRequestError } from '../../shared/errors/app-error.js';
  */
 const SEPARATOR = '__';
 const PROCESS_PREFIX = 'sy_';
+const REVIEW_PROCESS_PREFIX = 'rp_';
 
 export const toProcessId = (projectId: string): string => `${PROCESS_PREFIX}${projectId}`;
 
 export const projectIdFromProcessId = (processId: string): string => {
-  const projectId = processId.startsWith(PROCESS_PREFIX) ? processId.slice(PROCESS_PREFIX.length) : processId;
+  const normalized = processId.trim();
+  const prefix = [PROCESS_PREFIX, REVIEW_PROCESS_PREFIX].find((candidate) => normalized.startsWith(candidate));
+  const projectId = prefix ? normalized.slice(prefix.length) : normalized;
   if (!projectId) {
     throw new BadRequestError(`"${processId}" is not a valid synthesis process id`, 'INVALID_SYNTHESIS_ID');
   }

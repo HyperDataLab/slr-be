@@ -48,9 +48,10 @@ export class PaperPoolController {
   getFilterMetadata = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { projectId } = req.params;
-      const [sourcesSnapshot, batchesSnapshot] = await Promise.all([
+      const [sourcesSnapshot, batchesSnapshot, papersSnapshot] = await Promise.all([
         db.collection('projects').doc(projectId).collection('searchSources').get(),
         db.collection('projects').doc(projectId).collection('importBatches').get(),
+        db.collection('projects').doc(projectId).collection('papers').get(),
       ]);
 
       const searchSources = sourcesSnapshot.docs.map((doc) => ({
@@ -61,8 +62,16 @@ export class PaperPoolController {
         id: doc.id,
         name: `${doc.data().source || 'Import'} (${doc.data().count || 0})`,
       }));
+      const paperSourceByKey = new Map<string, string>();
+      for (const doc of papersSnapshot.docs) {
+        const source = String(doc.data().source || '').trim() || 'Unknown source';
+        if (!paperSourceByKey.has(source.toLowerCase())) {
+          paperSourceByKey.set(source.toLowerCase(), source);
+        }
+      }
+      const paperSources = [...paperSourceByKey.values()].sort((left, right) => left.localeCompare(right));
 
-      res.status(200).json(success({ searchSources, importBatches }));
+      res.status(200).json(success({ searchSources, importBatches, paperSources }));
     } catch (error) {
       next(error);
     }

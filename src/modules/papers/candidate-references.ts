@@ -11,6 +11,13 @@ export interface KnownPapers {
 export const normalizeDoi = (doi: string | undefined): string => (doi ?? '').trim().toLowerCase();
 export const normalizeTitle = (title: string | undefined): string => (title ?? '').trim().toLowerCase();
 
+/** A promoted candidate is in the repository, but is not a duplicate match. */
+export const countDuplicateCandidates = (
+  candidates: Pick<CandidatePaperDto, 'status' | 'selectedAt'>[],
+): number => candidates.filter(
+  (candidate) => candidate.status === CandidateStatus.Matched && !candidate.selectedAt,
+).length;
+
 const ID_HASH_LENGTH = 12;
 
 /** The same reference of the same paper always gets the same id, so extracting twice adds nothing. */

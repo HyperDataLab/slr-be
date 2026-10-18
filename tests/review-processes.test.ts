@@ -39,4 +39,21 @@ describe('review process compatibility helpers', () => {
     expect(overview.studySelectionProcess.selectionStatistics.totalPapers).toBe(1);
     expect(overview.studySelectionProcess.selectionStatistics.pendingCount).toBe(0);
   });
+
+  it('keeps a completed study selection completed when an assigned duplicate has a stale screening status', () => {
+    const overview = buildReviewProcessOverview(
+      'rp_project-123',
+      'project-123',
+      { name: 'AI review', createdAt: '2026-01-01T00:00:00.000Z', studySelection: { status: 2, statusText: 'Completed' } } as any,
+      [{ paperId: 'paper-1' }, { paperId: 'paper-dup' }],
+      [
+        { id: 'paper-1', status: 'INCLUDED', isDuplicate: false },
+        { id: 'paper-dup', status: 'SCREENING_FULL_TEXT', isDuplicate: true },
+      ],
+    );
+
+    expect(overview.studySelectionProcess.statusText).toBe('Completed');
+    expect(overview.studySelectionProcess.selectionStatistics.totalPapers).toBe(1);
+    expect(overview.studySelectionProcess.selectionStatistics.inScreeningCount).toBe(0);
+  });
 });

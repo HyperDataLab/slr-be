@@ -22,6 +22,7 @@ export interface CandidatePaperDto {
   extractionQualityScore: number;
   matchConfidenceScore: number;
   isSelectedInProjectRepository: boolean;
+  selectedAt?: string;
   validationNote?: string;
 }
 
