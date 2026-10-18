@@ -395,14 +395,21 @@ router.get('/tasks', wrap(async (req, res) => {
   const items = await Promise.all(paperIds.map(async (paperId) => {
     const paper = await eligiblePaper(projectId, paperId);
     const records = await assessmentsOf(projectId, paperId);
-    const assigned = [...new Set(assignments.filter((assignment) => assignment.paperId === paperId).map((assignment) => assignment.userId))].slice(0, 2);
+    const paperAssignments = (req.projectAccess!.reviewerId ? visible : assignments)
+      .filter((assignment) => assignment.paperId === paperId);
+    const assigned = [...new Set(paperAssignments.map((assignment) => assignment.userId))].slice(0, 2);
     const visibleRecords = req.projectAccess!.reviewerId ? records.filter((record) => record.reviewerId === req.projectAccess!.reviewerId) : records.filter((record) => assigned.includes(record.reviewerId));
     return {
       taskId: `qa:${projectId}:${paperId}`, paperId, paperTitle: (paper.data as any).title || paperId,
       status: isResolutionFinal((paper.data as any).qualityResolution) ? 'RESOLVED' : 'OPEN',
       reviewerStatuses: assigned.map((reviewerId, index) => {
         const record = records.find((candidate) => candidate.reviewerId === reviewerId);
-        return { slot: index === 0 ? 'R1' : 'R2', reviewerId, submitted: Boolean(record), completion: calculateReviewerCompletion(record, criteria) };
+        return {
+          slot: req.projectAccess!.reviewerId ? 'SELF' : index === 0 ? 'R1' : 'R2',
+          reviewerId,
+          submitted: Boolean(record),
+          completion: calculateReviewerCompletion(record, criteria),
+        };
       }),
       assessments: visibleRecords.map((record) => ({ reviewerId: record.reviewerId, submitted: true, completion: calculateReviewerCompletion(record, criteria), totalScore: record.totalScore })),
       resolution: (paper.data as any).qualityResolution || null,
