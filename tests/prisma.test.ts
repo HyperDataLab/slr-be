@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../src/config/firebase.js';
 import { PrismaCalculator, type PrismaPaperFacts } from '../src/modules/prisma/prisma.calculator.js';
+import { classifySourceSchema } from '../src/modules/prisma/prisma.schemas.js';
 import { PrismaService } from '../src/modules/prisma/prisma.service.js';
 
 const paper = (overrides: PrismaPaperFacts): PrismaPaperFacts => ({ isDuplicate: false, ...overrides });
@@ -134,6 +135,22 @@ describe('PrismaService', () => {
 
   it('has no snapshot for an unknown id', async () => {
     expect(await service.getReportById(projectId, 'missing')).toBeNull();
+  });
+
+  it('allows clearing a saved source classification', async () => {
+    const sourceRef = projectRef.collection('searchSources').doc('source-to-clear');
+    await sourceRef.set({ name: 'PubMed', prismaSourceGroup: 'DATABASES_AND_REGISTERS' });
+
+    await service.classifySearchSource(projectId, 'source-to-clear', null);
+
+    expect((await sourceRef.get()).data()).not.toHaveProperty('prismaSourceGroup');
+  });
+
+  it('accepts null as the request to clear a source classification', () => {
+    expect(classifySourceSchema.safeParse({
+      params: { sourceId: 'source-to-clear' },
+      body: { group: null },
+    }).success).toBe(true);
   });
 
   it('exports a snapshot as DOCX, and the live numbers when none is saved', async () => {
