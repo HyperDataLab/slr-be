@@ -1,4 +1,5 @@
 import { db } from '../../config/firebase.js';
+import { FieldValue } from 'firebase-admin/firestore';
 import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { NotFoundError } from '../../shared/errors/app-error.js';
 import { PrismaCalculator, type PrismaPaperFacts } from './prisma.calculator.js';
@@ -210,11 +211,14 @@ export class PrismaService {
     };
   }
 
-  async classifySearchSource(projectId: string, sourceId: string, group: Exclude<PrismaSourceGroup, 'UNCLASSIFIED'>): Promise<void> {
+  async classifySearchSource(projectId: string, sourceId: string, group: Exclude<PrismaSourceGroup, 'UNCLASSIFIED'> | null): Promise<void> {
     const sourceRef = db.collection('projects').doc(projectId).collection('searchSources').doc(sourceId);
     const source = await sourceRef.get();
     if (!source.exists) throw new NotFoundError('Search source not found', 'PRISMA_SOURCE_NOT_FOUND');
-    await sourceRef.update({ prismaSourceGroup: group, prismaSourceGroupUpdatedAt: new Date().toISOString() });
+    await sourceRef.update({
+      prismaSourceGroup: group ?? FieldValue.delete(),
+      prismaSourceGroupUpdatedAt: new Date().toISOString(),
+    });
   }
 
   /**

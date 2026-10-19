@@ -15,6 +15,6 @@ export const generateReportSchema = z.object({
 export const classifySourceSchema = z.object({
   params: z.object({ sourceId: z.string().min(1) }),
   body: z.object({
-    group: z.enum(['DATABASES_AND_REGISTERS', 'OTHER_METHODS']),
+    group: z.enum(['DATABASES_AND_REGISTERS', 'OTHER_METHODS']).nullable(),
   }),
 });

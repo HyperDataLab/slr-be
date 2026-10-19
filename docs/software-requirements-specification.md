@@ -707,3 +707,16 @@ Các kết quả đã kiểm chứng tại thời điểm cập nhật tài li�
 | Checklist template | Đã kiểm chứng trên UI: tạo template v1 và activate thành công |
 | Reviewer screening hai người | Chưa kiểm chứng đầy đủ end-to-end |
 | Quality assessment, data extraction, synthesis và PRISMA export | Chưa đủ bằng chứng nghiệm thu production; vẫn cần test với dữ liệu thật |
+
+### 13.7 Current MVP hardening snapshot — 2026-10-18
+
+The tables in sections 13.1–13.6 describe the 2026-09-29 snapshot and are historical. Current verification for this update records the following:
+
+- The PICOC wizard creates suggestions as one batch, caches them across steps, and explains when it displays OpenAlex fallback suggestions. Suggestions remain advisory and require human selection.
+- PRISMA provides a structured writing JSON export containing flow counts and included/excluded records. Project leaders can manually classify search sources as databases/registers or other methods; unknown groups remain explicitly unclassified in exports.
+- PRISMA writing export leaves automation removals and reports of included studies blank because those facts are not captured in the current data model. It reports this limitation instead of estimating either count.
+- Frontend CI now treats ESLint and the Vitest suite as required checks.
+- Verification on 2026-10-18: frontend tests 57/57 passed, frontend ESLint passed, frontend production build passed; backend typecheck passed and PRISMA plus end-to-end workflow tests passed 33/33.
+- The default fork-pool backend run reported two Windows worker process crashes. `npm test -- --pool=threads` passed the complete backend suite (55 files, 424 tests); confirm the repository CI run before release.
+
+This snapshot does not certify production readiness. Production authentication/provider configuration, full role coverage, and reliability of external PDF/AI integrations still require release-specific verification.
