@@ -10016,6 +10016,244 @@
         }
       }
     },
+    "/projects/{projectId}/synthesis/argument-graphs": {
+      "get": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "GET /projects/{projectId}/synthesis/argument-graphs",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/argument-graphs/{paperId}": {
+      "get": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "GET /projects/{projectId}/synthesis/argument-graphs/{paperId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "PUT /projects/{projectId}/synthesis/argument-graphs/{paperId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/argument-graphs/{paperId}/approve": {
+      "post": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "POST /projects/{projectId}/synthesis/argument-graphs/{paperId}/approve",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/argument-graphs/{paperId}/submit": {
+      "post": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "POST /projects/{projectId}/synthesis/argument-graphs/{paperId}/submit",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/argument-web": {
+      "get": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "GET /projects/{projectId}/synthesis/argument-web",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/argument-web/links": {
+      "post": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "POST /projects/{projectId}/synthesis/argument-web/links",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/argument-web/links/{linkId}": {
+      "delete": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "DELETE /projects/{projectId}/synthesis/argument-web/links/{linkId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/projects/{projectId}/synthesis/complete": {
       "post": {
         "tags": [
@@ -10798,6 +11036,36 @@
           "Quality Assessment"
         ],
         "summary": "GET /quality-assessment/{processId}/leader",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/quality-assessment/{processId}/papers/{paperId}/reopen": {
+      "post": {
+        "tags": [
+          "Quality Assessment"
+        ],
+        "summary": "POST /quality-assessment/{processId}/papers/{paperId}/reopen",
         "security": [
           {
             "bearerAuth": []

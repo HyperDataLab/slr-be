@@ -4,6 +4,7 @@ import { recordSynthesisAudit } from './synthesis-audit.js';
 import { toProcessId } from './synthesis-ids.js';
 import { SynthesisPhaseService } from './synthesis-phase.service.js';
 import { SynthesisService } from './synthesis.service.js';
+import { SynthesisArgumentService } from './synthesis-argument.service.js';
 
 const success = <T>(data: T, message = '') => ({
   isSuccess: true,
@@ -23,6 +24,7 @@ type Handler = (req: AuthenticatedRequest) => Promise<{ data: unknown; message?:
 export class SynthesisController {
   private phase = new SynthesisPhaseService();
   private synthesis = new SynthesisService();
+  private arguments = new SynthesisArgumentService();
 
   private handle = (handler: Handler) => async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
@@ -107,5 +109,56 @@ export class SynthesisController {
     const strategy = await this.synthesis.upsertStrategy(projectId, req.body);
     await recordSynthesisAudit(projectId, req.user!.uid, 'Saved synthesis strategy', strategy.synthesisStrategyId);
     return { data: strategy, message: 'Synthesis strategy saved successfully' };
+  });
+
+  listArgumentGraphs = this.handle(async (req) => ({
+    data: await this.arguments.listGraphs(req.params.projectId, req.projectContext?.role !== 'REVIEWER'),
+  }));
+
+  getArgumentGraph = this.handle(async (req) => ({
+    data: await this.arguments.getGraph(req.params.projectId, req.params.paperId, req.projectContext?.role !== 'REVIEWER'),
+  }));
+
+  upsertArgumentGraph = this.handle(async (req) => {
+    const { projectId, paperId } = req.params;
+    const graph = await this.arguments.upsertGraph(projectId, paperId, req.user!.uid, req.body);
+    await recordSynthesisAudit(projectId, req.user!.uid, 'Saved AIF argument graph', graph.id, { paperId });
+    return { data: graph, message: 'Argument graph saved successfully' };
+  });
+
+  submitArgumentGraph = this.handle(async (req) => {
+    const { projectId, paperId } = req.params;
+    const graph = await this.arguments.submitGraph(projectId, paperId, req.user!.uid);
+    await recordSynthesisAudit(projectId, req.user!.uid, 'Submitted AIF argument graph', graph.id, { paperId });
+    return { data: graph, message: 'Argument graph submitted successfully' };
+  });
+
+  approveArgumentGraph = this.handle(async (req) => {
+    const { projectId, paperId } = req.params;
+    const graph = await this.arguments.approveGraph(projectId, paperId, req.user!.uid);
+    await recordSynthesisAudit(projectId, req.user!.uid, 'Approved AIF argument graph', graph.id, { paperId });
+    return { data: graph, message: 'Argument graph approved successfully' };
+  });
+
+  getArgumentWeb = this.handle(async (req) => ({
+    data: await this.arguments.getArgumentWeb(req.params.projectId, req.projectContext?.role !== 'REVIEWER'),
+  }));
+
+  createArgumentWebLink = this.handle(async (req) => {
+    const { projectId } = req.params;
+    const link = await this.arguments.createLink(projectId, req.user!.uid, req.body);
+    await recordSynthesisAudit(projectId, req.user!.uid, 'Created Argument Web link', link.id, {
+      fromPaperId: link.fromPaperId,
+      toPaperId: link.toPaperId,
+      relation: link.relation,
+    });
+    return { data: link, status: 201, message: 'Argument Web link created successfully' };
+  });
+
+  deleteArgumentWebLink = this.handle(async (req) => {
+    const { projectId, linkId } = req.params;
+    await this.arguments.deleteLink(projectId, linkId);
+    await recordSynthesisAudit(projectId, req.user!.uid, 'Deleted Argument Web link', linkId);
+    return { data: null, message: 'Argument Web link deleted successfully' };
   });
 }

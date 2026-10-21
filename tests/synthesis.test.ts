@@ -16,6 +16,7 @@ import {
 } from '../src/modules/synthesis/synthesis-ids.js';
 import { SynthesisPhaseService } from '../src/modules/synthesis/synthesis-phase.service.js';
 import { SynthesisService } from '../src/modules/synthesis/synthesis.service.js';
+import { SynthesisArgumentService } from '../src/modules/synthesis/synthesis-argument.service.js';
 
 const done = { status: 2, statusText: 'Completed' };
 const actor = 'lecturer-1';
@@ -52,6 +53,7 @@ describe('synthesis', () => {
   const projectRef = db.collection('projects').doc(projectId);
   const phase = new SynthesisPhaseService();
   const service = new SynthesisService();
+  const argumentService = new SynthesisArgumentService();
   const template = buildStandardExtractionTemplate(projectId);
   const [firstSection] = template.sections;
   const textField = firstSection.fields.find((field) => field.fieldType === 0)!;
@@ -250,6 +252,64 @@ describe('synthesis', () => {
     await service.deleteTheme(projectId, themeId);
     expect(await service.listThemes(projectId)).toEqual([]);
     expect((await projectRef.collection('synthesisThemes').doc(themeId).collection('evidence').get()).empty).toBe(true);
+  });
+
+  it('builds evidence-bound AIF graphs, hides drafts, and links approved papers into an Argument Web', async () => {
+    const graphFor = (paperId: string) => ({
+      expectedVersion: 0,
+      nodes: [
+        {
+          id: `claim-${paperId}`,
+          type: 'I' as const,
+          text: `Claim from ${paperId}`,
+          source: { exactQuote: `Exact evidence from ${paperId}` },
+        },
+        {
+          id: `support-${paperId}`,
+          type: 'RA' as const,
+          text: `Support relation for ${paperId}`,
+        },
+      ],
+      edges: [{ id: `edge-${paperId}`, fromNodeId: `support-${paperId}`, toNodeId: `claim-${paperId}` }],
+    });
+
+    const before = await argumentService.listGraphs(projectId, true);
+    expect(before.filter((graph) => ['paper-a', 'paper-b', 'paper-draft', 'paper-no-record'].includes(graph.paperId)))
+      .toHaveLength(4);
+    expect(before.every((graph) => graph.status === 'NOT_STARTED')).toBe(true);
+
+    const firstDraft = await argumentService.upsertGraph(projectId, 'paper-a', actor, graphFor('paper-a'));
+    expect(firstDraft).toMatchObject({ paperId: 'paper-a', status: 'DRAFT', version: 1 });
+    expect(firstDraft.nodes[0].source?.quoteHash).toBeDefined();
+    expect(await argumentService.getGraph(projectId, 'paper-a')).toBeNull();
+
+    await expect(argumentService.createLink(projectId, actor, {
+      fromPaperId: 'paper-a',
+      fromNodeId: 'claim-paper-a',
+      toPaperId: 'paper-b',
+      toNodeId: 'claim-paper-b',
+      relation: 'MA',
+    })).rejects.toMatchObject({ code: 'ARGUMENT_GRAPH_NOT_APPROVED' });
+
+    for (const paperId of ['paper-a', 'paper-b', 'paper-draft', 'paper-no-record']) {
+      if (paperId !== 'paper-a') await argumentService.upsertGraph(projectId, paperId, actor, graphFor(paperId));
+      await argumentService.submitGraph(projectId, paperId, actor);
+      await argumentService.approveGraph(projectId, paperId, actor);
+    }
+
+    const link = await argumentService.createLink(projectId, actor, {
+      fromPaperId: 'paper-a',
+      fromNodeId: 'claim-paper-a',
+      toPaperId: 'paper-b',
+      toNodeId: 'claim-paper-b',
+      relation: 'MA',
+      note: 'Both papers address the same normalized claim',
+    });
+    expect(link.relation).toBe('MA');
+
+    const web = await argumentService.getArgumentWeb(projectId);
+    expect(web).toMatchObject({ totalGraphs: 4, approvedGraphs: 4, totalLinks: 1, totalNodes: 8, totalEdges: 4 });
+    expect(web.links[0].note).toBe('Both papers address the same normalized claim');
   });
 
   it('completes once and then becomes read-only', async () => {

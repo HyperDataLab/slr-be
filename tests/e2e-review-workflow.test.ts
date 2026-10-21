@@ -459,6 +459,28 @@ describe('systematic review, end to end', { timeout: STEP_TIMEOUT_MS }, () => {
     expect(workspace.findings).toMatchObject([{ researchQuestionId: 'rq1', questionText: 'Which techniques are evaluated?', status: 'Finalized' }]);
   });
 
+  it('requires approved AIF graphs before completing Synthesis', async () => {
+    for (const paper of included) {
+      const graph = ok(await call.put(users.owner, `${synthesis()}/argument-graphs/${ids[paper]}`, {
+        expectedVersion: 0,
+        nodes: [{
+          id: `claim-${paper}`,
+          type: 'I',
+          text: `Claim from ${paper}`,
+          source: { exactQuote: `Evidence quote from ${paper}` },
+        }],
+        edges: [],
+      }));
+      expect(graph.status).toBe('DRAFT');
+      expect(ok(await call.get(users.first, `${synthesis()}/argument-graphs/${ids[paper]}`))).toBeNull();
+      ok(await call.post(users.owner, `${synthesis()}/argument-graphs/${ids[paper]}/submit`));
+      ok(await call.post(users.owner, `${synthesis()}/argument-graphs/${ids[paper]}/approve`));
+    }
+
+    const web = ok(await call.get(users.first, `${synthesis()}/argument-web`));
+    expect(web).toMatchObject({ approvedGraphs: included.length, totalNodes: included.length });
+  });
+
   it('completes Synthesis, which then becomes read-only', async () => {
     expect(ok(await call.post(users.owner, `${synthesis()}/complete`, undefined))).toBeNull();
     const late = await call.post(users.owner, `${synthesis()}/themes`, { name: 'Too late' });

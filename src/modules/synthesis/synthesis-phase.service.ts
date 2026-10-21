@@ -22,6 +22,28 @@ const statusOf = (meta: PhaseMeta): number =>
 
 const stringOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
+const assertArgumentGraphsApproved = async (projectRef: DocumentReference): Promise<void> => {
+  const [papers, graphs] = await Promise.all([
+    projectRef.collection('papers').where('status', '==', 'INCLUDED').get(),
+    projectRef.collection('synthesisArgumentGraphs').get(),
+  ]);
+  const includedPaperIds = papers.docs
+    .filter((paper) => paper.data().isDuplicate !== true)
+    .map((paper) => paper.id);
+  const approvedPaperIds = new Set(
+    graphs.docs
+      .filter((graph) => graph.data().status === 'APPROVED')
+      .map((graph) => graph.id),
+  );
+  const missing = includedPaperIds.filter((paperId) => !approvedPaperIds.has(paperId));
+  if (missing.length > 0) {
+    throw new ConflictError(
+      `Approve an Argument Web graph for every included paper before completing Synthesis. Missing: ${missing.join(', ')}`,
+      'SYNTHESIS_ARGUMENT_GRAPHS_INCOMPLETE',
+    );
+  }
+};
+
 export const projectRefOf = (projectId: string): DocumentReference => db.collection('projects').doc(projectId);
 
 const loadProject = async (projectRef: DocumentReference): Promise<Record<string, any>> => {
@@ -113,6 +135,8 @@ export class SynthesisPhaseService {
     if (status !== SYNTHESIS_IN_PROGRESS_STATUS) {
       throw new ConflictError('Start the synthesis phase before completing it', 'SYNTHESIS_NOT_STARTED');
     }
+
+    await assertArgumentGraphsApproved(projectRef);
 
     const now = new Date().toISOString();
     const synthesis = {

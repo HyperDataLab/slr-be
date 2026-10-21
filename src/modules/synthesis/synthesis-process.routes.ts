@@ -12,6 +12,7 @@ import {
   updateThemeSchema,
   upsertStrategySchema,
 } from './synthesis.schemas.js';
+import { createArgumentWebLinkSchema, upsertArgumentGraphSchema } from './synthesis-argument.schemas.js';
 
 /**
  * Process-centric Synthesis endpoints the current frontend calls (`/synthesis-execution/*`, `/synthesis/*`).
@@ -52,6 +53,14 @@ synthesisExecutionRoutes.post('/:processId/complete', fromProcess, requireProjec
 synthesisExecutionRoutes.get('/:processId/workspace', fromProcess, requireProjectRole('MEMBER'), controller.getWorkspace);
 synthesisExecutionRoutes.get('/:processId/extracted-data', fromProcess, requireProjectRole('MEMBER'), controller.listSourceData);
 synthesisExecutionRoutes.post('/:processId/themes', fromProcess, requireProjectRole('LECTURER'), validate(createThemeSchema), controller.createTheme);
+synthesisExecutionRoutes.get('/:processId/argument-graphs', fromProcess, requireProjectRole('MEMBER'), controller.listArgumentGraphs);
+synthesisExecutionRoutes.get('/:processId/argument-graphs/:paperId', fromProcess, requireProjectRole('MEMBER'), controller.getArgumentGraph);
+synthesisExecutionRoutes.put('/:processId/argument-graphs/:paperId', fromProcess, requireProjectRole('LECTURER'), validate(upsertArgumentGraphSchema), controller.upsertArgumentGraph);
+synthesisExecutionRoutes.post('/:processId/argument-graphs/:paperId/submit', fromProcess, requireProjectRole('LECTURER'), controller.submitArgumentGraph);
+synthesisExecutionRoutes.post('/:processId/argument-graphs/:paperId/approve', fromProcess, requireProjectRole('LECTURER'), controller.approveArgumentGraph);
+synthesisExecutionRoutes.get('/:processId/argument-web', fromProcess, requireProjectRole('MEMBER'), controller.getArgumentWeb);
+synthesisExecutionRoutes.post('/:processId/argument-web/links', fromProcess, requireProjectRole('LECTURER'), validate(createArgumentWebLinkSchema), controller.createArgumentWebLink);
+synthesisExecutionRoutes.delete('/:processId/argument-web/links/:linkId', fromProcess, requireProjectRole('LECTURER'), controller.deleteArgumentWebLink);
 
 export const synthesisStrategyRoutes = Router();
 synthesisStrategyRoutes.use(requireAuth);
