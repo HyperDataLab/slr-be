@@ -13,6 +13,7 @@ import type {
 } from './slr-artifacts.types.js';
 import { COMPARABILITY_ROLES, compareStudyGroups, normalizeLabel, unique, uniqueSorted } from './slr-artifacts.utils.js';
 
+type Comparability = NonNullable<A7Entry['comparability']>;
 
 const DIMENSION_LABELS: Record<keyof Comparability, string> = {
   population_context: 'population or context',
