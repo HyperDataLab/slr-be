@@ -18,6 +18,7 @@ import qualityAgentRoutes from './modules/quality-assessment/quality-agent.route
 import qualityProcessRoutes from './modules/quality-assessment/quality-process.routes.js';
 import extractionRoutes from './modules/data-extraction/extraction.routes.js';
 import synthesisRoutes from './modules/synthesis/synthesis.routes.js';
+import slrArtifactsRoutes from './modules/slr-artifacts/slr-artifacts.routes.js';
 import { synthesisExecutionRoutes, synthesisStrategyRoutes } from './modules/synthesis/synthesis-process.routes.js';
 import prismaRoutes from './modules/prisma/prisma.routes.js';
 import aiRoutes from './modules/ai/ai.routes.js';
@@ -165,6 +166,7 @@ router.use('/projects/:projectId/deduplication', deduplicationRoutes);
 router.use('/projects/:projectId/screening', screeningRoutes);
 router.use('/projects/:projectId/quality', qualityRoutes);
 router.use('/projects/:projectId/extraction', extractionRoutes);
+router.use('/projects/:projectId/synthesis/artifacts', slrArtifactsRoutes);
 router.use('/projects/:projectId/synthesis', synthesisRoutes);
 router.use('/projects/:projectId/prisma', prismaRoutes);
 router.use('/projects/:projectId/ai', aiRoutes);
