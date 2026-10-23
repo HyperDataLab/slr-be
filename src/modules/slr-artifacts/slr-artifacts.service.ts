@@ -150,7 +150,11 @@ export class SlrArtifactsService {
       projectId,
       project: extractionData(projectSnapshot.data()),
       protocol: protocolSnapshot.exists ? extractionData(protocolSnapshot.data()) : null,
-      papers: await Promise.all(paperSnapshot.docs.map((document) => this.loadPaper(projectId, document.id, extractionData(document.data())))),
+      // Match SynthesisSourceDataService: an included paper explicitly marked as a duplicate is not a
+      // citable study in synthesis, even if a stale status field still says INCLUDED.
+      papers: await Promise.all(paperSnapshot.docs
+        .filter((document) => document.data().isDuplicate !== true)
+        .map((document) => this.loadPaper(projectId, document.id, extractionData(document.data())))),
       // Synthesis stores theme evidence in a subcollection, one document per cited extracted value.
       themes: await Promise.all(themeSnapshot.docs.map(async (document) => {
         const evidence = await projectRef.collection('synthesisThemes').doc(document.id).collection('evidence').get();

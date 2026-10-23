@@ -327,6 +327,8 @@ I → I edges are never allowed. A CA has exactly one attacked element.
 
 A3 is always `review_status: needs_human_review`.
 
+The unmerged `hao/feature/phase4-AIF` branch contains a researcher-authored, per-paper graph workflow with editable drafts, submission/approval, and cross-paper links under `/argument-graphs` and `/argument-web`. A3 in this package is a generated project-level graph tied to the synthesis corpus, stored in artifact runs under `/synthesis/artifacts`. The two designs have different scope and lifecycle; this branch was inspected but not merged or cherry-picked, and only the artifact-run A3 generator is present on `dev`.
+
 ### Validation
 
 `validateA3(payload, corpus)` returns `{ status, layer_a, layer_b, needs_human_review, error_count, warning_count }`. Layer B runs only when Layer A passes (`layer_b.skipped`). Errors make the graph invalid; warnings flag it for review.
@@ -388,8 +390,8 @@ Payloads are immutable. Reads check the chunk count and the content hash (409 `A
 
 - Theme evidence links depend on Synthesis' `buildSourceValueId`. `value_drift` also depends on the display strings `SynthesisSourceDataService` writes into snapshots ("Not reported", labels joined by ", "). If those change, drift reads `changed` or `unknown`; links are unaffected.
 - Matrix values are not citable in Synthesis, so a citation of a matrix field is `matrix_not_citable`.
-- Synthesis excludes included papers flagged `isDuplicate` from citable data; the corpus does not, so such a paper can appear in A2/A4 but never as cited support.
-- Research-question findings (`synthesisFindings`, one answer per question) are not yet part of the corpus.
+- The corpus uses the same included-study rule as `SynthesisSourceDataService`: `status == INCLUDED` and `isDuplicate !== true`. A stale `INCLUDED` status does not make a record explicitly flagged as a duplicate citable.
+- Research-question findings (`synthesisFindings`, one researcher-authored answer per question) are not part of the corpus. A1–A10 preserve primary-study findings and researcher theme claims as distinct sources; feeding the final answer back into those generators would mix derived synthesis with primary evidence and can create circular support. Including these answers later should use a separate versioned field with researcher provenance.
 
 - Field semantics depend on role mapping; heuristics can mis-assign roles. A10 lists every binding and its source.
 - Evidence is field-level: a quote supports every finding of its field, including all cells of a matrix field. A5 combines values per study; matrix rows are not aligned across fields.
@@ -398,7 +400,7 @@ Payloads are immutable. Reads check the chunk count and the content hash (409 `A
 - A run whose write fails part-way may leave payload documents without a run record; such payloads are never listed or read.
 - AI mode sends the corpus (findings and evidence quotes of synthesized studies) to the configured Gemini model.
 - There is no endpoint yet to store a researcher-edited A3 graph as a new version; edited graphs can be validated with `POST /a3/validate`.
-- The frontend does not render these artifacts yet.
+- The frontend provides read-only views for A1/A3/A8 and payload details for A2/A4–A7/A9/A10. A3 can be validated but not saved as a researcher-edited graph because the backend has no versioned edit endpoint.
 
 ## Tests
 

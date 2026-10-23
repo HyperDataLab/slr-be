@@ -135,6 +135,15 @@ describe('SLR artifacts service', () => {
     expect(bare.issues).toContainEqual(expect.objectContaining({ code: 'LEGACY_THEME_EVIDENCE_IGNORED', claim_id: 'theme_fx_1' }));
   });
 
+  it('excludes an included paper marked duplicate, matching the synthesis source-data flow', async () => {
+    seed((source) => { source.papers[0].paper.isDuplicate = true; });
+    const service = new SlrArtifactsService(invalidAi);
+    const corpus = await service.buildCorpus(PROJECT_ID);
+    expect(corpus.studies.map((study) => study.study_id)).not.toContain('paper_fx_1');
+    expect(corpus.claims[0].items)
+      .toContainEqual(expect.objectContaining({ link_status: 'unresolved', unresolved_reason: 'study_not_included' }));
+  });
+
   it('still reads and validates against a run stored with a v1 corpus', async () => {
     const v1 = JSON.parse(readFileSync(new URL('./fixtures/slr-artifacts/corpus-v1.snapshot.json', import.meta.url), 'utf8'));
     const runId = 'run-20260901000000-legacy';
