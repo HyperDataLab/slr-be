@@ -48,7 +48,23 @@ export const decideByThreshold = (finalScore: number, required: number): typeof 
 
 /** A paper can be resolved automatically only when every assigned reviewer has scored every criterion. */
 export const isFullyAssessed = (reviewerCompletions: number[]): boolean =>
-  reviewerCompletions.length > 0 && reviewerCompletions.every((completion) => completion === 100);
+  reviewerCompletions.length >= 2 && reviewerCompletions.every((completion) => completion === 100);
+
+export interface ReviewerCoverage {
+  paperId: string;
+  assignedReviewerIds: string[];
+  completedReviewerIds: string[];
+}
+
+/** Papers cannot complete QA unless at least two assigned reviewers completed every criterion. */
+export const papersMissingReviewerCoverage = (
+  coverage: ReviewerCoverage[],
+  minimumReviewers = 2,
+): string[] => coverage
+  .filter(({ assignedReviewerIds, completedReviewerIds }) =>
+    new Set(assignedReviewerIds).size < minimumReviewers
+    || new Set(completedReviewerIds).size < minimumReviewers)
+  .map(({ paperId }) => paperId);
 
 /** The phase can be completed once every included paper has a final verdict. */
 export const unresolvedPaperIds = (papers: { id: string; data: { qualityResolution?: unknown } }[]): string[] =>

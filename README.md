@@ -87,10 +87,9 @@ DEV_AUTH_UID=admin_user
 DEV_AUTH_EMAIL=admin@slr.local
 DEV_AUTH_DISPLAY_NAME=Admin User
 DEV_AUTH_ROLE=ADMIN
-ENABLE_COMPATIBILITY_ROUTES=true
 ```
 
-Keep `DEV_AUTH_ENABLED=false` and `ENABLE_COMPATIBILITY_ROUTES=false` in production. The seed command also requires `SEED_ADMIN_PASSWORD` and `SEED_REVIEWER_PASSWORD`.
+Keep `DEV_AUTH_ENABLED=false` in production. The seed command also requires `SEED_ADMIN_PASSWORD` and `SEED_REVIEWER_PASSWORD`.
 
 ### Public PDF upload API
 
@@ -200,7 +199,7 @@ See [`docs/AI_AGENT_TASK_API_CONTRACT.md`](docs/AI_AGENT_TASK_API_CONTRACT.md) f
 
 Global admins maintain the provider catalog (for example, Claude and ChatGPT) in **Admin → AI Agents**. A Human Reviewer connects a catalog agent from the reviewer's **AI Review** workspace and assigns only papers already assigned to that reviewer. The resulting token is scoped to one agent, project, and reviewer workspace. Project Leaders can monitor task progress and separately provision the `extraction:leader` capability for consensus proposals. The server stores a SHA-256 hash for authentication and an AES-256-GCM encrypted copy for retrieval in `agents/{agentId}/projectAccess/{accessId}`.
 
-Set `AGENT_TOKEN_ENCRYPTION_KEY` in the backend `.env` before connecting agents to projects or rotating project tokens. Generate a stable 32-byte base64url key with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Keep the same key across backend restarts and deployments, and back it up securely. Changing or losing it prevents viewing tokens already encrypted with it, although those tokens continue to authenticate through their hashes. Docker Compose passes the key from `.env` through `env_file`.
+Set `AGENT_TOKEN_ENCRYPTION_KEY` in the backend `.env` before connecting agents to projects or rotating project tokens. Generate a stable 32-byte base64url key with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Keep the same key across backend restarts and deployments, and back it up securely. If the key changes, reviewer token access can repair the reviewer-scoped ciphertext by issuing a new token; the old token is immediately invalidated. Other access records still require the original key or an explicit reprovision/rotation. Docker Compose passes the key from `.env` through `env_file`.
 
 Legacy `slra_` tokens created for agents before project scoping no longer authenticate. Existing tasks without `taskKind` require the explicit bounded migration at `POST /api/admin/agents/:agentId/migrate-task-kinds`; only unambiguous legacy screening tasks are backfilled, while ambiguous tasks are reported as rejected. Requests never default a missing task kind.
 

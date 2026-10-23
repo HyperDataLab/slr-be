@@ -290,3 +290,43 @@ describe('OpenAlex text service', () => {
     await expect(rateLimited.classify({ title: 'A descriptive title for provider rate limits' })).rejects.toMatchObject({ code: 'OPENALEX_RATE_LIMITED' });
   });
 });
+
+describe('OpenAlex daily usage monitoring (T-16)', () => {
+  const okPost = async () => ({ status: 200, headers: {}, data: { topics: [], keywords: [], meta: { note: 'No topic' } } });
+
+  async function classifyWithUsage(requestsToday: number, dailyRequestBudget?: number) {
+    const records: Array<{ level: string; fields: Record<string, unknown>; message: string }> = [];
+    const persistence = new SharedMemoryPersistence();
+    persistence.acquireRateSlot = async () => ({ granted: true, retryAtMs: 0, requestsToday });
+    const service = new OpenAlexTextService({
+      persistence,
+      post: okPost,
+      apiKey: 'test-secret',
+      baseUrl: 'https://openalex.test',
+      dailyRequestBudget,
+      budgetWarnRatio: 0.8,
+      logger: {
+        info: (fields, message) => records.push({ level: 'info', fields, message }),
+        warn: (fields, message) => records.push({ level: 'warn', fields, message }),
+      },
+    });
+    await service.classify({ title: `A descriptive research title number ${requestsToday}` });
+    return records;
+  }
+
+  it('logs daily usage below the warning threshold', async () => {
+    const records = await classifyWithUsage(3, 10);
+    expect(records).toContainEqual({ level: 'info', fields: { requestsToday: 3, dailyRequestBudget: 10 }, message: 'OpenAlex daily usage' });
+  });
+
+  it('warns when usage nears or reaches the configured budget', async () => {
+    expect((await classifyWithUsage(8, 10)).find((record) => record.level === 'warn')?.message).toBe('OpenAlex daily request budget nearly exhausted');
+    expect((await classifyWithUsage(10, 10)).find((record) => record.level === 'warn')?.message).toBe('OpenAlex daily request budget exhausted');
+  });
+
+  it('only logs usage when no budget is configured', async () => {
+    const records = await classifyWithUsage(500);
+    expect(records.some((record) => record.level === 'warn')).toBe(false);
+    expect(records[0]).toMatchObject({ fields: { requestsToday: 500, dailyRequestBudget: null } });
+  });
+});

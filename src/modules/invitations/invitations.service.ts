@@ -1,8 +1,23 @@
 import { db } from '../../config/firebase.js';
-import type { Query } from 'firebase-admin/firestore';
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
-import { ProjectRole } from '../../middleware/role.middleware.js';
+import type { DocumentSnapshot, Query } from 'firebase-admin/firestore';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
+import { ProjectRole, resolveProjectRole } from '../../middleware/role.middleware.js';
+import type { AuthenticatedUser } from '../../shared/types/common.types.js';
 import { mergeProjectMemberIds } from '../projects/project-membership.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+
+/** Same numbers the frontend sends and reads (`InvitationStatus`). */
+export const INVITATION_STATUS = { pending: 1, accepted: 2, rejected: 3, cancelled: 4 } as const;
+
+interface InvitationRecord {
+  projectId: string;
+  invitedUserId: string;
+  status: number;
+  expiredAt?: string;
+  role?: unknown;
+  invitedUserEmail?: string;
+  invitedUserFullName?: string;
+}
 
 export class InvitationsService {
   async getInvitationsFrom(projectId: string, status?: number) {
@@ -17,12 +32,17 @@ export class InvitationsService {
     }));
   }
 
-  async getInvitationById(id: string) {
+  /** Visible to the invited user and to the owner of the project that sent it. */
+  async getInvitationById(id: string, user: AuthenticatedUser) {
     const doc = await db.collection('invitations').doc(id).get();
     if (!doc.exists) {
       throw new NotFoundError('Invitation not found');
     }
-    return { id: doc.id, ...doc.data() };
+    const invitation = doc.data() as InvitationRecord;
+    if (invitation.invitedUserId !== user.uid) {
+      await this.requireProjectOwner(invitation.projectId, user);
+    }
+    return { id: doc.id, ...invitation };
   }
 
   async sendInvitations(
@@ -68,7 +88,7 @@ export class InvitationsService {
         invitedUserEmail: userData.email || '',
         invitedByUserId,
         invitedByUserFullName: 'Project Leader',
-        status: 2, // Auto accepted for instant collaboration
+        status: INVITATION_STATUS.accepted, // Auto accepted for instant collaboration
         role: invRole,
         expiredAt,
         createdAt: now,
@@ -95,18 +115,23 @@ export class InvitationsService {
     });
 
     await batch.commit();
+
+    const notifications = new NotificationsService();
+    await Promise.allSettled(userIds.map((userId) => notifications.send(userId, {
+      type: 'PROJECT_INVITATION',
+      title: 'You joined a project',
+      message: `You have been added to ${projectData.name || projectData.title || 'a project'}.`,
+      projectId,
+      actionUrl: `/projects/${projectId}`,
+    })));
     return { success: true };
   }
 
-  async acceptInvitation(invitationId: string) {
+  /** Only the invited user answers an invitation, and only while it is pending and not expired. */
+  async acceptInvitation(invitationId: string, userId: string) {
     const invRef = db.collection('invitations').doc(invitationId);
     await db.runTransaction(async (transaction) => {
-      const invDoc = await transaction.get(invRef);
-      if (!invDoc.exists) {
-        throw new NotFoundError('Invitation not found');
-      }
-
-      const invData = invDoc.data() as any;
+      const invData = this.requireAnswerable(await transaction.get(invRef), userId);
       const projectRef = db.collection('projects').doc(invData.projectId);
       const projectDoc = await transaction.get(projectRef);
       if (!projectDoc.exists) {
@@ -117,7 +142,7 @@ export class InvitationsService {
       const role = this.toInvitedRole(invData.role);
       const now = new Date().toISOString();
       transaction.update(invRef, {
-        status: 2,
+        status: INVITATION_STATUS.accepted,
         respondedAt: now,
       });
       transaction.set(memberRef, {
@@ -136,23 +161,59 @@ export class InvitationsService {
     return { success: true };
   }
 
-  async rejectInvitation(invitationId: string, responseMessage?: string) {
+  async rejectInvitation(invitationId: string, userId: string, responseMessage?: string) {
     const invRef = db.collection('invitations').doc(invitationId);
-    await invRef.update({
-      status: 3,
-      responseMessage: responseMessage || '',
-      respondedAt: new Date().toISOString(),
+    await db.runTransaction(async (transaction) => {
+      this.requireAnswerable(await transaction.get(invRef), userId);
+      transaction.update(invRef, {
+        status: INVITATION_STATUS.rejected,
+        responseMessage: responseMessage || '',
+        respondedAt: new Date().toISOString(),
+      });
     });
     return { success: true };
   }
 
-  async cancelInvitation(invitationId: string) {
+  /** The project owner withdraws an invitation that has not been answered. */
+  async cancelInvitation(invitationId: string, user: AuthenticatedUser) {
     const invRef = db.collection('invitations').doc(invitationId);
+    const invDoc = await invRef.get();
+    if (!invDoc.exists) {
+      throw new NotFoundError('Invitation not found');
+    }
+    const invitation = invDoc.data() as InvitationRecord;
+    await this.requireProjectOwner(invitation.projectId, user);
+    if (invitation.status !== INVITATION_STATUS.pending) {
+      throw new ConflictError('Only a pending invitation can be cancelled', 'INVITATION_NOT_PENDING');
+    }
     await invRef.update({
-      status: 4,
+      status: INVITATION_STATUS.cancelled,
       updatedAt: new Date().toISOString(),
     });
     return { success: true };
+  }
+
+  private requireAnswerable(doc: DocumentSnapshot, userId: string): InvitationRecord {
+    if (!doc.exists) {
+      throw new NotFoundError('Invitation not found');
+    }
+    const invitation = doc.data() as InvitationRecord;
+    if (invitation.invitedUserId !== userId) {
+      throw new ForbiddenError('This invitation was sent to another user');
+    }
+    if (invitation.status !== INVITATION_STATUS.pending) {
+      throw new ConflictError('This invitation has already been answered or withdrawn', 'INVITATION_NOT_PENDING');
+    }
+    if (invitation.expiredAt && Date.parse(invitation.expiredAt) < Date.now()) {
+      throw new ConflictError('This invitation has expired', 'INVITATION_EXPIRED');
+    }
+    return invitation;
+  }
+
+  private async requireProjectOwner(projectId: string, user: AuthenticatedUser): Promise<void> {
+    if ((await resolveProjectRole(projectId, user)) !== 'OWNER') {
+      throw new ForbiddenError('Only the project owner can manage invitations');
+    }
   }
 
   private toInvitedRole(value: unknown): Exclude<ProjectRole, 'OWNER'> {

@@ -25,7 +25,6 @@ const envSchema = z.object({
   DEV_AUTH_REVIEWER_EMAIL: z.string().email().default('reviewer@slr.local'),
   DEV_AUTH_REVIEWER_DISPLAY_NAME: z.string().default('Jane Doe (Reviewer)'),
   DEV_AUTH_EXTRA_USERS_JSON: z.string().optional(),
-  ENABLE_COMPATIBILITY_ROUTES: booleanEnv,
   PUBLIC_UPLOAD_API_KEY: z.string().min(16).optional(),
   AGENT_TOKEN_ENCRYPTION_KEY: z.string().optional(),
 
@@ -48,7 +47,9 @@ const envSchema = z.object({
   PDF_PROCESSING_ENABLED: booleanEnvDefaultTrue,
   PDF_PROCESSING_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   PDF_PROCESSING_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
-  PDF_PROCESSING_MAX_BYTES: z.coerce.number().default(50 * 1024 * 1024),
+  // Batch PDF import must remain above the legacy 10 MB upload cap. A lower
+  // environment override would make the public import contract nondeterministic.
+  PDF_PROCESSING_MAX_BYTES: z.coerce.number().transform((value) => Math.max(value, 50 * 1024 * 1024)).default(50 * 1024 * 1024),
   CROSSREF_BASE_URL: z.string().url().default('https://api.crossref.org'),
   CROSSREF_MAILTO: z.string().email().optional(),
   OPENALEX_BASE_URL: z.string().url().default('https://api.openalex.org'),
@@ -57,13 +58,22 @@ const envSchema = z.object({
   OPENALEX_TEXT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000),
   OPENALEX_TEXT_MAX_WAIT_MS: z.coerce.number().int().min(0).max(30000).default(10000),
   OPENALEX_TEXT_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(2),
+  OPENALEX_TEXT_CACHE_TTL_MS: z.coerce.number().int().min(60_000).max(30 * 24 * 60 * 60 * 1000).default(24 * 60 * 60 * 1000),
+  // Optional daily request budget for the shared key; a warning is logged once usage crosses the ratio.
+  OPENALEX_DAILY_REQUEST_BUDGET: z.coerce.number().int().min(1).optional(),
+  OPENALEX_BUDGET_WARN_RATIO: z.coerce.number().min(0.1).max(1).default(0.8),
+  // Taxonomy page cache: domains/fields (static) and subfields/topics (on demand).
+  OPENALEX_TAXONOMY_STATIC_TTL_MS: z.coerce.number().int().min(60_000).default(30 * 24 * 60 * 60 * 1000),
+  OPENALEX_TAXONOMY_CACHE_TTL_MS: z.coerce.number().int().min(60_000).default(7 * 24 * 60 * 60 * 1000),
   SEMANTIC_SCHOLAR_API_KEY: z.string().optional(),
   SEMANTIC_SCHOLAR_BASE_URL: z.string().url().default('https://api.semanticscholar.org/graph/v1/paper/search'),
 
   // AI Service
   AI_PROVIDER: z.enum(['gemini', 'openai', 'groq', 'openrouter']).default('gemini'),
   AI_API_KEY: z.string().optional(),
-  AI_MODEL: z.string().default('gemini-1.5-flash'),
+  // gemini-1.5-flash and gemini-2.5-flash are retired for new keys (HTTP 404).
+  AI_MODEL: z.string().default('gemini-3.5-flash'),
+  AI_SUGGESTION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(20000),
 
   // Cloudinary Storage
   CLOUDINARY_CLOUD_NAME: z.string().optional(),

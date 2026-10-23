@@ -67,6 +67,13 @@ export interface ApiResponse<T> {
 | 21 | `dataExtractionProcessService.ts` | `/data-extraction/process/...`| `/api/projects/:projectId/extraction` | Quản lý tiến độ trích xuất |
 | 22 | `synthesisExecutionService.ts` | `/synthesis/...` | `/api/projects/:projectId/synthesis/...` | Chuyển toàn bộ sang synthesis module |
 | 23 | `prismaReportService.ts` | `/prisma-reports/...` | `/api/projects/:projectId/prisma/...` | Live calculation + snapshot |
+
+### PRISMA 2020 writing exports
+
+- `GET /api/projects/:projectId/prisma/writing-export.json` downloads the `slr-prisma-writing-v1` handoff with flow counts, included studies, full-text exclusions, and unresolved reporting fields.
+- `GET /api/projects/:projectId/prisma/flow-diagram.docx` downloads the PRISMA 2020 new-review flow diagram and a publication completion note.
+- `PATCH /api/projects/:projectId/prisma/sources/:sourceId/classification` accepts `{ "group": "DATABASES_AND_REGISTERS" | "OTHER_METHODS" }` for an OWNER/LECTURER. The source grouping is used by later exports; unclassified imports remain explicitly counted until classified.
+- Export routes require project membership. The export marks report/study counts and automation removals unavailable; skipped import records are counted under other pre-screening removals.
 | 24 | `searchExecutionService.ts` | `/search-executions/...` | `/api/projects/:projectId/search/executions` | Lưu lịch sử search query |
 | 25 | `searchSourceService.ts` | `/search-sources/...` | `/api/projects/:projectId/search/sources` | Nguồn tìm kiếm (Semantic Scholar,...) |
 | 26 | `masterSourceService.ts` | `/master-sources/...` | `/api/master-sources` | Dành cho Admin quản lý nguồn |

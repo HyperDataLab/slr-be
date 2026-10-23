@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import axios from 'axios';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, type Transaction } from 'firebase-admin/firestore';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { db } from '../../config/firebase.js';
@@ -20,7 +20,12 @@ import {
   loadExtractionPaperContext,
   validateExtractionValues,
 } from './extraction.workflow.shared.js';
+import { buildExtractionCitation, isExtractionDocumentData } from './extraction.persistence.js';
 import { ExtractionWorkflowService } from './extraction.workflow.service.js';
+import type {
+  ExtractionConsensusAnalysis,
+  ExtractionConsensusFieldAnalysis,
+} from './extraction.types.js';
 
 const router = Router();
 router.use(requireAgentToken);
@@ -71,6 +76,38 @@ const consensusChallengeBody = z.object({
   values: valuesSchema,
   findings: z.array(findingSchema).max(500),
 }).strict();
+const consensusFieldAnalysisSchema = z.object({
+  fieldId: z.string().trim().min(1),
+  fieldName: z.string().optional(),
+  sectionName: z.string().optional(),
+  isRequired: z.boolean().optional(),
+  status: z.enum(['AGREE', 'SEMANTIC_AGREE', 'CONFLICT', 'MISSING']),
+  reviewer1Value: z.unknown().optional(),
+  reviewer2Value: z.unknown().optional(),
+  reviewer1Evidence: z.array(evidenceSchema).optional(),
+  reviewer2Evidence: z.array(evidenceSchema).optional(),
+  recommendedValue: z.unknown().optional(),
+  reason: z.string().trim().min(1).max(4000),
+  checks: z.array(z.string()).optional(),
+}).strict();
+const consensusAnalysisSchema = z.object({
+  schemaVersion: z.literal('leader-consensus-v1'),
+  status: z.enum(['READY', 'CONFLICT']),
+  fields: z.array(consensusFieldAnalysisSchema).max(500),
+  summary: z.string().trim().min(1).max(8000),
+  generatedAt: z.string().optional(),
+  sourceRevision: z.string().optional(),
+  sourceHash: z.string().optional(),
+}).strict();
+const leaderConsensusDraftBody = z.object({
+  expectedVersion: z.number().int().min(0),
+  values: valuesSchema,
+  findings: z.array(findingSchema).max(500),
+  analysis: consensusAnalysisSchema,
+}).strict();
+const leaderConsensusSubmitChallengeBody = z.object({
+  expectedVersion: z.number().int().min(1),
+}).strict();
 
 type Evidence = z.infer<typeof evidenceSchema>;
 type AgentExtractionDraft = {
@@ -97,7 +134,7 @@ type AgentExtractionDraft = {
 };
 type Challenge = {
   id: string;
-  action: 'SUBMIT' | 'CONSENSUS_PROPOSAL';
+  action: 'SUBMIT' | 'CONSENSUS_PROPOSAL' | 'CONSENSUS_DRAFT' | 'CONSENSUS_OFFICIAL';
   taskId: string;
   agentId: string;
   projectId: string;
@@ -127,7 +164,17 @@ const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
   return result.data;
 };
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
-const stablePayloadDigest = (value: unknown) => sha256(JSON.stringify(value));
+function canonicalDigestValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalDigestValue);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, nested]) => [key, canonicalDigestValue(nested)]));
+  }
+  return value;
+}
+
+const stablePayloadDigest = (value: unknown) => sha256(JSON.stringify(canonicalDigestValue(value)));
 const draftRef = (projectId: string, paperId: string, taskId: string, agentId: string) => db.collection('projects').doc(projectId)
   .collection('papers').doc(paperId).collection('agentExtractionDrafts').doc(taskId).collection('agents').doc(agentId);
 const projectRef = (projectId: string) => db.collection('projects').doc(projectId);
@@ -141,6 +188,157 @@ const idempotencyRef = (projectId: string, paperId: string, agentId: string, act
   .collection('papers').doc(paperId).collection('agentExtractionReceipts').doc(sha256(`${agentId}:${action}:${key}`));
 const challengeRef = (projectId: string, paperId: string, challengeId: string) => db.collection('projects').doc(projectId)
   .collection('papers').doc(paperId).collection('agentExtractionChallenges').doc(challengeId);
+
+type LeaderConsensusInput = z.infer<typeof leaderConsensusDraftBody>;
+
+function reviewerEvidenceForField(evidence: Evidence[] | undefined, fieldId: string): Evidence[] {
+  return (evidence ?? []).filter((item) => item.fieldId === fieldId);
+}
+
+function consensusFieldIds(template: Awaited<ReturnType<typeof loadExtractionPaperContext>>['template']): string[] {
+  return [...indexExtractionFields(template).keys()];
+}
+
+function buildLeaderConsensusAnalysis(
+  template: Awaited<ReturnType<typeof loadExtractionPaperContext>>['template'],
+  reviewer1: Record<string, unknown>,
+  reviewer2: Record<string, unknown>,
+  reviewer1Evidence: Evidence[] | undefined,
+  reviewer2Evidence: Evidence[] | undefined,
+  sourceRevision: string,
+  sourceHash: string,
+  generatedAt = new Date().toISOString(),
+): ExtractionConsensusAnalysis {
+  const fields: ExtractionConsensusFieldAnalysis[] = consensusFieldIds(template).map((fieldId) => {
+    const fieldContext = indexExtractionFields(template).get(fieldId);
+    if (!fieldContext) throw new BadRequestError(`Field ${fieldId} is not part of the assigned template`, 'FIELD_NOT_IN_TEMPLATE');
+    const hasReviewer1 = Object.prototype.hasOwnProperty.call(reviewer1, fieldId);
+    const hasReviewer2 = Object.prototype.hasOwnProperty.call(reviewer2, fieldId);
+    const reviewer1Value = reviewer1[fieldId];
+    const reviewer2Value = reviewer2[fieldId];
+    let status: ExtractionConsensusFieldAnalysis['status'] = 'AGREE';
+    let reason = 'Both reviewers provided the same canonical value.';
+    if (!hasReviewer1 || !hasReviewer2) {
+      status = 'MISSING';
+      reason = !hasReviewer1 && !hasReviewer2
+        ? 'Both reviewers omitted this field.'
+        : `Reviewer ${hasReviewer1 ? '2' : '1'} omitted this field.`;
+    } else if (JSON.stringify(reviewer1Value) !== JSON.stringify(reviewer2Value)) {
+      status = 'CONFLICT';
+      reason = 'Reviewer values differ and require semantic/evidence review.';
+    }
+    const reviewer1FieldEvidence = reviewerEvidenceForField(reviewer1Evidence, fieldId);
+    const reviewer2FieldEvidence = reviewerEvidenceForField(reviewer2Evidence, fieldId);
+    const sourceBound = (items: Evidence[]) => items.every((item) => item.sourceRevision === sourceRevision && item.sourceHash === sourceHash);
+    const checks = [
+      status === 'AGREE' ? 'VALUE_EXACT_MATCH' : status === 'MISSING' ? 'VALUE_MISSING' : 'VALUE_DIFFERENCE',
+      fieldContext.field.isRequired ? 'REQUIRED_FIELD' : 'OPTIONAL_FIELD',
+      reviewer1FieldEvidence.length ? 'R1_EVIDENCE_PRESENT' : 'R1_EVIDENCE_MISSING',
+      reviewer2FieldEvidence.length ? 'R2_EVIDENCE_PRESENT' : 'R2_EVIDENCE_MISSING',
+      reviewer1FieldEvidence.length && sourceBound(reviewer1FieldEvidence) ? 'R1_SOURCE_BOUND' : 'R1_SOURCE_BINDING_UNCONFIRMED',
+      reviewer2FieldEvidence.length && sourceBound(reviewer2FieldEvidence) ? 'R2_SOURCE_BOUND' : 'R2_SOURCE_BINDING_UNCONFIRMED',
+    ];
+    return {
+      fieldId,
+      fieldName: fieldContext.field.name,
+      sectionName: fieldContext.section.name,
+      isRequired: fieldContext.field.isRequired,
+      status,
+      ...(hasReviewer1 ? { reviewer1Value } : {}),
+      ...(hasReviewer2 ? { reviewer2Value } : {}),
+      reviewer1Evidence: reviewer1FieldEvidence,
+      reviewer2Evidence: reviewer2FieldEvidence,
+      ...(status === 'AGREE' ? { recommendedValue: reviewer1Value } : {}),
+      reason,
+      checks,
+    };
+  });
+  const hasConflict = fields.some((field) => field.status === 'CONFLICT');
+  return {
+    schemaVersion: 'leader-consensus-v1',
+    status: hasConflict ? 'CONFLICT' : 'READY',
+    fields,
+    summary: hasConflict ? 'Reviewer submissions contain one or more conflicting fields.' : 'Reviewer submissions are compatible for consensus.',
+    generatedAt,
+    sourceRevision,
+    sourceHash,
+  };
+}
+
+function mergeAgentAnalysis(
+  submitted: z.infer<typeof consensusAnalysisSchema>,
+  serverAnalysis: ExtractionConsensusAnalysis,
+  template: Awaited<ReturnType<typeof loadExtractionPaperContext>>['template'],
+): ExtractionConsensusAnalysis {
+  const knownFields = new Set(consensusFieldIds(template));
+  const seen = new Set<string>();
+  if (submitted.fields.length !== knownFields.size) {
+    throw new ConflictError('Consensus analysis must include every template field', 'CONSENSUS_ANALYSIS_INCOMPLETE');
+  }
+  const fields = submitted.fields.map((field) => {
+    if (!knownFields.has(field.fieldId) || seen.has(field.fieldId)) {
+      throw new BadRequestError(`Consensus analysis references an invalid or duplicate field: ${field.fieldId}`, 'INVALID_CONSENSUS_ANALYSIS');
+    }
+    seen.add(field.fieldId);
+    const current = serverAnalysis.fields.find((candidate) => candidate.fieldId === field.fieldId);
+    if (!current) throw new BadRequestError(`Consensus analysis field ${field.fieldId} is unavailable`, 'INVALID_CONSENSUS_ANALYSIS');
+    if (field.status === 'AGREE' && current.status !== 'AGREE') {
+      throw new ConflictError(`Field ${field.fieldId} is not an exact agreement`, 'CONSENSUS_ANALYSIS_MISMATCH');
+    }
+    if (field.status === 'SEMANTIC_AGREE' && (current.reviewer1Value === undefined || current.reviewer2Value === undefined)) {
+      throw new ConflictError(`Field ${field.fieldId} cannot be semantically agreed while a reviewer value is missing`, 'CONSENSUS_ANALYSIS_MISMATCH');
+    }
+    if (field.status === 'MISSING' && current.status !== 'MISSING') {
+      throw new ConflictError(`Field ${field.fieldId} is not missing from the submitted records`, 'CONSENSUS_ANALYSIS_MISMATCH');
+    }
+    return {
+      ...current,
+      status: field.status,
+      ...(field.recommendedValue !== undefined ? { recommendedValue: field.recommendedValue } : {}),
+      reason: field.reason,
+    };
+  });
+  const missingIds = [...knownFields].filter((fieldId) => !seen.has(fieldId));
+  if (missingIds.length) throw new ConflictError(`Consensus analysis is missing fields: ${missingIds.join(', ')}`, 'CONSENSUS_ANALYSIS_INCOMPLETE');
+  const hasConflict = fields.some((field) => field.status === 'CONFLICT');
+  const hasRequiredMissing = fields.some((field) => field.status === 'MISSING'
+    && indexExtractionFields(template).get(field.fieldId)?.field.isRequired);
+  return {
+    ...serverAnalysis,
+    status: hasConflict || hasRequiredMissing || submitted.status === 'CONFLICT' ? 'CONFLICT' : 'READY',
+    fields,
+    summary: submitted.summary,
+  };
+}
+
+function analysisHasBlockingConflict(analysis: ExtractionConsensusAnalysis): boolean {
+  return analysis.status === 'CONFLICT' || analysis.fields.some((field) => field.status === 'CONFLICT');
+}
+
+function hasPendingConsensusFinding(findings: unknown): boolean {
+  return Array.isArray(findings) && findings.some((finding) => (
+    isExtractionDocumentData(finding) && finding.status === 'PENDING'
+  ));
+}
+
+function buildAgentConsensusFindings(
+  analysis: ExtractionConsensusAnalysis,
+  supplied: Array<z.infer<typeof findingSchema>>,
+): Array<z.infer<typeof findingSchema>> {
+  const suppliedByField = new Map(supplied.map((finding) => [finding.fieldId, finding]));
+  return analysis.fields
+    .filter((field) => field.status !== 'AGREE')
+    .map((field) => suppliedByField.get(field.fieldId) ?? ({
+      findingId: `agent_consensus_${field.fieldId}`,
+      fieldId: field.fieldId,
+      kind: field.status === 'MISSING' ? 'MISSING_REQUIRED' : 'VALUE_DISAGREEMENT',
+      status: field.status === 'SEMANTIC_AGREE' || field.status === 'MISSING' ? 'RESOLVED' : 'PENDING',
+      ...(field.reviewer1Value !== undefined ? { reviewer1Value: field.reviewer1Value } : {}),
+      ...(field.reviewer2Value !== undefined ? { reviewer2Value: field.reviewer2Value } : {}),
+      ...(field.recommendedValue !== undefined ? { proposedValue: field.recommendedValue } : {}),
+      reason: field.reason,
+    }));
+}
 
 function extractionTask(task: AgentTask): AgentTask {
   if (task.taskKind !== 'extraction') throw new ConflictError('This task is not an extraction task', 'EXTRACTION_TASK_REQUIRED');
@@ -254,6 +452,56 @@ async function assertBothReviewerSubmissions(projectId: string, paperId: string,
   }
 }
 
+type LeaderReviewerSubmission = {
+  reviewerId: string;
+  status: string;
+  version: number;
+  values: Record<string, unknown>;
+  evidence: Evidence[];
+  submittedAt?: string;
+};
+
+async function getLeaderReviewerSubmissions(
+  projectId: string,
+  paperId: string,
+  reviewerIds: [string, string],
+): Promise<[LeaderReviewerSubmission, LeaderReviewerSubmission]> {
+  const snapshots = await Promise.all(reviewerIds.map((reviewerId) => reviewerRecordRef(projectId, paperId, reviewerId).get()));
+  return reviewerIds.map((reviewerId, index) => {
+    const record = extractionData(snapshots[index].data());
+    return {
+      reviewerId,
+      status: typeof record.status === 'string' ? record.status : 'DRAFT',
+      version: typeof record.version === 'number' ? record.version : 0,
+      values: record.values && typeof record.values === 'object' && !Array.isArray(record.values)
+        ? record.values as Record<string, unknown> : {},
+      evidence: Array.isArray(record.evidence) ? record.evidence as Evidence[] : [],
+      ...(typeof record.submittedAt === 'string' ? { submittedAt: record.submittedAt } : {}),
+    };
+  }) as [LeaderReviewerSubmission, LeaderReviewerSubmission];
+}
+
+function missingLeaderReviewers(submissions: [LeaderReviewerSubmission, LeaderReviewerSubmission]): string[] {
+  return submissions.filter((submission) => submission.status !== 'SUBMITTED' || Object.keys(submission.values).length === 0)
+    .map((submission) => submission.reviewerId);
+}
+
+function consensusDraftAudit(
+  transaction: Transaction,
+  projectId: string,
+  paperId: string,
+  actorId: string,
+  action: string,
+  fieldIds: string[],
+  version: number,
+  reason: string,
+): void {
+  const id = randomUUID();
+  transaction.set(paperRef(projectId, paperId).collection('extractionAuditLogs').doc(id), {
+    id, projectId, paperId, actorId, action, fieldIds, version, reason, createdAt: new Date().toISOString(),
+  });
+}
+
 function validateEvidence(evidence: Evidence[], markdown: string, sourceAssetId: string, sourceRevision: string, sourceHash: string, fieldIds: Set<string>) {
   const issues: string[] = [];
   const coordinates = coordinateMap(markdown);
@@ -355,7 +603,12 @@ router.put('/tasks/:taskId/draft', wrap(async (req, res) => {
     templateId: input.templateId,
     templateVersion: input.templateVersion, values: input.values, evidence,
     sourceAssetId: fullText.sourceAssetId, sourceRevision: fullText.sourceRevision, sourceHash: fullText.sourceHash,
-    baseVersion: current?.baseVersion ?? await currentCanonicalVersion(task.projectId, task.paperId, task.reviewerId!),
+    // A subsequent explicit draft save is the agent's rebase point. Keep the
+    // isolated draft's content/version concurrency check above, but root the
+    // new draft at the canonical reviewer version that exists now. Submission
+    // still rechecks this value inside its transaction to protect against a
+    // concurrent canonical write between save and submit.
+    baseVersion: await currentCanonicalVersion(task.projectId, task.paperId, task.reviewerId!),
     version: currentVersion + 1, status: 'DRAFT', createdAt: current?.createdAt || now, updatedAt: now,
   };
   await reference.set(next);
@@ -508,6 +761,320 @@ router.post('/tasks/:taskId/submit', wrap(async (req, res) => {
       agentProposalStatus: FieldValue.delete(),
       agentProposalId: FieldValue.delete(),
     });
+    return response;
+  });
+  return send(res, result);
+}));
+
+router.get('/tasks/:taskId/consensus', wrap(async (req, res) => {
+  const task = await getLeaderExtractionTask(req, req.params.taskId);
+  const context = await loadExtractionPaperContext(task.projectId, task.paperId);
+  const submissions = await getLeaderReviewerSubmissions(task.projectId, task.paperId, context.assignment.reviewerIds);
+  const missingReviewerIds = missingLeaderReviewers(submissions);
+  const base = {
+    schemaVersion: 'leader-consensus-v1',
+    taskId: task.id,
+    projectId: task.projectId,
+    paperId: task.paperId,
+    reviewerIds: context.assignment.reviewerIds,
+    reviewerStatuses: submissions.map((submission) => ({ reviewerId: submission.reviewerId, status: submission.status, version: submission.version })),
+    missingReviewerIds,
+    assignment: context.assignment,
+    templateSnapshot: context.template,
+    reviewerSubmissions: submissions,
+  };
+  if (missingReviewerIds.length) return send(res, { ...base, status: 'WAITING_FOR_REVIEWERS', message: 'Both assigned reviewers must submit before consensus.' });
+  const fullText = await loadFullText(task.projectId, task.paperId);
+  if ('blocked' in fullText) {
+    res.set('Retry-After', String(fullText.retryAfter));
+    return send(res, { ...base, status: fullText.blocked, message: 'Full-text is still processing.' }, 202);
+  }
+  const analysis = buildLeaderConsensusAnalysis(
+    context.template,
+    submissions[0].values,
+    submissions[1].values,
+    submissions[0].evidence,
+    submissions[1].evidence,
+    fullText.sourceRevision,
+    fullText.sourceHash,
+  );
+  const consensusSnapshot = await consensusRecordRef(task.projectId, task.paperId).get();
+  return send(res, {
+    ...base,
+    status: 'READY',
+    source: { sourceAssetId: fullText.sourceAssetId, sourceRevision: fullText.sourceRevision, sourceHash: fullText.sourceHash },
+    analysis,
+    leaderDraft: consensusSnapshot.exists ? extractionData(consensusSnapshot.data()) : null,
+  });
+}));
+
+router.post('/tasks/:taskId/consensus-draft-challenge', wrap(async (req, res) => {
+  const task = await getLeaderExtractionTask(req, req.params.taskId);
+  const input = parse(leaderConsensusDraftBody, req.body);
+  const context = await loadExtractionPaperContext(task.projectId, task.paperId);
+  const submissions = await getLeaderReviewerSubmissions(task.projectId, task.paperId, context.assignment.reviewerIds);
+  const missingReviewerIds = missingLeaderReviewers(submissions);
+  if (missingReviewerIds.length) {
+    throw new ConflictError(`Reviewer submission required: ${missingReviewerIds.join(', ')}`, 'CONSENSUS_SUBMISSIONS_REQUIRED');
+  }
+  const fullText = await loadFullText(task.projectId, task.paperId);
+  if ('blocked' in fullText) throw new ConflictError('Full-text is not ready for consensus', 'FULLTEXT_UNAVAILABLE');
+  const serverAnalysis = buildLeaderConsensusAnalysis(
+    context.template,
+    submissions[0].values,
+    submissions[1].values,
+    submissions[0].evidence,
+    submissions[1].evidence,
+    fullText.sourceRevision,
+    fullText.sourceHash,
+  );
+  const analysis = mergeAgentAnalysis(input.analysis, serverAnalysis, context.template);
+  validateExtractionValues(context.template, input.values, true);
+  const fieldMap = indexExtractionFields(context.template);
+  for (const field of analysis.fields) {
+    if ((field.status === 'SEMANTIC_AGREE' || field.status === 'AGREE') && field.recommendedValue !== undefined
+      && JSON.stringify(input.values[field.fieldId]) !== JSON.stringify(field.recommendedValue)) {
+      throw new ConflictError(`Consensus value for field ${field.fieldId} does not match the analyzed recommendation`, 'CONSENSUS_ANALYSIS_MISMATCH');
+    }
+    if (field.status === 'MISSING' && fieldMap.get(field.fieldId)?.field.isRequired) {
+      throw new ConflictError(`Required field ${field.fieldId} is missing from a reviewer submission`, 'CONSENSUS_REQUIRED_FIELD_MISSING');
+    }
+  }
+  const evidenceIssues = [
+    ...validateEvidence(submissions[0].evidence, fullText.markdown, fullText.sourceAssetId, fullText.sourceRevision, fullText.sourceHash, new Set(fieldMap.keys())),
+    ...validateEvidence(submissions[1].evidence, fullText.markdown, fullText.sourceAssetId, fullText.sourceRevision, fullText.sourceHash, new Set(fieldMap.keys())),
+  ];
+  if (evidenceIssues.length) throw new BadRequestError(evidenceIssues.join('; '), 'INVALID_EVIDENCE');
+  const normalizedFindings = buildAgentConsensusFindings(analysis, input.findings);
+  const payload = {
+    taskId: task.id,
+    expectedVersion: input.expectedVersion,
+    templateId: context.assignment.templateId,
+    templateVersion: context.assignment.templateVersion,
+    sourceAssetId: fullText.sourceAssetId,
+    sourceRevision: fullText.sourceRevision,
+    sourceHash: fullText.sourceHash,
+    reviewerVersions: { [submissions[0].reviewerId]: submissions[0].version, [submissions[1].reviewerId]: submissions[1].version },
+    values: input.values,
+    findings: normalizedFindings,
+    analysis,
+  };
+  const id = randomUUID();
+  const challenge: Challenge = {
+    id, action: 'CONSENSUS_DRAFT', taskId: task.id, agentId: task.agentId, projectId: task.projectId, paperId: task.paperId,
+    payload, payloadDigest: stablePayloadDigest(payload), expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+  };
+  await challengeRef(task.projectId, task.paperId, id).create(challenge);
+  return send(res, { challengeId: id, payloadDigest: challenge.payloadDigest, expiresAt: challenge.expiresAt, payload, confirmation: 'Required before saving the leader consensus draft' });
+}));
+
+router.post('/tasks/:taskId/consensus-draft', wrap(async (req, res) => {
+  const task = await getLeaderExtractionTask(req, req.params.taskId);
+  const input = parse(challengeSchema, req.body);
+  if (!input.idempotencyKey) throw new BadRequestError('idempotencyKey is required after confirmation');
+  const currentSource = await loadFullText(task.projectId, task.paperId);
+  if ('blocked' in currentSource) throw new ConflictError('Full-text is not ready for consensus', 'FULLTEXT_UNAVAILABLE');
+  const result = await db.runTransaction(async (transaction) => {
+    const reference = challengeRef(task.projectId, task.paperId, input.challengeId);
+    const receiptReference = idempotencyRef(task.projectId, task.paperId, task.agentId, 'CONSENSUS_DRAFT', input.idempotencyKey!);
+    const receiptSnapshot = await transaction.get(receiptReference);
+    if (receiptSnapshot.exists) {
+      const receipt = receiptSnapshot.data() as { taskId?: string; payloadDigest?: string; result?: unknown };
+      if (receipt.taskId !== task.id || receipt.payloadDigest !== input.payloadDigest || !receipt.result) {
+        throw new ConflictError('Idempotency key is already bound to another consensus draft', 'IDEMPOTENCY_KEY_REUSED');
+      }
+      return receipt.result;
+    }
+    const challengeSnapshot = await transaction.get(reference);
+    const assignmentSnapshot = await transaction.get(assignmentRef(task.projectId, task.paperId));
+    const paperSnapshot = await transaction.get(paperRef(task.projectId, task.paperId));
+    const consensusSnapshot = await transaction.get(consensusRecordRef(task.projectId, task.paperId));
+    if (!challengeSnapshot.exists) throw new NotFoundError('Confirmation challenge not found', 'CONFIRMATION_NOT_FOUND');
+    const challenge = challengeSnapshot.data() as Challenge;
+    if (challenge.action !== 'CONSENSUS_DRAFT' || challenge.taskId !== task.id || challenge.agentId !== task.agentId || challenge.payloadDigest !== input.payloadDigest) {
+      throw new ConflictError('Confirmation challenge does not match the consensus draft', 'CONFIRMATION_MISMATCH');
+    }
+    if (challenge.usedAt) {
+      if (challenge.idempotencyKey === input.idempotencyKey && challenge.result) return challenge.result;
+      throw new ConflictError('Confirmation challenge has already been used', 'CONFIRMATION_USED');
+    }
+    if (Date.parse(challenge.expiresAt) <= Date.now()) throw new ConflictError('Confirmation challenge has expired', 'CONFIRMATION_EXPIRED');
+    const payload = challenge.payload as LeaderConsensusInput & Record<string, unknown>;
+    if (stablePayloadDigest(payload) !== input.payloadDigest) throw new ConflictError('Consensus draft changed after confirmation', 'CONFIRMATION_MISMATCH');
+    if (payload.sourceAssetId !== currentSource.sourceAssetId || payload.sourceRevision !== currentSource.sourceRevision || payload.sourceHash !== currentSource.sourceHash) {
+      throw new ConflictError('Consensus source revision is stale', 'SOURCE_REVISION_MISMATCH');
+    }
+    const assignment = extractionData(assignmentSnapshot.data());
+    if (assignment.templateId !== payload.templateId || assignment.templateVersion !== payload.templateVersion || !Array.isArray(assignment.reviewerIds)) {
+      throw new ConflictError('Consensus template version is stale', 'STALE_TEMPLATE_VERSION');
+    }
+    const reviewerSnapshots = await Promise.all((assignment.reviewerIds as string[]).map((reviewerId) => transaction.get(reviewerRecordRef(task.projectId, task.paperId, reviewerId))));
+    const reviewerVersions = payload.reviewerVersions as Record<string, unknown>;
+    if (reviewerSnapshots.some((snapshot, index) => {
+      const reviewer = extractionData(snapshot.data());
+      const reviewerId = (assignment.reviewerIds as string[])[index];
+      return !snapshot.exists || reviewer.status !== 'SUBMITTED' || !reviewer.values
+        || reviewer.templateId !== assignment.templateId || reviewer.templateVersion !== assignment.templateVersion
+        || Number(reviewer.version || 0) !== Number(reviewerVersions?.[reviewerId] || 0);
+    })) throw new ConflictError('Both reviewer submissions must remain unchanged after confirmation', 'STALE_SUBMISSION_VERSION');
+    if (!paperSnapshot.exists || !sourceMatchesPaper(extractionData(paperSnapshot.data()), currentSource)) {
+      throw new ConflictError('Full-text source changed after confirmation', 'SOURCE_REVISION_MISMATCH');
+    }
+    const current = extractionData(consensusSnapshot.data());
+    const currentVersion = typeof current.version === 'number' ? Number(current.version) : 0;
+    if (currentVersion !== payload.expectedVersion) throw new ConflictError('Consensus version is stale', 'STALE_CONSENSUS_VERSION');
+    const now = new Date().toISOString();
+    const analysis = payload.analysis as ExtractionConsensusAnalysis;
+    const response = {
+      taskId: task.id,
+      status: analysisHasBlockingConflict(analysis) ? 'CONFLICT' as const : 'DRAFT' as const,
+      consensusStatus: 'DRAFT' as const,
+      version: currentVersion + 1,
+      confirmationConsumed: true,
+      canonicalConsensusFinalized: false,
+      analysis,
+    };
+    transaction.set(consensusRecordRef(task.projectId, task.paperId), {
+      id: 'consensus', projectId: task.projectId, paperId: task.paperId,
+      templateId: payload.templateId, templateVersion: payload.templateVersion,
+      reviewerIds: assignment.reviewerIds, citation: buildExtractionCitation(extractionData(paperSnapshot.data())),
+      values: payload.values, findings: payload.findings, agentAnalysis: analysis,
+      sourceAssetId: payload.sourceAssetId, sourceRevision: payload.sourceRevision, sourceHash: payload.sourceHash,
+      status: 'DRAFT', version: currentVersion + 1, createdAt: typeof current.createdAt === 'string' ? current.createdAt : now,
+      updatedAt: now, finalizedByAgentId: task.agentId, finalizedByTaskId: task.id,
+    });
+    consensusDraftAudit(transaction, task.projectId, task.paperId, `agent:${task.agentId}`, 'AGENT_CONSENSUS_DRAFT_SAVED', Object.keys(payload.values), currentVersion + 1, response.status);
+    transaction.update(reference, { usedAt: now, idempotencyKey: input.idempotencyKey, result: response });
+    transaction.set(receiptReference, { taskId: task.id, action: 'CONSENSUS_DRAFT', payloadDigest: input.payloadDigest, idempotencyKey: input.idempotencyKey, result: response, createdAt: now });
+    return response;
+  });
+  return send(res, result);
+}));
+
+router.post('/tasks/:taskId/consensus-submit-challenge', wrap(async (req, res) => {
+  const task = await getLeaderExtractionTask(req, req.params.taskId);
+  const input = parse(leaderConsensusSubmitChallengeBody, req.body);
+  const context = await loadExtractionPaperContext(task.projectId, task.paperId);
+  const fullText = await loadFullText(task.projectId, task.paperId);
+  if ('blocked' in fullText) throw new ConflictError('Full-text is not ready for consensus', 'FULLTEXT_UNAVAILABLE');
+  const consensusSnapshot = await consensusRecordRef(task.projectId, task.paperId).get();
+  const consensus = extractionData(consensusSnapshot.data());
+  if (!consensusSnapshot.exists || consensus.status !== 'DRAFT') throw new ConflictError('Save a consensus draft before submitting', 'CONSENSUS_DRAFT_REQUIRED');
+  const analysis = consensus.agentAnalysis as ExtractionConsensusAnalysis | undefined;
+  if (!analysis || analysisHasBlockingConflict(analysis)) throw new ConflictError('Resolve all consensus conflicts before submitting', 'CONSENSUS_CONFLICT');
+  if (hasPendingConsensusFinding(consensus.findings)) throw new ConflictError('Resolve all consensus findings before submitting', 'CONSENSUS_FINDINGS_INCOMPLETE');
+  if (consensus.sourceAssetId !== fullText.sourceAssetId || consensus.sourceRevision !== fullText.sourceRevision || consensus.sourceHash !== fullText.sourceHash
+    || analysis.sourceRevision !== fullText.sourceRevision || analysis.sourceHash !== fullText.sourceHash) {
+    throw new ConflictError('Consensus draft source revision is stale', 'SOURCE_REVISION_MISMATCH');
+  }
+  if (typeof consensus.version !== 'number' || consensus.version !== input.expectedVersion) throw new ConflictError('Consensus version is stale', 'STALE_CONSENSUS_VERSION');
+  validateExtractionValues(context.template, consensus.values as Record<string, unknown>, true);
+  const payload = {
+    taskId: task.id, expectedVersion: input.expectedVersion, draftVersion: consensus.version,
+    templateId: context.assignment.templateId, templateVersion: context.assignment.templateVersion,
+    sourceAssetId: fullText.sourceAssetId, sourceRevision: fullText.sourceRevision, sourceHash: fullText.sourceHash,
+    values: consensus.values, findings: consensus.findings, analysisDigest: stablePayloadDigest(analysis),
+  };
+  const id = randomUUID();
+  const challenge: Challenge = {
+    id, action: 'CONSENSUS_OFFICIAL', taskId: task.id, agentId: task.agentId, projectId: task.projectId, paperId: task.paperId,
+    payload, payloadDigest: stablePayloadDigest(payload), expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+  };
+  await challengeRef(task.projectId, task.paperId, id).create(challenge);
+  return send(res, { challengeId: id, payloadDigest: challenge.payloadDigest, expiresAt: challenge.expiresAt, payload, confirmation: 'Required before official consensus submission' });
+}));
+
+router.post('/tasks/:taskId/consensus-submit', wrap(async (req, res) => {
+  const task = await getLeaderExtractionTask(req, req.params.taskId);
+  const input = parse(challengeSchema, req.body);
+  if (!input.idempotencyKey) throw new BadRequestError('idempotencyKey is required after confirmation');
+  const currentSource = await loadFullText(task.projectId, task.paperId);
+  if ('blocked' in currentSource) throw new ConflictError('Full-text is not ready for consensus', 'FULLTEXT_UNAVAILABLE');
+  const result = await db.runTransaction(async (transaction) => {
+    const reference = challengeRef(task.projectId, task.paperId, input.challengeId);
+    const receiptReference = idempotencyRef(task.projectId, task.paperId, task.agentId, 'CONSENSUS_OFFICIAL', input.idempotencyKey!);
+    const receiptSnapshot = await transaction.get(receiptReference);
+    if (receiptSnapshot.exists) {
+      const receipt = receiptSnapshot.data() as { taskId?: string; payloadDigest?: string; result?: unknown };
+      if (receipt.taskId !== task.id || receipt.payloadDigest !== input.payloadDigest || !receipt.result) {
+        throw new ConflictError('Idempotency key is already bound to another official consensus', 'IDEMPOTENCY_KEY_REUSED');
+      }
+      return receipt.result;
+    }
+    const challengeSnapshot = await transaction.get(reference);
+    const assignmentSnapshot = await transaction.get(assignmentRef(task.projectId, task.paperId));
+    const paperSnapshot = await transaction.get(paperRef(task.projectId, task.paperId));
+    const consensusSnapshot = await transaction.get(consensusRecordRef(task.projectId, task.paperId));
+    if (!challengeSnapshot.exists) throw new NotFoundError('Confirmation challenge not found', 'CONFIRMATION_NOT_FOUND');
+    const challenge = challengeSnapshot.data() as Challenge;
+    if (challenge.action !== 'CONSENSUS_OFFICIAL' || challenge.taskId !== task.id || challenge.agentId !== task.agentId || challenge.payloadDigest !== input.payloadDigest) {
+      throw new ConflictError('Confirmation challenge does not match the official consensus', 'CONFIRMATION_MISMATCH');
+    }
+    if (challenge.usedAt) {
+      if (challenge.idempotencyKey === input.idempotencyKey && challenge.result) return challenge.result;
+      throw new ConflictError('Confirmation challenge has already been used', 'CONFIRMATION_USED');
+    }
+    if (Date.parse(challenge.expiresAt) <= Date.now()) throw new ConflictError('Confirmation challenge has expired', 'CONFIRMATION_EXPIRED');
+    const payload = challenge.payload as Record<string, unknown>;
+    if (stablePayloadDigest(payload) !== input.payloadDigest) throw new ConflictError('Official consensus changed after confirmation', 'CONFIRMATION_MISMATCH');
+    if (payload.sourceAssetId !== currentSource.sourceAssetId || payload.sourceRevision !== currentSource.sourceRevision || payload.sourceHash !== currentSource.sourceHash) {
+      throw new ConflictError('Consensus source revision is stale', 'SOURCE_REVISION_MISMATCH');
+    }
+    const assignment = extractionData(assignmentSnapshot.data());
+    const currentConsensus = extractionData(consensusSnapshot.data());
+    if (!Array.isArray(assignment.reviewerIds) || assignment.templateId !== payload.templateId || assignment.templateVersion !== payload.templateVersion) {
+      throw new ConflictError('Consensus template version is stale', 'STALE_TEMPLATE_VERSION');
+    }
+    if (!consensusSnapshot.exists || currentConsensus.status !== 'DRAFT' || Number(currentConsensus.version || 0) !== Number(payload.expectedVersion)) {
+      throw new ConflictError('Consensus draft is stale or unavailable', 'STALE_CONSENSUS_VERSION');
+    }
+    if (stablePayloadDigest(currentConsensus.values) !== stablePayloadDigest(payload.values)
+      || stablePayloadDigest(currentConsensus.findings) !== stablePayloadDigest(payload.findings)
+      || stablePayloadDigest(currentConsensus.agentAnalysis) !== String(payload.analysisDigest)) {
+      throw new ConflictError('Consensus draft changed after confirmation', 'CONFIRMATION_MISMATCH');
+    }
+    if (analysisHasBlockingConflict(currentConsensus.agentAnalysis as ExtractionConsensusAnalysis)) {
+      throw new ConflictError('Resolve all consensus conflicts before submitting', 'CONSENSUS_CONFLICT');
+    }
+    if (hasPendingConsensusFinding(currentConsensus.findings)) {
+      throw new ConflictError('Resolve all consensus findings before submitting', 'CONSENSUS_FINDINGS_INCOMPLETE');
+    }
+    const currentAnalysis = currentConsensus.agentAnalysis as ExtractionConsensusAnalysis;
+    if (currentConsensus.sourceAssetId !== currentSource.sourceAssetId
+      || currentConsensus.sourceRevision !== currentSource.sourceRevision
+      || currentConsensus.sourceHash !== currentSource.sourceHash
+      || currentAnalysis.sourceRevision !== currentSource.sourceRevision
+      || currentAnalysis.sourceHash !== currentSource.sourceHash) {
+      throw new ConflictError('Consensus draft source revision is stale', 'SOURCE_REVISION_MISMATCH');
+    }
+    const reviewerSnapshots = await Promise.all((assignment.reviewerIds as string[]).map((reviewerId: string) => transaction.get(reviewerRecordRef(task.projectId, task.paperId, reviewerId))));
+    if (reviewerSnapshots.some((snapshot) => {
+      const reviewer = extractionData(snapshot.data());
+      return !snapshot.exists || reviewer.status !== 'SUBMITTED' || !reviewer.values
+        || reviewer.templateId !== assignment.templateId || reviewer.templateVersion !== assignment.templateVersion;
+    })) throw new ConflictError('Both assigned reviewers must submit before consensus', 'CONSENSUS_SUBMISSIONS_REQUIRED');
+    if (!paperSnapshot.exists || !sourceMatchesPaper(extractionData(paperSnapshot.data()), currentSource)) {
+      throw new ConflictError('Full-text source changed after confirmation', 'SOURCE_REVISION_MISMATCH');
+    }
+    const now = new Date().toISOString();
+    const finalRecord = {
+      ...currentConsensus,
+      status: 'COMPLETED' as const,
+      version: Number(currentConsensus.version) + 1,
+      updatedAt: now,
+      completedAt: now,
+      finalizedByAgentId: task.agentId,
+      finalizedByTaskId: task.id,
+    };
+    transaction.set(consensusRecordRef(task.projectId, task.paperId), finalRecord);
+    consensusDraftAudit(transaction, task.projectId, task.paperId, `agent:${task.agentId}`, 'AGENT_CONSENSUS_FINALIZED', Object.keys(payload.values as Record<string, unknown>), finalRecord.version, 'MCP leader consensus submitted');
+    const response = {
+      taskId: task.id, status: 'COMPLETED' as const, version: finalRecord.version,
+      official: true, confirmationConsumed: true, canonicalConsensusFinalized: true,
+    };
+    transaction.update(reference, { usedAt: now, idempotencyKey: input.idempotencyKey, result: response });
+    transaction.set(receiptReference, { taskId: task.id, action: 'CONSENSUS_OFFICIAL', payloadDigest: input.payloadDigest, idempotencyKey: input.idempotencyKey, result: response, createdAt: now });
+    transaction.update(agentTaskRef(task.agentId, task.id), { status: 'COMPLETED', completedAt: now, agentConsensusStatus: 'COMPLETED' });
     return response;
   });
   return send(res, result);

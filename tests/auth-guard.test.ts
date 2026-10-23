@@ -9,7 +9,6 @@ describe('development authentication guard', () => {
   beforeAll(async () => {
     vi.stubEnv('NODE_ENV', 'development');
     vi.stubEnv('DEV_AUTH_ENABLED', 'false');
-    vi.stubEnv('ENABLE_COMPATIBILITY_ROUTES', 'false');
 
     ({ AuthService } = await import('../src/modules/auth/auth.service.js'));
     ({ requireAuth } = await import('../src/middleware/auth.middleware.js'));

@@ -4,6 +4,7 @@ import { requireProjectRole } from '../../middleware/role.middleware.js';
 import { BadRequestError } from '../../shared/errors/app-error.js';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { OpenAlexTaxonomyService } from './openalex-taxonomy.service.js';
+import { CachedOpenAlexTaxonomyService } from './openalex-taxonomy.cache.js';
 import { picocWizardClassifyRequestSchema, taxonomyQuerySchema } from './openalex-taxonomy.schemas.js';
 
 export interface PicocWizardRouteOptions {
@@ -15,7 +16,7 @@ export interface PicocWizardRouteOptions {
 
 export function createPicocWizardRouter(options: PicocWizardRouteOptions = {}) {
   const router = Router({ mergeParams: true });
-  const service = options.service ?? new OpenAlexTaxonomyService();
+  const service = options.service ?? new CachedOpenAlexTaxonomyService(new OpenAlexTaxonomyService());
   const auth = options.auth ?? requireAuth;
   const owner = options.owner ?? requireProjectRole('OWNER');
   const member = options.member ?? requireProjectRole('MEMBER');

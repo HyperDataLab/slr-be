@@ -522,6 +522,34 @@ export const requireAgentToken = async (req: AgentRequest, _res: Response, next:
     }
     req.agent = agent;
     req.projectAccess = access;
+    // QA is a reviewer-scoped capability on the same isolated reviewer token.
+    // Add it lazily so existing reviewer connections receive the new workflow
+    // without reusing or decrypting a leader token.
+    if (access.reviewerId && !access.agentCapabilities?.includes('quality:review')) {
+      access.agentCapabilities = [...new Set([...(access.agentCapabilities || []), 'quality:review'])];
+      await accessRef(agent.id, access.id).update({ agentCapabilities: access.agentCapabilities, updatedAt: new Date().toISOString() });
+    }
+    // Leader access records issued before QA consensus was introduced only
+    // contain screening/extraction capabilities. Migrate those records lazily
+    // after the token has already passed authentication so the existing leader
+    // token keeps working and does not need to be copied again.
+    const capabilities = access.agentCapabilities || [];
+    const isLeaderAccess = !access.reviewerId
+      && capabilities.some((capability) => ['screening:leader', 'extraction:leader'].includes(capability));
+    if (isLeaderAccess && (
+      !capabilities.includes('quality:leader')
+      || !capabilities.includes('quality:submit-resolution')
+    )) {
+      access.agentCapabilities = [...new Set([
+        ...capabilities,
+        'quality:leader',
+        'quality:submit-resolution',
+      ])];
+      await accessRef(agent.id, access.id).update({
+        agentCapabilities: access.agentCapabilities,
+        updatedAt: new Date().toISOString(),
+      });
+    }
     resSetNoStore(_res);
     next();
   } catch (error) {
@@ -596,6 +624,38 @@ async function getReviewerAccess(agentId: string, projectId: string, reviewerId:
   return snapshot.data() as ProjectAccess;
 }
 
+type ReviewerTokenResult = {
+  access: ProjectAccess;
+  accessToken: string;
+  repaired: boolean;
+};
+
+/**
+ * Reissue a reviewer-scoped token without reading the old ciphertext.
+ * This is the recovery path for records encrypted with a previous backend key.
+ */
+async function reissueReviewerToken(access: ProjectAccess): Promise<ReviewerTokenResult> {
+  const accessToken = issueToken(access.agentId, access.id);
+  const updatedAt = new Date().toISOString();
+  const tokenCiphertext = encryptToken(`${access.agentId}:${access.id}`, accessToken);
+  const updates = {
+    tokenHash: hash(accessToken),
+    tokenCiphertext,
+    updatedAt,
+  };
+  await reviewerAccessRef(access.agentId, access.projectId, access.reviewerId!).update(updates);
+  return { access: { ...access, ...updates }, accessToken, repaired: true };
+}
+
+async function revealReviewerToken(access: ProjectAccess): Promise<ReviewerTokenResult> {
+  try {
+    return { access, accessToken: decryptToken(access), repaired: false };
+  } catch (error) {
+    if (!(error instanceof AppError) || error.code !== 'AGENT_TOKEN_DECRYPT_FAILED') throw error;
+    return reissueReviewerToken(access);
+  }
+}
+
 reviewerAgentRoutes.get('/agents', wrap(async (req: AuthenticatedRequest, res) => {
   const reviewerId = reviewerUid(req);
   const projectId = req.params.projectId;
@@ -664,7 +724,7 @@ reviewerAgentRoutes.post('/agents', wrap(async (req: AuthenticatedRequest, res) 
       id: ref.id, agentId, projectId, reviewerId,
       projectName: project.data()?.name || project.data()?.title || projectId,
       isActive: true,
-      agentCapabilities: ['screening:review', 'extraction:review'],
+      agentCapabilities: ['screening:review', 'extraction:review', 'quality:review'],
       tokenHash: hash(issuedToken),
       tokenCiphertext: encryptToken(`${agentId}:${ref.id}`, issuedToken),
       createdAt: existingAccess?.createdAt || now,
@@ -678,26 +738,23 @@ reviewerAgentRoutes.post('/agents', wrap(async (req: AuthenticatedRequest, res) 
   resSetNoStore(res);
   send(res, {
     access: publicAccess(connected.access),
-    accessToken: connected.accessToken || decryptToken(connected.access),
+    accessToken: connected.accessToken || (await revealReviewerToken(connected.access)).accessToken,
   }, connected.created ? 201 : 200);
 }));
 
 reviewerAgentRoutes.get('/agents/:agentId/token', wrap(async (req: AuthenticatedRequest, res) => {
   const access = await getReviewerAccess(req.params.agentId, req.params.projectId, reviewerUid(req));
+  const revealed = await revealReviewerToken(access);
   resSetNoStore(res);
-  send(res, { accessToken: decryptToken(access) });
+  if (revealed.repaired) res.set('X-Agent-Token-Repaired', 'true');
+  send(res, { accessToken: revealed.accessToken, repaired: revealed.repaired });
 }));
 
 reviewerAgentRoutes.post('/agents/:agentId/rotate-token', wrap(async (req: AuthenticatedRequest, res) => {
   const access = await getReviewerAccess(req.params.agentId, req.params.projectId, reviewerUid(req));
-  const accessToken = issueToken(access.agentId, access.id);
-  await reviewerAccessRef(access.agentId, access.projectId, access.reviewerId!).update({
-    tokenHash: hash(accessToken),
-    tokenCiphertext: encryptToken(`${access.agentId}:${access.id}`, accessToken),
-    updatedAt: new Date().toISOString(),
-  });
+  const rotated = await reissueReviewerToken(access);
   resSetNoStore(res);
-  send(res, { access: publicAccess(await getReviewerAccess(access.agentId, access.projectId, access.reviewerId!)), accessToken });
+  send(res, { access: publicAccess(rotated.access), accessToken: rotated.accessToken });
 }));
 
 reviewerAgentRoutes.patch('/agents/:agentId', wrap(async (req: AuthenticatedRequest, res) => {
@@ -871,8 +928,9 @@ projectAgentRoutes.post('/', wrap(async (req: AuthenticatedRequest, res) => {
 
 projectAgentRoutes.get('/:agentId/token', wrap(async (req, res) => {
   const access = await getProjectAccess(req.params.agentId, req.params.projectId);
-  if (!access.isActive || !access.agentCapabilities?.includes('screening:leader')) {
-    throw new ForbiddenError('A project screening capability is required', 'SCREENING_CAPABILITY_REQUIRED');
+  if (!access.isActive || !access.agentCapabilities?.some((capability) =>
+    ['screening:leader', 'extraction:leader', 'quality:leader'].includes(capability))) {
+    throw new ForbiddenError('A project leader capability is required', 'LEADER_CAPABILITY_REQUIRED');
   }
   resSetNoStore(res);
   send(res, { accessToken: decryptToken(access) });
@@ -894,7 +952,35 @@ projectAgentRoutes.post('/:agentId/leader-access', wrap(async (req, res) => {
     id: ref.id, agentId: agent.id, projectId,
     projectName: project.data()?.name || project.data()?.title || projectId,
     isActive: true,
-    agentCapabilities: [...new Set([...(existingAccess?.agentCapabilities || []), 'extraction:leader'])],
+    agentCapabilities: [...new Set([...(existingAccess?.agentCapabilities || []), 'extraction:leader', 'quality:leader', 'quality:submit-resolution'])],
+    tokenHash: hash(accessToken),
+    tokenCiphertext: encryptToken(`${agent.id}:${ref.id}`, accessToken),
+    createdAt: existingAccess?.createdAt || now,
+    updatedAt: now,
+    createdBy: existingAccess?.createdBy || req.user!.uid,
+  };
+  await ref.set(access);
+  resSetNoStore(res);
+  send(res, { access: publicAccess(access), accessToken }, existing.exists ? 200 : 201);
+}));
+
+/** Issue the project-scoped QA leader capability without requiring extraction access. */
+projectAgentRoutes.post('/:agentId/quality-access', wrap(async (req, res) => {
+  const agent = await getAgent(req.params.agentId);
+  const projectId = req.params.projectId;
+  const project = await db.collection('projects').doc(projectId).get();
+  if (!project.exists) throw new NotFoundError('Project not found');
+  if (!agent.isActive) throw new ConflictError('Agent access is disabled');
+  const ref = projectAccessRef(agent.id, projectId);
+  const existing = await ref.get();
+  const now = new Date().toISOString();
+  const accessToken = issueToken(agent.id, ref.id);
+  const existingAccess = existing.exists ? existing.data() as ProjectAccess : undefined;
+  const access: ProjectAccess = {
+    id: ref.id, agentId: agent.id, projectId,
+    projectName: project.data()?.name || project.data()?.title || projectId,
+    isActive: true,
+    agentCapabilities: [...new Set([...(existingAccess?.agentCapabilities || []), 'quality:leader', 'quality:submit-resolution'])],
     tokenHash: hash(accessToken),
     tokenCiphertext: encryptToken(`${agent.id}:${ref.id}`, accessToken),
     createdAt: existingAccess?.createdAt || now,
@@ -1075,7 +1161,131 @@ projectAgentRoutes.delete('/:agentId/tasks/:taskId', wrap(async (req, res) => {
 export const externalAgentRoutes = Router();
 externalAgentRoutes.use(requireAgentToken);
 
+/**
+ * Provision server-owned extraction tasks for the leader only after both
+ * assigned human reviewers have submitted. This keeps the task id internal to
+ * the agent workflow: the MCP client can discover it without asking a leader
+ * to copy an opaque id from the UI.
+ */
+async function ensureLeaderExtractionTasks(agent: Agent, access: ProjectAccess): Promise<Array<{
+  paperId: string;
+  paperTitle: string;
+  reviewerIds: string[];
+  submittedReviewerIds: string[];
+  missingReviewers: Array<{ slot: 'R1' | 'R2'; reviewerId: string }>;
+  status: 'READY' | 'WAITING_FOR_REVIEWERS';
+}>> {
+  if (access.reviewerId || !access.agentCapabilities?.includes('extraction:leader')) return [];
+
+  const projectRef = db.collection('projects').doc(access.projectId);
+  const [projectSnapshot, protocolSnapshot, assignmentsSnapshot, existingTasksSnapshot] = await Promise.all([
+    projectRef.get(),
+    projectRef.collection('protocol').doc('main').get(),
+    projectRef.collection('extractionAssignments').get(),
+    agentRef(agent.id).collection('tasks').get(),
+  ]);
+  if (!projectSnapshot.exists) return [];
+
+  const existingLeaderPapers = new Set(existingTasksSnapshot.docs
+    .map(snapshot => snapshot.data() as AgentTask)
+    .filter(task => task.projectId === access.projectId
+      && !task.reviewerId
+      && task.taskKind === 'extraction'
+      && task.agentCapability === 'extraction:leader')
+    .map(task => task.paperId));
+  const protocolData = protocolSnapshot.data() || {};
+  const projectData = projectSnapshot.data() || {};
+  const readiness: Array<{
+    paperId: string;
+    paperTitle: string;
+    reviewerIds: string[];
+    submittedReviewerIds: string[];
+    missingReviewers: Array<{ slot: 'R1' | 'R2'; reviewerId: string }>;
+    status: 'READY' | 'WAITING_FOR_REVIEWERS';
+  }> = [];
+
+  for (const assignmentSnapshot of assignmentsSnapshot.docs) {
+    const assignment = assignmentSnapshot.data() as { paperId?: string; reviewerIds?: unknown };
+    const paperId = assignment.paperId || assignmentSnapshot.id;
+    const reviewerIds = Array.isArray(assignment.reviewerIds)
+      ? assignment.reviewerIds.map(String).filter(Boolean)
+      : [];
+    const paperRef = projectRef.collection('papers').doc(paperId);
+    const [paperSnapshot, reviewerSnapshots] = await Promise.all([
+      paperRef.get(),
+      Promise.all(reviewerIds.slice(0, 2).map(reviewerId => paperRef.collection('extractionRecords').doc(reviewerId).get())),
+    ]);
+    if (!paperSnapshot.exists) continue;
+
+    const assignedReviewerIds = reviewerIds.slice(0, 2);
+    const submittedReviewerIds = assignedReviewerIds.filter((_, index) => {
+      const snapshot = reviewerSnapshots[index];
+      return Boolean(snapshot?.exists && snapshot.data()?.status === 'SUBMITTED');
+    });
+    const missingReviewers = assignedReviewerIds
+      .map((reviewerId, index) => ({ slot: index === 0 ? 'R1' as const : 'R2' as const, reviewerId }))
+      .filter(({ reviewerId }) => !submittedReviewerIds.includes(reviewerId));
+    const paperData = paperSnapshot.data() || {};
+    readiness.push({
+      paperId,
+      paperTitle: paperData.title || paperData.pdfFileName || paperId,
+      reviewerIds: assignedReviewerIds,
+      submittedReviewerIds,
+      missingReviewers,
+      status: assignedReviewerIds.length === 2 && missingReviewers.length === 0
+        ? 'READY'
+        : 'WAITING_FOR_REVIEWERS',
+    });
+    if (assignedReviewerIds.length < 2 || missingReviewers.length > 0 || existingLeaderPapers.has(paperId)) continue;
+
+    // Reuse the same eligibility checks used by the extraction workflow.
+    try { await loadExtractionPaperContext(access.projectId, paperId); } catch { continue; }
+
+    const taskId = `leader-consensus-${hash(`${access.projectId}:${paperId}`).slice(0, 32)}`;
+    const taskReference = taskRef(agent.id, taskId);
+    const existing = await taskReference.get();
+    if (existing.exists) {
+      existingLeaderPapers.add(paperId);
+      continue;
+    }
+    const createdAt = new Date().toISOString();
+    const task: AgentTask = {
+      id: taskId,
+      agentId: agent.id,
+      projectId: access.projectId,
+      paperId,
+      taskKind: 'extraction',
+      agentCapability: 'extraction:leader',
+      stage: 'FULL_TEXT',
+      protocolSnapshot: {
+        version: String(protocolData.version || protocolData.updatedAt || protocolData.createdAt || 'unversioned'),
+        capturedAt: createdAt,
+        researchQuestions: protocolData.researchQuestions || [],
+        inclusionCriteria: protocolData.inclusionCriteria || [],
+        exclusionCriteria: protocolData.exclusionCriteria || [],
+      },
+      projectName: projectData.name || projectData.title || access.projectId,
+      paperTitle: paperData.title || paperData.pdfFileName || paperId,
+      instructions: 'Compare the two submitted reviewer extraction records and prepare the project consensus.',
+      status: 'ASSIGNED',
+      createdAt,
+      createdBy: 'system:leader-consensus',
+    };
+    try {
+      await taskReference.create(task);
+      existingLeaderPapers.add(paperId);
+    } catch (error) {
+      // A concurrent list call may have won the create race; surface other
+      // failures instead of silently hiding provisioning problems.
+      const code = (error as { code?: number | string }).code;
+      if (code !== 6 && code !== '6' && code !== 'ALREADY_EXISTS') throw error;
+    }
+  }
+  return readiness;
+}
+
 externalAgentRoutes.get('/tasks', wrap(async (req: AgentRequest, res) => {
+  await ensureLeaderExtractionTasks(req.agent!, req.projectAccess!);
   const projectCapabilities = req.projectAccess!.agentCapabilities || [];
   if (req.query.stage !== undefined
     && !req.projectAccess!.reviewerId
@@ -1108,6 +1318,24 @@ externalAgentRoutes.get('/tasks', wrap(async (req: AgentRequest, res) => {
   );
   const enrichedPage = await hydrateTaskPage(req.projectAccess!.projectId, page.items);
   send(res, { ...page, ...enrichedPage });
+}));
+
+externalAgentRoutes.get('/extraction/consensus-tasks', wrap(async (req: AgentRequest, res) => {
+  if (req.projectAccess!.reviewerId || !req.projectAccess!.agentCapabilities?.includes('extraction:leader')) {
+    throw new ForbiddenError('Consensus task discovery requires a leader-scoped agent token', 'LEADER_CAPABILITY_REQUIRED');
+  }
+  const readiness = await ensureLeaderExtractionTasks(req.agent!, req.projectAccess!);
+  const page = await listTasks(
+    req.agent!.id,
+    req.query,
+    req.projectAccess!.projectId,
+    undefined,
+    async task => !task.reviewerId
+      && task.taskKind === 'extraction'
+      && task.agentCapability === 'extraction:leader',
+  );
+  const enrichedPage = await hydrateTaskPage(req.projectAccess!.projectId, page.items);
+  send(res, { ...page, ...enrichedPage, capability: 'extraction:leader', readiness });
 }));
 
 externalAgentRoutes.get('/tasks/:taskId', wrap(async (req: AgentRequest, res) => {

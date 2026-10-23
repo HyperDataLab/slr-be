@@ -4,6 +4,9 @@ import { StudySelectionService } from './study-selection.service.js';
 import { getProjectIdFromStudySelectionId } from './study-selection.service.js';
 import { ScreeningService } from '../screening/screening.service.js';
 import type { ScreeningDecisionValue, ScreeningStage } from '../screening/screening.types.js';
+import { db } from '../../config/firebase.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { hideOtherReviewerStatuses, hideOtherVotes, isBlindViewer } from './study-selection.blind.js';
 
 const success = <T>(data: T, message = '') => ({
   success: true,
@@ -19,23 +22,9 @@ export class StudySelectionController {
   private service = new StudySelectionService();
   private screeningService = new ScreeningService();
 
-  getPhaseStatus = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-      const { processId } = req.params;
-      const process = await this.service.getProcess(processId, req.user!.uid, isGlobalAdmin(req));
-      res.status(200).json(success({
-        currentPhase: 0,
-        currentPhaseText: 'Title/Abstract',
-        titleAbstractStarted: true,
-        titleAbstractCompleted: false,
-        fullTextStarted: false,
-        fullTextCompleted: false,
-        status: process.statusText,
-      }));
-    } catch (error) {
-      next(error);
-    }
-  };
+  /** Reviewers screen blind: what they read never carries another reviewer's vote. */
+  private blind = <T extends Parameters<typeof hideOtherVotes>[0]>(req: AuthenticatedRequest, paper: T): T =>
+    isBlindViewer(req.projectContext?.role) ? hideOtherVotes(paper, req.user!.uid) : paper;
 
   start = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
@@ -172,7 +161,7 @@ export class StudySelectionController {
         },
         stage,
       );
-      res.status(200).json(success(data));
+      res.status(200).json(success({ ...data, items: data.items.map((paper) => this.blind(req, paper)) }));
     } catch (error) {
       next(error);
     }
@@ -191,7 +180,7 @@ export class StudySelectionController {
       const myDecision = data.decisions.find(
         (decision) => decision.reviewerId === req.user!.uid && decision.phase === phase,
       ) || null;
-      res.status(200).json(success({ ...data, myDecision }));
+      res.status(200).json(success({ ...this.blind(req, data), myDecision }));
     } catch (error) {
       next(error);
     }
@@ -235,7 +224,7 @@ export class StudySelectionController {
         req.user!.uid,
         isGlobalAdmin(req),
       );
-      res.status(200).json(success(data));
+      res.status(200).json(success(this.blind(req, { decisions: data }).decisions));
     } catch (error) {
       next(error);
     }
@@ -379,7 +368,9 @@ export class StudySelectionController {
         isGlobalAdmin(req),
         Number(req.query.phase) === 1 ? 'FULL_TEXT' : 'TITLE_ABSTRACT',
       );
-      res.status(200).json(success(decisions));
+      res.status(200).json(success(
+        isBlindViewer(req.projectContext?.role) ? hideOtherReviewerStatuses(decisions, req.user!.uid) : decisions,
+      ));
     } catch (error) {
       next(error);
     }
@@ -394,6 +385,12 @@ export class StudySelectionController {
         : Number(req.body.decision) === 1
           ? 'EXCLUDE'
           : 'UNCERTAIN';
+      const previousPaper = await this.service.getPaper(
+        req.params.processId,
+        req.params.paperId,
+        req.user!.uid,
+        isGlobalAdmin(req),
+      );
       await this.screeningService.submitDecision(
         projectId,
         req.params.paperId,
@@ -412,6 +409,24 @@ export class StudySelectionController {
         req.user!.uid,
         isGlobalAdmin(req),
       );
+      if (!previousPaper.hasConflict && data.hasConflict) {
+        try {
+          const projectSnapshot = await db.collection('projects').doc(projectId).get();
+          const ownerId = projectSnapshot.data()?.ownerId;
+          if (typeof ownerId === 'string' && ownerId && ownerId !== req.user!.uid) {
+            const paperTitle = String(data.title || 'A paper');
+            await new NotificationsService().send(ownerId, {
+              type: 'SCREENING_CONFLICT',
+              title: 'Screening conflict needs review',
+              message: `Reviewers disagree on “${paperTitle}”. Resolve the decision to continue.`,
+              projectId,
+              actionUrl: `/projects/${projectId}/screening`,
+            });
+          }
+        } catch {
+          // Keep decision submission successful if notification delivery is unavailable.
+        }
+      }
       const submittedDecision =
         data.decisions.find(
           (d) => d.reviewerId === req.user!.uid && d.phase === (phase === 'FULL_TEXT' ? 1 : 0),

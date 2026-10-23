@@ -75,12 +75,40 @@ const scoreValueSchema = z.union([z.literal(0), z.literal(1), z.literal(2)]);
 const notesSchema = z.string().trim().max(2000).nullish();
 const commentSchema = z.string().trim().max(2000).nullish();
 const highlightSchema = z.string().max(5000).nullish();
+const sourceHashSchema = z.string().regex(/^[a-f0-9]{64}$/, 'must be a lowercase SHA-256 hash');
+const offsetSchema = z.number().int().nonnegative();
+
+/** Exact source evidence used by agent-assisted QA. Coordinates remain UI-only compatibility metadata. */
+export const qualityEvidenceSchema = z.object({
+  criterionId: z.string().trim().min(1),
+  quote: z.string().trim().min(1).max(10000),
+  sourceAssetId: z.string().trim().min(1),
+  sourceRevision: z.string().trim().min(1),
+  sourceHash: sourceHashSchema,
+  startOffset: offsetSchema.optional(),
+  endOffset: offsetSchema.optional(),
+  quoteHash: sourceHashSchema,
+  pdfPage: z.number().int().positive().optional(),
+  section: z.string().trim().max(500).optional(),
+}).superRefine((value, context) => {
+  const hasStart = value.startOffset !== undefined;
+  const hasEnd = value.endOffset !== undefined;
+  if (hasStart !== hasEnd) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['startOffset'], message: 'startOffset and endOffset must be provided together' });
+  }
+  if (hasStart && hasEnd && value.endOffset! <= value.startOffset!) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['endOffset'], message: 'endOffset must be greater than startOffset' });
+  }
+});
+
+const evidenceSchema = z.array(qualityEvidenceSchema).min(1).max(20).nullish();
 
 const decisionItemSchema = z.object({
   qualityCriterionId: z.string().trim().min(1),
   value: scoreValueSchema,
   comment: commentSchema,
   pdfHighlightCoordinates: highlightSchema,
+  evidence: evidenceSchema,
 });
 
 const decisionItemsSchema = z.array(decisionItemSchema).min(1).max(MAX_CRITERIA_PER_CHECKLIST * MAX_CHECKLISTS_PER_STRATEGY);

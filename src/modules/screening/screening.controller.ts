@@ -25,7 +25,7 @@ export class ScreeningController {
     try {
       const { projectId, paperId } = req.params;
       const requestingUserId = req.user?.uid;
-      const userRole = (req as any).projectRole;
+      const userRole = req.projectContext?.role;
       const decisions = await this.screeningService.getDecisions(projectId, paperId, requestingUserId, userRole);
       res.status(200).json({ success: true, data: decisions });
     } catch (error) {

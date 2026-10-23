@@ -27,6 +27,8 @@ export interface ProjectData {
   endDate?: string | null;
   createdAt: string;
   updatedAt: string;
+  deletedAt?: string | null;
+  deletedBy?: string | null;
   osfImport?: {
     sourceDocumentId: string;
     timelineEventId: string;
@@ -553,7 +555,48 @@ export class ProjectsService {
       throw new ForbiddenError('Only the project owner can delete the project');
     }
 
+    // PICOC Wizard data (incl. the title/abstract snapshot and consent evidence) is deleted with the project.
+    await Promise.all(['picocWizard', 'picocWizardEvents', 'picocWizardConsents', 'picocWizardRecommendations'].map(
+      (collection) => db.recursiveDelete(projectRef.collection(collection)),
+    ));
     await projectRef.delete();
+  }
+
+  async softDeleteProject(projectId: string, userId: string, isSystemAdmin = false): Promise<void> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const doc = await projectRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+
+    const project = doc.data() as ProjectData;
+    const member = await this.getMember(projectId, userId);
+    if (!isSystemAdmin && project.ownerId !== userId && member?.role !== 'OWNER') {
+      throw new ForbiddenError('Only the project owner can delete the project');
+    }
+    if (project.deletedAt) return;
+
+    const now = new Date().toISOString();
+    await projectRef.update({ deletedAt: now, deletedBy: userId, updatedAt: now });
+  }
+
+  async restoreProject(projectId: string, userId: string, isSystemAdmin = false): Promise<void> {
+    const projectRef = db.collection('projects').doc(projectId);
+    const doc = await projectRef.get();
+    if (!doc.exists) {
+      throw new NotFoundError(`Project with ID ${projectId} not found`);
+    }
+
+    const project = doc.data() as ProjectData;
+    const member = await this.getMember(projectId, userId);
+    if (!isSystemAdmin && project.ownerId !== userId && member?.role !== 'OWNER') {
+      throw new ForbiddenError('Only the project owner can restore the project');
+    }
+    if (!project.deletedAt) {
+      throw new NotFoundError(`Deleted project with ID ${projectId} not found`);
+    }
+
+    await projectRef.update({ deletedAt: null, deletedBy: null, updatedAt: new Date().toISOString() });
   }
 
   // --- Member Management ---

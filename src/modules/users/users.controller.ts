@@ -1,7 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { UsersService } from './users.service.js';
-import { NotFoundError } from '../../shared/errors/app-error.js';
+import { ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 
 export class UsersController {
   private usersService = new UsersService();
@@ -91,6 +91,9 @@ export class UsersController {
   updateProfile = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { userId } = req.params;
+      if (userId !== req.user!.uid && !req.user!.roles?.includes('ADMIN')) {
+        throw new ForbiddenError('You can only edit your own profile');
+      }
       const user = await this.usersService.updateUserProfile(userId, req.body);
       if (!user) throw new NotFoundError('User not found');
 

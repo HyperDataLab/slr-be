@@ -142,11 +142,26 @@ export const submitExtractionRecordSchema = z.object({
 const workflowPaperParamsSchema = projectParamsSchema.extend({ paperId: z.string().trim().min(1) });
 const extractionValueMapSchema = z.record(z.unknown());
 
+const extractionEvidenceSchema = z.object({
+  fieldId: z.string().trim().min(1),
+  sourceAssetId: z.string().trim().min(1),
+  sourceRevision: z.string().trim().min(1),
+  sourceHash: z.string().trim().min(1),
+  startOffset: z.number().int().min(0),
+  endOffset: z.number().int().min(0),
+  quote: z.string().min(1),
+  quoteHash: z.string().trim().min(1),
+  section: z.string().optional(),
+  paragraph: z.number().int().min(0).optional(),
+  pdfPage: z.number().int().min(1).optional(),
+}).strict();
+
 export const saveReviewerDraftSchema = z.object({
   params: workflowPaperParamsSchema,
   body: z.object({
     templateVersion: z.number().int().min(1),
     values: extractionValueMapSchema,
+    evidence: z.array(extractionEvidenceSchema).optional(),
     expectedVersion: z.number().int().min(0),
   }).strict(),
 });

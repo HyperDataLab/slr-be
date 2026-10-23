@@ -21,6 +21,7 @@ router.use(requireAuth);
 // Project operations
 router.get('/', controller.list);
 router.get('/my', controller.list);
+router.get('/deleted', controller.listDeleted);
 router.get('/export/excel', controller.exportExcel);
 // Any authenticated researcher can create a project; the creator becomes its owner.
 router.post('/', validate(createProjectSchema), controller.create);
@@ -31,6 +32,8 @@ router.put('/:projectId/dates', requireProjectRole('OWNER'), validate(updateDate
 router.post('/:projectId/activate', requireProjectRole('OWNER'), controller.activate);
 router.post('/:projectId/complete', requireProjectRole('OWNER'), controller.complete);
 router.post('/:projectId/archive', requireProjectRole('OWNER'), controller.archive);
+router.post('/:projectId/soft-delete', requireProjectRole('OWNER'), controller.softDelete);
+router.post('/:projectId/restore', requireProjectRole('OWNER'), controller.restore);
 router.delete('/:projectId', requireProjectRole('OWNER'), controller.delete);
 router.get('/:projectId/review-processes', requireProjectRole('MEMBER'), controller.getReviewProcesses);
 router.post('/:projectId/review-processes', requireProjectRole('OWNER'), validate(createReviewProcessSchema), controller.createReviewProcess);

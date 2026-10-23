@@ -132,8 +132,16 @@ export class CoreGovernanceService {
     return need;
   }
 
+  /** A review need is stored twice (see `createReviewNeed`); deleting only one copy would bring it back. */
   async deleteReviewNeed(needId: string): Promise<void> {
-    await db.collection('reviewNeeds').doc(needId).delete();
+    const rootRef = db.collection('reviewNeeds').doc(needId);
+    const projectId = (await rootRef.get()).data()?.projectId;
+    const batch = db.batch();
+    batch.delete(rootRef);
+    if (typeof projectId === 'string' && projectId) {
+      batch.delete(db.collection('projects').doc(projectId).collection('reviewNeeds').doc(needId));
+    }
+    await batch.commit();
   }
 
   // ── Commissioning Documents ───────────────────────────────────────────────

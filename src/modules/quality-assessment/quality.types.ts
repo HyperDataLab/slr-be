@@ -45,6 +45,27 @@ export interface QualityStrategyDto {
   checklists: QualityChecklistDto[];
 }
 
+/** Source-bound evidence attached to one quality criterion answer. */
+export interface QualityEvidence {
+  criterionId: string;
+  quote: string;
+  sourceAssetId: string;
+  sourceRevision: string;
+  sourceHash: string;
+  startOffset?: number;
+  endOffset?: number;
+  quoteHash: string;
+  pdfPage?: number;
+  section?: string;
+}
+
+export interface QualityScore {
+  score: number;
+  comment?: string;
+  pdfHighlightCoordinates?: string;
+  evidence?: QualityEvidence[];
+}
+
 /** One reviewer's scores for one paper (`papers/{paperId}/qualityAssessments/{reviewerId}`). */
 export interface QualityAssessment {
   id: string;
@@ -52,7 +73,7 @@ export interface QualityAssessment {
   paperId: string;
   reviewerId: string;
   reviewerName?: string;
-  scores: Record<string, { score: number; comment?: string; pdfHighlightCoordinates?: string }>;
+  scores: Record<string, QualityScore>;
   totalScore: number;
   maxScore: number;
   notes?: string;

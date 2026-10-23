@@ -23,6 +23,7 @@ import {
 import { Paper, PaperStatus } from './papers.types.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { DeduplicationService } from '../deduplication/deduplication.service.js';
+import { findPaperById } from './paper-lookup.js';
 import type { DocumentSnapshot, Query, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import type { ParsedGrobidHeader } from '../grobid/grobid.service.js';
 
@@ -334,29 +335,54 @@ export class PapersService {
       year?: number;
         journal?: string;
         sourceId?: string;
-      }>
+      }>,
+    metadata: {
+      searchExecutionId?: string;
+      searchSource?: string;
+      fileType?: string;
+      totalRecords?: number;
+      duplicateRecords?: number;
+      skippedRecords?: number;
+      duplicatePaperIds?: string[];
+      duplicateImportedPaperIndexes?: number[];
+    } = {},
   ): Promise<{ importedCount: number; batchId: string; importedPaperIds: string[] }> {
     const projectRef = db.collection('projects').doc(projectId);
     const batchDoc = projectRef.collection('importBatches').doc();
     const now = new Date().toISOString();
 
     const batch = db.batch();
+    const papersRef = projectRef.collection('papers');
+    const paperRefs = papersList.map(() => papersRef.doc());
+    const linkedPaperIds = Array.from(new Set([
+      ...paperRefs.map((paperRef) => paperRef.id),
+      ...(metadata.duplicatePaperIds || []),
+      ...(metadata.duplicateImportedPaperIndexes || [])
+        .map((index) => paperRefs[index]?.id)
+        .filter((id): id is string => Boolean(id)),
+    ]));
 
     batch.set(batchDoc, {
       id: batchDoc.id,
-      source,
+      source: metadata.searchSource || source,
+      fileType: metadata.fileType || source,
       count: papersList.length,
+      totalRecords: metadata.totalRecords ?? papersList.length,
+      importedRecords: papersList.length,
+      duplicateRecords: metadata.duplicateRecords ?? 0,
+      skippedRecords: metadata.skippedRecords ?? 0,
+      ...(metadata.searchExecutionId ? { searchExecutionId: metadata.searchExecutionId } : {}),
+      ...(metadata.searchSource ? { searchSource: metadata.searchSource } : {}),
+      paperIds: linkedPaperIds,
       createdAt: now,
     });
-
-    const papersRef = projectRef.collection('papers');
 
     const importedPaperIds: string[] = [];
 
     const uploadedMetadata: NonNullable<Paper['metadataFile']>[] = [];
     try {
-      for (const item of papersList) {
-        const doc = papersRef.doc();
+      for (const [index, item] of papersList.entries()) {
+        const doc = paperRefs[index];
         importedPaperIds.push(doc.id);
         const paper: Paper = {
           id: doc.id,
@@ -448,6 +474,7 @@ export class PapersService {
     keyword?: string;
     yearFrom?: number;
     yearTo?: number;
+    paperSource?: string;
     searchSourceId?: string;
     importBatchId?: string;
     doiState?: 'all' | 'has' | 'missing';
@@ -476,6 +503,11 @@ export class PapersService {
         if (!isPaperPoolVisible(paper)) return false;
         const hasFullText = Boolean(paper.pdfUrl || paper.pdf?.storagePath);
         const createdAt = Date.parse(paper.createdAt);
+        if (
+          hasSelectedPoolFilter(options.paperSource) &&
+          (paper.source?.trim() || 'Unknown source').toLowerCase() !==
+            options.paperSource?.trim().toLowerCase()
+        ) return false;
         if (hasSelectedPoolFilter(options.searchSourceId) && paper.sourceId !== options.searchSourceId) return false;
         if (hasSelectedPoolFilter(options.importBatchId) && paper.importBatchId !== options.importBatchId) return false;
         if (options.fullTextState === 'has' && !hasFullText) return false;
@@ -559,16 +591,8 @@ export class PapersService {
   }
 
   async getPaperByIdGlobal(paperId: string, userId: string, isGlobalAdmin = false): Promise<Paper> {
-    // This compatibility endpoint receives only paperId, so the project path is
-    // unavailable for a direct nested-document read. Avoid requiring a new
-    // collection-group index here; the project-scoped endpoints remain indexed.
-    const snapshot = await db.collectionGroup('papers').get();
-
-    const paperDoc = snapshot.docs.find((doc: QueryDocumentSnapshot) => doc.id === paperId || doc.data().id === paperId);
-    const projectId = paperDoc?.ref.parent.parent?.id;
-    if (!paperDoc || !projectId) {
-      throw new NotFoundError('Paper not found');
-    }
+    // This compatibility endpoint receives only paperId, so the project is found from the paper.
+    const { projectId, doc: paperDoc } = await findPaperById(paperId);
 
     if (!isGlobalAdmin) {
       const projectDoc = await db.collection('projects').doc(projectId).get();
@@ -822,12 +846,7 @@ export class PapersService {
   }
 
   async deletePaperByIdGlobal(paperId: string, userId: string, isGlobalAdmin = false): Promise<void> {
-    const snapshot = await db.collectionGroup('papers').get();
-    const paperDoc = snapshot.docs.find((doc: QueryDocumentSnapshot) => doc.id === paperId || doc.data().id === paperId);
-    const projectId = paperDoc?.ref.parent.parent?.id;
-    if (!paperDoc || !projectId) {
-      throw new NotFoundError('Paper not found');
-    }
+    const { projectId, doc: paperDoc } = await findPaperById(paperId);
 
     if (!isGlobalAdmin) {
       const projectDoc = await db.collection('projects').doc(projectId).get();
