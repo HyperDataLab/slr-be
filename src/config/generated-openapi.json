@@ -7786,6 +7786,96 @@
         }
       }
     },
+    "/projects/{projectId}/picoc-wizard/classify": {
+      "post": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "POST /projects/{projectId}/picoc-wizard/classify",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/picoc-wizard/confirmation": {
+      "get": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "GET /projects/{projectId}/picoc-wizard/confirmation",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/picoc-wizard/taxonomy": {
+      "get": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "GET /projects/{projectId}/picoc-wizard/taxonomy",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/projects/{projectId}/picocs": {
       "get": {
         "tags": [
@@ -8708,6 +8798,244 @@
           "Study Selection"
         ],
         "summary": "GET /projects/{projectId}/study-selection-checklist-templates/{templateId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/artifacts/a3/validate": {
+      "post": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "POST /projects/{projectId}/synthesis/artifacts/a3/validate",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/artifacts/corpus": {
+      "get": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "GET /projects/{projectId}/synthesis/artifacts/corpus",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/artifacts/runs": {
+      "post": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "POST /projects/{projectId}/synthesis/artifacts/runs",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "GET /projects/{projectId}/synthesis/artifacts/runs",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/artifacts/runs/{runId}": {
+      "get": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "GET /projects/{projectId}/synthesis/artifacts/runs/{runId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/artifacts/runs/{runId}/artifacts/{artifactType}": {
+      "get": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "GET /projects/{projectId}/synthesis/artifacts/runs/{runId}/artifacts/{artifactType}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/artifacts/runs/{runId}/artifacts/{artifactType}/review": {
+      "post": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "POST /projects/{projectId}/synthesis/artifacts/runs/{runId}/artifacts/{artifactType}/review",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/artifacts/schemas/a3": {
+      "get": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "GET /projects/{projectId}/synthesis/artifacts/schemas/a3",
         "security": [
           {
             "bearerAuth": []

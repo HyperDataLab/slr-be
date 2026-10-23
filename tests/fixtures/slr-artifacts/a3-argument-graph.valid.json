@@ -1,0 +1,73 @@
+{
+  "artifact_id": "fixture-A3",
+  "artifact_type": "A3",
+  "schema_version": "1.0.0",
+  "title": "Fixture argument graph",
+  "research_question": "Does chatbot tutoring change course completion?",
+  "nodes": [
+    {
+      "node_id": "I1",
+      "type": "I",
+      "content_kind": "finding",
+      "content": "Higher course completion with chatbot tutoring than with no tutoring.",
+      "provenance": [
+        {
+          "source_type": "paper",
+          "study_id": "paper_fx_1",
+          "finding_id": "F:paper_fx_1:preset_standard_slr_main_findings",
+          "document_id": "md_fx_1",
+          "source_location": { "page": 4, "section": "Results", "paragraph": 1, "table_or_figure": null },
+          "source_quote": "Fixture study A observed higher course completion in the chatbot tutoring group than in the control group."
+        }
+      ]
+    },
+    {
+      "node_id": "I2",
+      "type": "I",
+      "content_kind": "finding",
+      "content": "No significant change in course completion.",
+      "provenance": [
+        {
+          "source_type": "paper",
+          "study_id": "paper_fx_2",
+          "finding_id": "F:paper_fx_2:preset_standard_slr_main_findings",
+          "document_id": "md_fx_2",
+          "source_location": { "page": 7, "section": "Results", "paragraph": 1, "table_or_figure": null },
+          "source_quote": "Fixture study B found no significant change in course completion after rule-based hints were introduced."
+        }
+      ]
+    },
+    {
+      "node_id": "I3",
+      "type": "I",
+      "content_kind": "claim",
+      "content": "In the reviewed studies, chatbot tutoring was associated with higher course completion in at least one setting.",
+      "provenance": [{ "source_type": "researcher", "claim_id": "theme_fx_1" }]
+    },
+    {
+      "node_id": "S1",
+      "type": "S",
+      "scheme_type": "RA",
+      "label": "Evidence-based inference",
+      "scheme_id": "qualified_generalization",
+      "description": "Infer a qualified claim from a reported study finding."
+    },
+    {
+      "node_id": "S2",
+      "type": "S",
+      "scheme_type": "CA",
+      "label": "Challenge to the generalization",
+      "description": "Study B reports no change in the same outcome, but its intervention and population differ, so the conflict needs review."
+    }
+  ],
+  "edges": [
+    { "edge_id": "E1", "source": "I1", "target": "S1", "role": "premise" },
+    { "edge_id": "E2", "source": "S1", "target": "I3", "role": "conclusion" },
+    { "edge_id": "E3", "source": "I2", "target": "S2", "role": "attacking_information" },
+    { "edge_id": "E4", "source": "S2", "target": "S1", "role": "attacked_scheme" }
+  ],
+  "extensions": {
+    "slr_id": "project_fx",
+    "a4_assessment_ref": null
+  }
+}
