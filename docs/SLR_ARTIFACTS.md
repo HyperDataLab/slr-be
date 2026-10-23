@@ -15,7 +15,7 @@ Code: `src/modules/slr-artifacts/`. Routes: `/api/projects/:projectId/synthesis/
 ## Data flow
 
 ```text
-Firestore (included papers, consensus, reviewer evidence, QA, themes, protocol)
+Firestore (included papers, consensus, reviewer evidence, QA, themes + theme evidence, protocol)
   -> buildArtifactCorpus()            slr-artifacts.corpus.ts      (pure)
   -> generateArtifactBundle()         slr-artifacts.generate.ts    (pure, A3 model call injected)
        A3 (rules or AI) -> A1, A2, A4, A5, A6, A8 -> A7 (A3, A4) -> A9 (A1, A4, A7, A8) -> A10 (all)
@@ -46,17 +46,18 @@ Firestore (included papers, consensus, reviewer evidence, QA, themes, protocol)
 | `finding_id` | `F:{paperId}:{fieldId}`; matrix cells `F:{paperId}:{fieldId}:{columnId}:{row or -}` | one completed consensus value |
 | `evidence_id` | `E:` + 20 hex of SHA-256(paper, field, asset, revision, offsets, quote) | one reviewer evidence quote; identical quotes of both reviewers merge |
 | `claim_id` | the synthesis theme id | `projects/{p}/synthesisThemes/{themeId}` |
+| `item_id` | the theme evidence document id | `projects/{p}/synthesisThemes/{themeId}/evidence/{evidenceId}` |
 | `artifact_id` | `{runId}-{A1..A10}` | one generation run |
 
 `source_location` is `{ page, section, paragraph, table_or_figure, char_start?, char_end? }`, copied from evidence (`pdfPage`, `section`, `paragraph`, offsets). `paragraph` is the **0-based** index of the GROBID Markdown coordinate map, exactly as stored; it is not converted. Evidence never records a table or figure, so `table_or_figure` is always `null` in generated data.
 
 A "finding" in the corpus is any extracted consensus value; its `role` says whether it is a result (`finding`, `conclusion`) or a study attribute (`outcome`, `population_context`, …).
 
-## Corpus (`slr-artifact-corpus-v1`)
+## Corpus (`slr-artifact-corpus-v2`)
 
 ```jsonc
 {
-  "corpus_version": "slr-artifact-corpus-v1",
+  "corpus_version": "slr-artifact-corpus-v2",
   "project_id": "…", "corpus_hash": "sha256 of the content (not of built_at)", "built_at": "ISO",
   "research_questions": [{ "rq_id", "code", "question" }],
   "picoc": { "population": [], "intervention": [], "comparison": [], "outcome": [], "context": [] },
@@ -69,7 +70,11 @@ A "finding" in the corpus is any extracted consensus value; its `role` says whet
   "evidence": [{ "evidence_id", "study_id", "field_id", "finding_ids", "document_id", "source_revision", "source_hash",
                  "source_location", "quote", "quote_hash", "quote_hash_verified", "reviewer_ids", "consensus_value_match" }],
   "claims": [{ "claim_id", "origin": "researcher_theme", "title", "description", "research_question_id",
-               "items": [{ "item_id", "study_id", "finding_summary", "excerpt", "excerpt_evidence_ids", "known_study" }] }],
+               "items": [{ "item_id", "extracted_data_value_id", "link_status": "resolved|resolved_not_reported|unresolved",
+                           "unresolved_reason": "missing_value_id|ambiguous_id|study_not_included|extraction_not_completed|matrix_not_citable|value_missing|unknown_reference|null",
+                           "finding_id", "study_id", "value_drift": "unchanged|changed|unknown", "notes",
+                           "cited_snapshot": { "paper_id", "paper_title", "field_id", "field_name", "display_value", "string_value", "numeric_value", "boolean_value", "option_id" },
+                           "created_by", "created_at" }] }],
   "quality": [{ "study_id", "status": "RESOLVED|UNRESOLVED|NOT_ASSESSED", "final_decision": "HIGH|LOW|null", "final_score", "method", "resolved_by", "resolved_at", "resolution_notes", "assessments": [] }],
   "quality_instruments": [{ "strategy_id", "description", "criteria": [] }],
   "extraction_decisions": [{ "decision_id", "study_id", "field_id", "kind", "status", "reason", "reviewer_values", "resolution" }],
@@ -78,7 +83,33 @@ A "finding" in the corpus is any extracted consensus value; its `role` says whet
 }
 ```
 
-Rules: only INCLUDED papers; findings only from a consensus with `status: COMPLETED` and an available template snapshot (other studies are listed with `extraction.status: NOT_COMPLETED`); `quote_hash_verified` is true only when `quoteHash` = SHA-256(`quote`); `consensus_value_match` compares the citing reviewer's value with the consensus; a theme excerpt is tied to evidence only when it is a verbatim substring (≥ 20 characters) of an evidence quote of the same study.
+Rules: only INCLUDED papers; findings only from a consensus with `status: COMPLETED` and an available template snapshot (other studies are listed with `extraction.status: NOT_COMPLETED`); `quote_hash_verified` is true only when `quoteHash` = SHA-256(`quote`); `consensus_value_match` compares the citing reviewer's value with the consensus.
+
+### Theme evidence (claim items)
+
+Synthesis stores one evidence document per cited value in `synthesisThemes/{themeId}/evidence`, with `extractedDataValueId`, the researcher's `notes`, and `source`, a snapshot of the value when it was cited. Theme names come from `name` (falling back to `title`).
+
+- **Linking.** Every (study, field) pair of the corpus is registered under `buildSourceValueId(paperId, fieldId)` from `synthesis-ids.ts`, the same helper Synthesis uses. An evidence id is looked up in that table and never split on `__`. An id produced by two different pairs is `ambiguous_id`.
+- **Statuses.** `resolved` links to the non-matrix finding `F:{paperId}:{fieldId}`. `resolved_not_reported` links to a value the study did not report: it keeps its provenance but is never counted as support. `unresolved` carries a reason and no `finding_id`. When the id names no corpus field, the reason comes from the snapshot's paper: `study_not_included`, `extraction_not_completed` or `value_missing`. Without a snapshot the reason is `unknown_reference`.
+- **Snapshot.** `cited_snapshot` is history kept for audit. It never replaces the current consensus value. `value_drift` compares it with the current value on typed fields (`stringValue`, `numericValue`, `booleanValue`, `optionId`; joined labels for multi-select). A snapshot naming another paper or field than its id gives `unknown` and an issue.
+- **Duplicates.** Two citations of one value in one theme keep the earliest (`createdAt`, then id). One value cited by several themes is allowed.
+- **Order.** Themes are sorted by id and evidence by `createdAt`, then id, so the corpus hash does not depend on read order.
+- **Legacy data.** Evidence embedded in the theme document (the pre-v2 `evidence`/`evidences` arrays) is ignored, as it is in Synthesis.
+
+| Issue code | Meaning |
+| --- | --- |
+| `THEME_EVIDENCE_UNRESOLVED` | the citation does not resolve; the message names the reason |
+| `THEME_EVIDENCE_WITHOUT_VALUE_ID` | the evidence document has no `extractedDataValueId` |
+| `SOURCE_VALUE_ID_AMBIGUOUS` | the id is produced by more than one (study, field) pair |
+| `THEME_EVIDENCE_NOT_REPORTED` | the cited value is "not reported" |
+| `THEME_EVIDENCE_VALUE_CHANGED` | the value changed after it was cited |
+| `THEME_EVIDENCE_SNAPSHOT_MISMATCH` | the snapshot names another paper or field than the id |
+| `THEME_EVIDENCE_DUPLICATE` | a later citation of the same value in the same theme was ignored |
+| `LEGACY_THEME_EVIDENCE_IGNORED` | evidence embedded in the theme document was ignored |
+
+### Corpus versions
+
+Generation always builds v2. Runs stored with a v1 corpus stay readable: `GET …/runs/:runId/artifacts/corpus` returns the stored snapshot unchanged, and `POST /a3/validate` with that `runId` validates against it. A v1 snapshot matched researcher excerpts and has no extracted-value links, so its claim items are left out of the in-memory validation view instead of being converted. Validation needs only claim ids. Other versions are rejected with 409 `CORPUS_VERSION_UNSUPPORTED`.
 
 ### Field roles
 
@@ -104,7 +135,7 @@ Every artifact has:
   "title": "Knowledge Synthesis Matrix",
   "metadata": {
     "project_id": "…", "run_id": "…", "generated_at": "ISO",
-    "corpus": { "corpus_version": "slr-artifact-corpus-v1", "corpus_hash": "…" },
+    "corpus": { "corpus_version": "slr-artifact-corpus-v2", "corpus_hash": "…" },
     "generator": { "kind": "deterministic|ai", "name": "…", "version": "1.0.0", "provider?": "…", "model?": "…", "post_processing?": [] },
     "review_status": "unreviewed|needs_human_review|approved|rejected",
     "validation_status": "valid|invalid|not_applicable",
@@ -128,7 +159,9 @@ One row per researcher synthesis theme. No synthesized finding is generated auto
 { "rows": [{ "row_id": "A1:{claim_id}",
     "synthesis_group": { "claim_id", "title", "research_question_id" },
     "synthesized_finding": { "text", "origin": "researcher", "claim_id" },
-    "supporting_findings": [{ "item_id", "study_id", "finding_summary", "excerpt", "excerpt_evidence_ids", "extracted_findings": [FindingRef] }],
+    "supporting_findings": [{ "item_id", "study_id", "cited_finding": FindingRef, "value_drift", "notes", "cited_snapshot", "related_findings": [FindingRef] }],
+    "not_reported_items": [{ "item_id", "study_id", "cited_finding": FindingRef, "notes", "cited_snapshot" }],
+    "unresolved_items": [{ "item_id", "extracted_data_value_id", "unresolved_reason", "study_id", "notes", "cited_snapshot" }],
     "outcomes": [FindingRef], "limitations": [FindingRef], "study_ids": [], "citations": [{ "study_id", "title", "authors", "year", "doi", "venue" }] }],
   "unsynthesized_findings": [FindingRef] }
 ```
@@ -283,7 +316,13 @@ I → I edges are never allowed. A CA has exactly one attacked element.
 
 ### Generation
 
-- **Deterministic** (`a3Mode: "deterministic"`, default): every reported `finding`/`conclusion` value becomes a `finding` I-node with paper provenance (finding id, evidence id, document id, location, verbatim quote). Each researcher theme with evidence from a synthesized study becomes an RA: its evidence items are `premise` I-nodes (researcher provenance, plus paper provenance when the excerpt is verified source text) and the theme is the `claim`. No CA or PA is ever generated by rules. Theme premises list related finding nodes in `extensions.related_finding_nodes` instead of inventing an inference edge.
+- **Deterministic** (`a3Mode: "deterministic"`, default):
+  - Every reported `finding`/`conclusion` value becomes a `finding` I-node with paper provenance (finding id, evidence id, document id, location, verbatim quote).
+  - Each researcher theme with at least one `resolved` citation becomes an RA. Its premises are the cited values and its conclusion is the theme `claim` (researcher provenance).
+  - A cited value that is a reported finding is the existing finding node with the same `finding_id`. Any other cited value (an outcome, a mechanism, …) becomes one `premise` I-node with the same paper provenance, shared by every theme that cites it. Values are never merged because their text is equal.
+  - Researcher notes and value drift are kept in the RA's `extensions.cited_items`, apart from the propositions.
+  - Citations that are `resolved_not_reported` or `unresolved` are never premises; they are listed in `extensions.omitted_items`.
+  - No CA or PA is ever generated by rules.
 - **AI** (`a3Mode: "ai"`): needs `AI_API_KEY` and `AI_PROVIDER=gemini` (503 otherwise; no placeholder graph). The prompt contains the generation requirements of the task, the edge conventions, the schema, and only corpus data of synthesized studies (quotes cut to a verbatim prefix of 1 200 characters). Only `artifact_id` and `metadata` are set afterwards, both recorded in `metadata.generator.post_processing`. A reply that is not a JSON object fails with 502; anything else is stored as returned and validated.
 
 A3 is always `review_status: needs_human_review`.
@@ -347,6 +386,11 @@ Payloads are immutable. Reads check the chunk count and the content hash (409 `A
 
 ## Assumptions and limitations
 
+- Theme evidence links depend on Synthesis' `buildSourceValueId`. `value_drift` also depends on the display strings `SynthesisSourceDataService` writes into snapshots ("Not reported", labels joined by ", "). If those change, drift reads `changed` or `unknown`; links are unaffected.
+- Matrix values are not citable in Synthesis, so a citation of a matrix field is `matrix_not_citable`.
+- Synthesis excludes included papers flagged `isDuplicate` from citable data; the corpus does not, so such a paper can appear in A2/A4 but never as cited support.
+- Research-question findings (`synthesisFindings`, one answer per question) are not yet part of the corpus.
+
 - Field semantics depend on role mapping; heuristics can mis-assign roles. A10 lists every binding and its source.
 - Evidence is field-level: a quote supports every finding of its field, including all cells of a matrix field. A5 combines values per study; matrix rows are not aligned across fields.
 - Free-text categories are grouped by normalized exact text (case, spacing, Unicode form); synonyms are not merged.
@@ -359,11 +403,11 @@ Payloads are immutable. Reads check the chunk count and the content hash (409 `A
 ## Tests
 
 ```bash
-npx vitest run tests/slr-artifacts.a3-validation.test.ts tests/slr-artifacts.corpus.test.ts \
+npx vitest run tests/slr-artifacts.a3-validation.test.ts tests/slr-artifacts.corpus.test.ts tests/slr-artifacts.theme-evidence.test.ts \
   tests/slr-artifacts.generators.test.ts tests/slr-artifacts.a3-ai.test.ts \
   tests/slr-artifacts.service.test.ts tests/slr-artifacts.routes.test.ts
 npm test            # full suite
 npm run typecheck
 ```
 
-Fixtures (`tests/fixtures/slr-artifacts/`) are synthetic and labelled "Fixture"; they describe no real publication. `a3-argument-graph.valid.json` is the reference A3 payload for the fixture corpus.
+Fixtures (`tests/fixtures/slr-artifacts/`) are synthetic and labelled "Fixture"; they describe no real publication. `a3-argument-graph.valid.json` is the reference A3 payload for the fixture corpus. Fixture theme evidence ids are built with Synthesis' `buildSourceValueId`, so a change of that format fails the tests. `corpus-v1.snapshot.json` is a v1 corpus built by the pre-v2 code from the earlier fixture, used to check that stored v1 runs stay readable.

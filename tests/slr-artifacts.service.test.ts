@@ -52,6 +52,7 @@ vi.mock('../src/modules/papers/paper-assets.js', () => ({ hydratePaper: async (p
 vi.mock('../src/config/env.js', () => ({ env: { AI_API_KEY: '', AI_PROVIDER: 'gemini', AI_MODEL: 'test-model', NODE_ENV: 'test' } }));
 
 const { SlrArtifactsService } = await import('../src/modules/slr-artifacts/slr-artifacts.service.js');
+const { contentHash } = await import('../src/modules/slr-artifacts/slr-artifacts.utils.js');
 const { attachA3Metadata } = await import('../src/modules/slr-artifacts/slr-artifacts.a3.builder.js');
 const { DEFAULT_GENERATION_OPTIONS } = await import('../src/modules/slr-artifacts/slr-artifacts.types.js');
 const { FIELDS, PROJECT_ID, fixtureSource } = await import('./fixtures/slr-artifacts/fixture-corpus.js');
@@ -77,7 +78,10 @@ function seed(mutate?: (source: ReturnType<typeof fixtureSource>) => void) {
     for (const record of paper.reviewerRecords) state.records.set(`${paperPath}/extractionRecords/${record.reviewerId}`, record);
     for (const assessment of paper.qualityAssessments) state.records.set(`${paperPath}/qualityAssessments/${assessment.reviewerId}`, assessment);
   }
-  for (const theme of source.themes) state.records.set(`${project}/synthesisThemes/${theme.id}`, theme.data);
+  for (const theme of source.themes) {
+    state.records.set(`${project}/synthesisThemes/${theme.id}`, theme.data);
+    for (const evidence of theme.evidence) state.records.set(`${project}/synthesisThemes/${theme.id}/evidence/${evidence.id}`, evidence.data);
+  }
   for (const strategy of source.qualityStrategies) state.records.set(`${project}/qualityTemplates/${strategy.id}`, strategy.data);
   state.records.set(`${project}/searchSources/src_fx_1`, { name: 'Fixture index' });
 }
@@ -111,6 +115,39 @@ describe('SLR artifacts service', () => {
     expect(await service.listRuns(PROJECT_ID)).toEqual([run]);
   });
 
+  it('reads theme evidence from the evidence subcollection', async () => {
+    const service = new SlrArtifactsService(invalidAi);
+    const corpus = await service.buildCorpus(PROJECT_ID);
+    expect(corpus.corpus_version).toBe('slr-artifact-corpus-v2');
+    expect(corpus.claims.map((claim) => claim.items.map((item) => [item.item_id, item.link_status]))).toEqual([
+      [['ev_fx_1', 'resolved'], ['ev_fx_2', 'resolved']],
+      [['ev_fx_3', 'resolved'], ['ev_fx_4', 'unresolved'], ['ev_fx_5', 'resolved_not_reported']],
+    ]);
+    const { artifacts } = await service.generateRun(PROJECT_ID, 'owner_fx', options());
+    expect(artifacts.A1.rows[0].study_ids).toEqual(['paper_fx_1', 'paper_fx_2']);
+    expect(artifacts.A3.nodes.filter((node) => node.type === 'S')).toHaveLength(2);
+
+    // Without evidence documents a theme has no support, whatever the theme document embeds.
+    for (const key of [...state.records.keys()]) if (key.includes('/evidence/')) state.records.delete(key);
+    state.records.set(`${project}/synthesisThemes/theme_fx_1`, { name: 'Chatbot tutoring and completion', evidence: [{ paperId: 'paper_fx_1' }] });
+    const bare = await service.buildCorpus(PROJECT_ID);
+    expect(bare.claims[0].items).toEqual([]);
+    expect(bare.issues).toContainEqual(expect.objectContaining({ code: 'LEGACY_THEME_EVIDENCE_IGNORED', claim_id: 'theme_fx_1' }));
+  });
+
+  it('still reads and validates against a run stored with a v1 corpus', async () => {
+    const v1 = JSON.parse(readFileSync(new URL('./fixtures/slr-artifacts/corpus-v1.snapshot.json', import.meta.url), 'utf8'));
+    const runId = 'run-20260901000000-legacy';
+    const runPath = `${project}/slrArtifactRuns/${runId}`;
+    state.records.set(runPath, { run_id: runId, project_id: PROJECT_ID, generated_at: '2026-09-01T00:00:00.000Z', corpus_version: v1.corpus_version, artifacts: [], reviews: [] });
+    state.records.set(`${runPath}/payloads/corpus`, { key: 'corpus', content_hash: contentHash(v1), chunk_count: 1, length: JSON.stringify(v1).length });
+    state.records.set(`${runPath}/payloads/corpus/chunks/0000`, { index: 0, data: JSON.stringify(v1) });
+
+    const service = new SlrArtifactsService(invalidAi);
+    expect(await service.getArtifact(PROJECT_ID, runId, 'corpus')).toEqual(v1);
+    expect((await service.validateA3Graph(PROJECT_ID, fixtureGraph(), runId)).status).toBe('valid');
+  });
+
   it('splits large payloads into chunks and batches', async () => {
     seed((source) => {
       (source.papers[0].consensus!.values as Data)[FIELDS.findings] = 'Long finding. '.repeat(40_000);
@@ -128,7 +165,10 @@ describe('SLR artifacts service', () => {
     const { run } = await service.generateRun(PROJECT_ID, 'owner_fx', options());
     const chunkPath = `${project}/slrArtifactRuns/${run.run_id}/payloads/A1/chunks/0000`;
     const chunk = state.records.get(chunkPath)!;
-    state.records.set(chunkPath, { ...chunk, data: String(chunk.data).replace('Fixture study A', 'Fixture study Z') });
+    // Alter a value every artifact has, so the test never depends on what the fixture data contains.
+    const altered = String(chunk.data).replace('"schema_version":"1.0.0"', '"schema_version":"1.0.1"');
+    expect(altered).not.toBe(chunk.data);
+    state.records.set(chunkPath, { ...chunk, data: altered });
     await expect(service.getArtifact(PROJECT_ID, run.run_id, 'A1')).rejects.toMatchObject({ code: 'ARTIFACT_HASH_MISMATCH' });
   });
 
