@@ -2,7 +2,7 @@ import { buildDeterministicA3 } from './slr-artifacts.a3.js';
 import { buildA7, buildA9 } from './slr-artifacts.analysis.js';
 import { createGenerationContext, type GenerationContext } from './slr-artifacts.context.js';
 import { buildA1, buildA2, buildA4, buildA5, buildA6, buildA8 } from './slr-artifacts.generators.js';
-import { buildA10, type TraceabilitySource } from './slr-artifacts.traceability.js';
+import { buildA10, type TraceabilitySource } from './slr-artifacts.a10.js';
 import type { A3Artifact, ArtifactGenerationOptions, SlrArtifactBundle, SlrArtifactCorpus } from './slr-artifacts.types.js';
 import { CorpusIndex } from './slr-artifacts.utils.js';
 
