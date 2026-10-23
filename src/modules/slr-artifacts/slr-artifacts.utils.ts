@@ -124,6 +124,15 @@ export class CorpusIndex {
     return this.studyFindings(studyId, roles).filter((finding) => !finding.is_not_reported);
   }
 
+  /** Theme citations that resolved to a reported value: the only items that count as support. */
+  supportingItems(claim: SlrArtifactCorpus['claims'][number]) {
+    return claim.items.filter((item) => item.link_status === 'resolved' && item.finding_id !== null && item.study_id !== null);
+  }
+
+  supportingStudyIds(claim: SlrArtifactCorpus['claims'][number]): string[] {
+    return uniqueSorted(this.supportingItems(claim).map((item) => item.study_id!));
+  }
+
   hasQuoteEvidence(finding: CorpusFinding): boolean {
     return finding.evidence_ids.some((id) => this.evidence.get(id)?.quote_hash_verified);
   }

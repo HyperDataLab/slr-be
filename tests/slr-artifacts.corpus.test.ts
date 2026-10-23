@@ -101,14 +101,6 @@ describe('artifact corpus content', () => {
     ]);
   });
 
-  it('ties a theme excerpt to evidence only when it is verbatim source text', () => {
-    const corpus = build();
-    const [matched, empty] = corpus.claims[0].items;
-    expect(matched.excerpt_evidence_ids).toHaveLength(1);
-    expect(empty.excerpt_evidence_ids).toEqual([]);
-    expect(corpus.issues).toContainEqual(expect.objectContaining({ code: 'THEME_ITEM_UNKNOWN_STUDY', claim_id: 'theme_fx_2' }));
-  });
-
   it('reads quality verdicts, reviewer scores and the checklist', () => {
     const corpus = build();
     expect(corpus.quality.map((quality) => [quality.study_id, quality.status, quality.final_decision])).toEqual([

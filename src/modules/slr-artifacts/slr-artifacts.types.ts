@@ -29,8 +29,12 @@ export const SLR_ARTIFACT_TITLES: Record<SlrArtifactType, string> = {
 };
 
 export const SLR_ARTIFACT_SCHEMA_VERSION = '1.0.0';
-export const SLR_CORPUS_VERSION = 'slr-artifact-corpus-v1';
-export const SLR_GENERATOR_VERSION = '1.0.0';
+/** v2 links theme evidence to extracted values by `extractedDataValueId`; v1 matched researcher excerpts. */
+export const SLR_CORPUS_VERSION = 'slr-artifact-corpus-v2';
+/** Corpus snapshots stored with earlier runs that can still be read and validated against. */
+export const SLR_STORED_CORPUS_VERSIONS = ['slr-artifact-corpus-v1', SLR_CORPUS_VERSION] as const;
+export type StoredCorpusVersion = (typeof SLR_STORED_CORPUS_VERSIONS)[number];
+export const SLR_GENERATOR_VERSION = '1.1.0';
 
 /** What a template field means for synthesis. Templates are user-defined, so this mapping is explicit data. */
 export const FIELD_ROLES = [
@@ -133,15 +137,51 @@ export interface CorpusEvidence {
   consensus_value_match: 'match' | 'mismatch' | 'unknown';
 }
 
+/** How a theme evidence item resolved against the corpus. */
+export type ThemeEvidenceLinkStatus = 'resolved' | 'resolved_not_reported' | 'unresolved';
+
+export type ThemeEvidenceUnresolvedReason =
+  | 'missing_value_id'
+  | 'ambiguous_id'
+  | 'study_not_included'
+  | 'extraction_not_completed'
+  | 'matrix_not_citable'
+  | 'value_missing'
+  | 'unknown_reference';
+
+/**
+ * The value as Synthesis stored it when the researcher cited it. It is history, kept for audit: it is
+ * never used as the current extraction value.
+ */
+export interface CitedSnapshot {
+  paper_id: string | null;
+  paper_title: string | null;
+  field_id: string | null;
+  field_name: string | null;
+  display_value: string | null;
+  string_value: string | null;
+  numeric_value: number | null;
+  boolean_value: boolean | null;
+  option_id: string | null;
+}
+
+/** One theme evidence document (`synthesisThemes/{themeId}/evidence/{evidenceId}`). */
 export interface CorpusClaimItem {
   item_id: string;
-  study_id: string;
-  /** Researcher-entered text; not verified against the paper. */
-  finding_summary: string;
-  /** Researcher-entered excerpt; only `excerpt_evidence_ids` tie it to verified source text. */
-  excerpt: string;
-  excerpt_evidence_ids: string[];
-  known_study: boolean;
+  extracted_data_value_id: string | null;
+  link_status: ThemeEvidenceLinkStatus;
+  unresolved_reason: ThemeEvidenceUnresolvedReason | null;
+  /** The cited consensus value; set for resolved items only. */
+  finding_id: string | null;
+  /** A corpus study: the cited value's study, or the cited paper when it is included but has no citable value. */
+  study_id: string | null;
+  /** Whether the cited value changed since it was cited; `unknown` when it cannot be compared. */
+  value_drift: 'unchanged' | 'changed' | 'unknown';
+  /** Researcher-entered note; not source text. */
+  notes: string | null;
+  cited_snapshot: CitedSnapshot | null;
+  created_by: string | null;
+  created_at: string | null;
 }
 
 /** A researcher-defined synthesis theme, used as a synthesis group and a synthesized claim. */
@@ -213,7 +253,8 @@ export interface CorpusIssue {
 }
 
 export interface SlrArtifactCorpus {
-  corpus_version: typeof SLR_CORPUS_VERSION;
+  /** Newly built corpora are always `SLR_CORPUS_VERSION`; older values appear only in stored snapshots. */
+  corpus_version: StoredCorpusVersion;
   project_id: string;
   /** SHA-256 of the corpus content (everything except `built_at` and the hash itself). */
   corpus_hash: string;
@@ -320,13 +361,33 @@ export interface A1Row {
   row_id: string;
   synthesis_group: { claim_id: string; title: string; research_question_id: string | null };
   synthesized_finding: { text: string; origin: 'researcher'; claim_id: string };
+  /** Resolved citations: each is the exact consensus value the theme cites. */
   supporting_findings: Array<{
     item_id: string;
     study_id: string;
-    finding_summary: string;
-    excerpt: string;
-    excerpt_evidence_ids: string[];
-    extracted_findings: FindingRef[];
+    cited_finding: FindingRef;
+    value_drift: CorpusClaimItem['value_drift'];
+    notes: string | null;
+    cited_snapshot: CitedSnapshot | null;
+    /** The study's reported findings and conclusions, for context; the theme did not cite them. */
+    related_findings: FindingRef[];
+  }>;
+  /** Citations of a value the study did not report: kept with provenance, never counted as support. */
+  not_reported_items: Array<{
+    item_id: string;
+    study_id: string;
+    cited_finding: FindingRef;
+    notes: string | null;
+    cited_snapshot: CitedSnapshot | null;
+  }>;
+  /** Citations that do not resolve to an extracted value of the corpus. */
+  unresolved_items: Array<{
+    item_id: string;
+    extracted_data_value_id: string | null;
+    unresolved_reason: ThemeEvidenceUnresolvedReason;
+    study_id: string | null;
+    notes: string | null;
+    cited_snapshot: CitedSnapshot | null;
   }>;
   outcomes: FindingRef[];
   limitations: FindingRef[];

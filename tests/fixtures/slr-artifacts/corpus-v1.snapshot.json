@@ -1,0 +1,800 @@
+{
+  "corpus_version": "slr-artifact-corpus-v1",
+  "project_id": "project_fx",
+  "project": {
+    "title": "Fixture project"
+  },
+  "research_questions": [
+    {
+      "rq_id": "rq_fx_1",
+      "code": "RQ1",
+      "question": "Does chatbot tutoring change course completion?"
+    }
+  ],
+  "picoc": {
+    "population": [
+      "Students"
+    ],
+    "intervention": [
+      "Tutoring"
+    ],
+    "comparison": [],
+    "outcome": [
+      "Completion"
+    ],
+    "context": []
+  },
+  "studies": [
+    {
+      "study_id": "paper_fx_1",
+      "title": "Fixture study A",
+      "authors": [
+        "Fixture Author A"
+      ],
+      "year": 2024,
+      "doi": null,
+      "venue": "Fixture Venue",
+      "keywords": [
+        "chatbot",
+        "tutoring"
+      ],
+      "extraction": {
+        "status": "COMPLETED",
+        "template_id": "tpl_fx",
+        "template_version": 1,
+        "consensus_version": 3,
+        "completed_at": "2026-09-30T00:00:00.000Z"
+      },
+      "document_ids": [
+        "md_fx_1"
+      ]
+    },
+    {
+      "study_id": "paper_fx_2",
+      "title": "Fixture study B",
+      "authors": [
+        "Fixture Author B"
+      ],
+      "year": 2025,
+      "doi": null,
+      "venue": "Fixture Venue",
+      "keywords": [],
+      "extraction": {
+        "status": "COMPLETED",
+        "template_id": "tpl_fx",
+        "template_version": 1,
+        "consensus_version": 2,
+        "completed_at": "2026-09-30T00:00:00.000Z"
+      },
+      "document_ids": [
+        "md_fx_2"
+      ]
+    },
+    {
+      "study_id": "paper_fx_3",
+      "title": "Fixture study C",
+      "authors": [
+        "Fixture Author C"
+      ],
+      "year": 2025,
+      "doi": null,
+      "venue": null,
+      "keywords": [],
+      "extraction": {
+        "status": "NOT_COMPLETED",
+        "template_id": "tpl_fx",
+        "template_version": 1,
+        "consensus_version": null,
+        "completed_at": null
+      },
+      "document_ids": []
+    }
+  ],
+  "documents": [
+    {
+      "document_id": "md_fx_1",
+      "study_id": "paper_fx_1",
+      "kind": "fulltext_markdown",
+      "source_revisions": [
+        "md_fx_1:rev1"
+      ],
+      "source_hashes": [
+        "0a284be21f70acf054c0f8886bb2c43ba4003e179d924b8722c2738f54fa9092"
+      ]
+    },
+    {
+      "document_id": "md_fx_2",
+      "study_id": "paper_fx_2",
+      "kind": "fulltext_markdown",
+      "source_revisions": [
+        "md_fx_2:rev1"
+      ],
+      "source_hashes": [
+        "23bf6e882a1a0c6f04f45e68e7ad69b1ee87b59c28a9377c4485f53188642afa"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "F:paper_fx_1:preset_standard_slr_study_type",
+      "study_id": "paper_fx_1",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_study_type",
+      "field_name": "Study type",
+      "section_name": "Study design",
+      "role": "study_design",
+      "role_source": "preset",
+      "value_text": "Experiment",
+      "values": [
+        "Experiment"
+      ],
+      "option_ids": [
+        "opt_experiment"
+      ],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": []
+    },
+    {
+      "finding_id": "F:paper_fx_1:preset_standard_slr_population_context",
+      "study_id": "paper_fx_1",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_population_context",
+      "field_name": "Population / context",
+      "section_name": "Study design",
+      "role": "population_context",
+      "role_source": "preset",
+      "value_text": "University students",
+      "values": [
+        "University students"
+      ],
+      "option_ids": [],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": []
+    },
+    {
+      "finding_id": "F:paper_fx_1:fld_intervention",
+      "study_id": "paper_fx_1",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "fld_intervention",
+      "field_name": "Intervention",
+      "section_name": "Study design",
+      "role": "intervention",
+      "role_source": "name_heuristic",
+      "value_text": "Chatbot tutoring",
+      "values": [
+        "Chatbot tutoring"
+      ],
+      "option_ids": [],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": []
+    },
+    {
+      "finding_id": "F:paper_fx_1:preset_standard_slr_main_findings",
+      "study_id": "paper_fx_1",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_main_findings",
+      "field_name": "Main findings",
+      "section_name": "Results",
+      "role": "finding",
+      "role_source": "preset",
+      "value_text": "Higher course completion with chatbot tutoring than with no tutoring.",
+      "values": [
+        "Higher course completion with chatbot tutoring than with no tutoring."
+      ],
+      "option_ids": [],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": [
+        "E:3e05e9ff866974d846d5"
+      ]
+    },
+    {
+      "finding_id": "F:paper_fx_1:preset_standard_slr_outcomes_metrics",
+      "study_id": "paper_fx_1",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_outcomes_metrics",
+      "field_name": "Outcomes / metrics",
+      "section_name": "Results",
+      "role": "outcome",
+      "role_source": "preset",
+      "value_text": "Course completion",
+      "values": [
+        "Course completion"
+      ],
+      "option_ids": [],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": []
+    },
+    {
+      "finding_id": "F:paper_fx_1:fld_effect_direction",
+      "study_id": "paper_fx_1",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "fld_effect_direction",
+      "field_name": "Effect direction",
+      "section_name": "Results",
+      "role": "effect_direction",
+      "role_source": "name_heuristic",
+      "value_text": "Positive",
+      "values": [
+        "Positive"
+      ],
+      "option_ids": [
+        "opt_positive"
+      ],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": []
+    },
+    {
+      "finding_id": "F:paper_fx_1:preset_standard_slr_limitations",
+      "study_id": "paper_fx_1",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_limitations",
+      "field_name": "Limitations / threats",
+      "section_name": "Results",
+      "role": "limitation",
+      "role_source": "preset",
+      "value_text": "Single institution.",
+      "values": [
+        "Single institution."
+      ],
+      "option_ids": [],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": []
+    },
+    {
+      "finding_id": "F:paper_fx_1:fld_mechanism",
+      "study_id": "paper_fx_1",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "fld_mechanism",
+      "field_name": "Proposed mechanism",
+      "section_name": "Results",
+      "role": "mechanism",
+      "role_source": "name_heuristic",
+      "value_text": "Immediate feedback",
+      "values": [
+        "Immediate feedback"
+      ],
+      "option_ids": [],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": [
+        "E:49cfd6b509a43522bf89"
+      ]
+    },
+    {
+      "finding_id": "F:paper_fx_1:fld_reviewer_notes",
+      "study_id": "paper_fx_1",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "fld_reviewer_notes",
+      "field_name": "Reviewer notes",
+      "section_name": "Results",
+      "role": null,
+      "role_source": "unmapped",
+      "value_text": "Checked twice.",
+      "values": [
+        "Checked twice."
+      ],
+      "option_ids": [],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": []
+    },
+    {
+      "finding_id": "F:paper_fx_2:preset_standard_slr_study_type",
+      "study_id": "paper_fx_2",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_study_type",
+      "field_name": "Study type",
+      "section_name": "Study design",
+      "role": "study_design",
+      "role_source": "preset",
+      "value_text": "Survey",
+      "values": [
+        "Survey"
+      ],
+      "option_ids": [
+        "opt_survey"
+      ],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": []
+    },
+    {
+      "finding_id": "F:paper_fx_2:preset_standard_slr_population_context",
+      "study_id": "paper_fx_2",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_population_context",
+      "field_name": "Population / context",
+      "section_name": "Study design",
+      "role": "population_context",
+      "role_source": "preset",
+      "value_text": "Secondary school students",
+      "values": [
+        "Secondary school students"
+      ],
+      "option_ids": [],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": []
+    },
+    {
+      "finding_id": "F:paper_fx_2:fld_intervention",
+      "study_id": "paper_fx_2",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "fld_intervention",
+      "field_name": "Intervention",
+      "section_name": "Study design",
+      "role": "intervention",
+      "role_source": "name_heuristic",
+      "value_text": "Rule-based hints",
+      "values": [
+        "Rule-based hints"
+      ],
+      "option_ids": [],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": []
+    },
+    {
+      "finding_id": "F:paper_fx_2:preset_standard_slr_main_findings",
+      "study_id": "paper_fx_2",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_main_findings",
+      "field_name": "Main findings",
+      "section_name": "Results",
+      "role": "finding",
+      "role_source": "preset",
+      "value_text": "No significant change in course completion.",
+      "values": [
+        "No significant change in course completion."
+      ],
+      "option_ids": [],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": [
+        "E:1aa646d88e35f51b9203"
+      ]
+    },
+    {
+      "finding_id": "F:paper_fx_2:preset_standard_slr_outcomes_metrics",
+      "study_id": "paper_fx_2",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_outcomes_metrics",
+      "field_name": "Outcomes / metrics",
+      "section_name": "Results",
+      "role": "outcome",
+      "role_source": "preset",
+      "value_text": "course completion",
+      "values": [
+        "course completion"
+      ],
+      "option_ids": [],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": []
+    },
+    {
+      "finding_id": "F:paper_fx_2:fld_effect_direction",
+      "study_id": "paper_fx_2",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "fld_effect_direction",
+      "field_name": "Effect direction",
+      "section_name": "Results",
+      "role": "effect_direction",
+      "role_source": "name_heuristic",
+      "value_text": "No effect",
+      "values": [
+        "No effect"
+      ],
+      "option_ids": [
+        "opt_none"
+      ],
+      "is_not_reported": false,
+      "matrix": null,
+      "evidence_ids": []
+    },
+    {
+      "finding_id": "F:paper_fx_2:preset_standard_slr_limitations",
+      "study_id": "paper_fx_2",
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_limitations",
+      "field_name": "Limitations / threats",
+      "section_name": "Results",
+      "role": "limitation",
+      "role_source": "preset",
+      "value_text": "Not reported",
+      "values": [],
+      "option_ids": [],
+      "is_not_reported": true,
+      "matrix": null,
+      "evidence_ids": []
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "E:3e05e9ff866974d846d5",
+      "study_id": "paper_fx_1",
+      "field_id": "preset_standard_slr_main_findings",
+      "finding_ids": [
+        "F:paper_fx_1:preset_standard_slr_main_findings"
+      ],
+      "document_id": "md_fx_1",
+      "source_revision": "md_fx_1:rev1",
+      "source_hash": "0a284be21f70acf054c0f8886bb2c43ba4003e179d924b8722c2738f54fa9092",
+      "source_location": {
+        "page": 4,
+        "section": "Results",
+        "paragraph": 1,
+        "table_or_figure": null,
+        "char_start": 64,
+        "char_end": 170
+      },
+      "quote": "Fixture study A observed higher course completion in the chatbot tutoring group than in the control group.",
+      "quote_hash": "d710f59132e993913ea58395313def27b7a2d4ef685d056eff3928dca77447c4",
+      "quote_hash_verified": true,
+      "reviewer_ids": [
+        "rev_fx_1",
+        "rev_fx_2"
+      ],
+      "consensus_value_match": "match"
+    },
+    {
+      "evidence_id": "E:49cfd6b509a43522bf89",
+      "study_id": "paper_fx_1",
+      "field_id": "fld_mechanism",
+      "finding_ids": [
+        "F:paper_fx_1:fld_mechanism"
+      ],
+      "document_id": "md_fx_1",
+      "source_revision": "md_fx_1:rev1",
+      "source_hash": "0a284be21f70acf054c0f8886bb2c43ba4003e179d924b8722c2738f54fa9092",
+      "source_location": {
+        "page": 4,
+        "section": "Results",
+        "paragraph": 2,
+        "table_or_figure": null,
+        "char_start": 172,
+        "char_end": 260
+      },
+      "quote": "Learners attributed their persistence to the immediate feedback of the tutoring chatbot.",
+      "quote_hash": "4f6d24d3a7987e180be7e60421b010021548259735c97a0e3d473345b10fc49f",
+      "quote_hash_verified": true,
+      "reviewer_ids": [
+        "rev_fx_1"
+      ],
+      "consensus_value_match": "match"
+    },
+    {
+      "evidence_id": "E:1aa646d88e35f51b9203",
+      "study_id": "paper_fx_2",
+      "field_id": "preset_standard_slr_main_findings",
+      "finding_ids": [
+        "F:paper_fx_2:preset_standard_slr_main_findings"
+      ],
+      "document_id": "md_fx_2",
+      "source_revision": "md_fx_2:rev1",
+      "source_hash": "23bf6e882a1a0c6f04f45e68e7ad69b1ee87b59c28a9377c4485f53188642afa",
+      "source_location": {
+        "page": 7,
+        "section": "Results",
+        "paragraph": 1,
+        "table_or_figure": null,
+        "char_start": 64,
+        "char_end": 168
+      },
+      "quote": "Fixture study B found no significant change in course completion after rule-based hints were introduced.",
+      "quote_hash": "1ff40ada9a6cf832b97a7b5e19c35db9b5cabdb1e1a7428d55bc568c56bbeefd",
+      "quote_hash_verified": true,
+      "reviewer_ids": [
+        "rev_fx_1"
+      ],
+      "consensus_value_match": "match"
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "theme_fx_1",
+      "origin": "researcher_theme",
+      "title": "Chatbot tutoring and completion",
+      "description": "Chatbot tutoring is associated with higher course completion in some settings.",
+      "research_question_id": "rq_fx_1",
+      "items": [
+        {
+          "item_id": "item_fx_1",
+          "study_id": "paper_fx_1",
+          "finding_summary": "Study A reports higher completion with chatbot tutoring.",
+          "excerpt": "higher course completion in the chatbot tutoring group",
+          "excerpt_evidence_ids": [
+            "E:3e05e9ff866974d846d5"
+          ],
+          "known_study": true
+        },
+        {
+          "item_id": "item_fx_2",
+          "study_id": "paper_fx_2",
+          "finding_summary": "Study B reports no significant change.",
+          "excerpt": "",
+          "excerpt_evidence_ids": [],
+          "known_study": true
+        }
+      ]
+    },
+    {
+      "claim_id": "theme_fx_2",
+      "origin": "researcher_theme",
+      "title": "Feedback as a driver",
+      "description": null,
+      "research_question_id": null,
+      "items": [
+        {
+          "item_id": "item_fx_3",
+          "study_id": "paper_fx_1",
+          "finding_summary": "Learners credit immediate feedback.",
+          "excerpt": "",
+          "excerpt_evidence_ids": [],
+          "known_study": true
+        },
+        {
+          "item_id": "item_fx_4",
+          "study_id": "paper_missing",
+          "finding_summary": "Cites a paper that is not included.",
+          "excerpt": "",
+          "excerpt_evidence_ids": [],
+          "known_study": false
+        }
+      ]
+    }
+  ],
+  "quality": [
+    {
+      "study_id": "paper_fx_1",
+      "status": "RESOLVED",
+      "final_decision": "HIGH",
+      "final_score": 3.5,
+      "method": "MANUAL",
+      "resolved_by": "owner_fx",
+      "resolved_at": "2026-09-30T00:00:00.000Z",
+      "resolution_notes": "Clear design.",
+      "assessments": [
+        {
+          "reviewer_id": "rev_fx_1",
+          "total_score": 3.5,
+          "max_score": 4,
+          "notes": null,
+          "criterion_scores": [
+            {
+              "criterion_id": "qc1",
+              "score": 1,
+              "comment": "Aims are explicit."
+            }
+          ],
+          "updated_at": null
+        }
+      ]
+    },
+    {
+      "study_id": "paper_fx_2",
+      "status": "RESOLVED",
+      "final_decision": "LOW",
+      "final_score": 1.5,
+      "method": "AUTO",
+      "resolved_by": "owner_fx",
+      "resolved_at": "2026-09-30T00:00:00.000Z",
+      "resolution_notes": null,
+      "assessments": [
+        {
+          "reviewer_id": "rev_fx_2",
+          "total_score": 1.5,
+          "max_score": 4,
+          "notes": null,
+          "criterion_scores": [],
+          "updated_at": null
+        }
+      ]
+    },
+    {
+      "study_id": "paper_fx_3",
+      "status": "NOT_ASSESSED",
+      "final_decision": null,
+      "final_score": null,
+      "method": null,
+      "resolved_by": null,
+      "resolved_at": null,
+      "resolution_notes": null,
+      "assessments": []
+    }
+  ],
+  "quality_instruments": [
+    {
+      "strategy_id": "project_fx__strategy",
+      "description": "Fixture checklist",
+      "criteria": [
+        {
+          "criterion_id": "qc1",
+          "checklist_id": "project_fx__strategy__default",
+          "checklist_name": "Default",
+          "question": "Are the aims clear?",
+          "weight": 1
+        }
+      ]
+    }
+  ],
+  "extraction_decisions": [
+    {
+      "decision_id": "X:paper_fx_2:cf_fx_1",
+      "study_id": "paper_fx_2",
+      "field_id": "fld_effect_direction",
+      "kind": "VALUE_DISAGREEMENT",
+      "status": "RESOLVED",
+      "reason": "Reviewers read the significance test differently.",
+      "reviewer_values": [
+        "{\"optionId\":\"opt_none\"}",
+        "{\"optionId\":\"opt_negative\"}"
+      ],
+      "resolution": "{\"optionId\":\"opt_none\"}"
+    }
+  ],
+  "field_roles": [
+    {
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_study_type",
+      "field_name": "Study type",
+      "section_name": "Study design",
+      "field_type": 4,
+      "role": "study_design",
+      "source": "preset",
+      "options": [
+        {
+          "option_id": "opt_experiment",
+          "label": "Experiment"
+        },
+        {
+          "option_id": "opt_case",
+          "label": "Case study"
+        },
+        {
+          "option_id": "opt_survey",
+          "label": "Survey"
+        }
+      ]
+    },
+    {
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_population_context",
+      "field_name": "Population / context",
+      "section_name": "Study design",
+      "field_type": 0,
+      "role": "population_context",
+      "source": "preset",
+      "options": []
+    },
+    {
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "fld_intervention",
+      "field_name": "Intervention",
+      "section_name": "Study design",
+      "field_type": 0,
+      "role": "intervention",
+      "source": "name_heuristic",
+      "options": []
+    },
+    {
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_main_findings",
+      "field_name": "Main findings",
+      "section_name": "Results",
+      "field_type": 0,
+      "role": "finding",
+      "source": "preset",
+      "options": []
+    },
+    {
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_outcomes_metrics",
+      "field_name": "Outcomes / metrics",
+      "section_name": "Results",
+      "field_type": 0,
+      "role": "outcome",
+      "source": "preset",
+      "options": []
+    },
+    {
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "fld_effect_direction",
+      "field_name": "Effect direction",
+      "section_name": "Results",
+      "field_type": 4,
+      "role": "effect_direction",
+      "source": "name_heuristic",
+      "options": [
+        {
+          "option_id": "opt_positive",
+          "label": "Positive"
+        },
+        {
+          "option_id": "opt_negative",
+          "label": "Negative"
+        },
+        {
+          "option_id": "opt_none",
+          "label": "No effect"
+        }
+      ]
+    },
+    {
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "preset_standard_slr_limitations",
+      "field_name": "Limitations / threats",
+      "section_name": "Results",
+      "field_type": 0,
+      "role": "limitation",
+      "source": "preset",
+      "options": []
+    },
+    {
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "fld_mechanism",
+      "field_name": "Proposed mechanism",
+      "section_name": "Results",
+      "field_type": 0,
+      "role": "mechanism",
+      "source": "name_heuristic",
+      "options": []
+    },
+    {
+      "template_id": "tpl_fx",
+      "template_version": 1,
+      "field_id": "fld_reviewer_notes",
+      "field_name": "Reviewer notes",
+      "section_name": "Results",
+      "field_type": 0,
+      "role": null,
+      "source": "unmapped",
+      "options": []
+    }
+  ],
+  "issues": [
+    {
+      "code": "EXTRACTION_NOT_COMPLETED",
+      "message": "Included study has no completed extraction consensus",
+      "study_id": "paper_fx_3"
+    },
+    {
+      "code": "THEME_ITEM_UNKNOWN_STUDY",
+      "message": "Theme cites paper paper_missing, which is not an included study",
+      "claim_id": "theme_fx_2"
+    }
+  ],
+  "corpus_hash": "2e01c72b8aab66747b23fb1d470f1312f273d1ef836024d0709ad614b8256c6f",
+  "built_at": "2026-10-01T00:00:00.000Z"
+}

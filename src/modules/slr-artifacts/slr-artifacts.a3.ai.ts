@@ -61,7 +61,8 @@ function promptInput(context: GenerationContext) {
       claim_id: claim.claim_id,
       title: claim.title,
       description: claim.description,
-      items: claim.items.map((item) => ({ study_id: item.study_id, finding_summary: item.finding_summary })),
+      // Only citations that resolved to a reported value; researcher notes are data, not source text.
+      cited_values: index.supportingItems(claim).map((item) => ({ finding_id: item.finding_id, study_id: item.study_id, researcher_notes: item.notes })),
     })),
   };
 }
