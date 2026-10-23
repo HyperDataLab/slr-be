@@ -106,6 +106,51 @@ describe('A3 in the bundle', () => {
     expect(A3.research_question).toBe('Does chatbot tutoring change course completion?');
   });
 
+  it('uses the cited values as RA premises, reusing a finding node only for the same finding_id', async () => {
+    const { artifacts: { A3 } } = await generate();
+    const byId = new Map(A3.nodes.map((node) => [node.node_id, node]));
+    const findingNodeOf = (findingId: string) => A3.nodes.find((node) => node.type === 'I' && node.content_kind === 'finding'
+      && node.provenance.some((item) => item.finding_id === findingId))!;
+    const premisesOf = (claimId: string) => {
+      const ra = A3.nodes.find((node) => node.type === 'S' && node.extensions?.claim_id === claimId)!;
+      return A3.edges.filter((edge) => edge.target === ra.node_id && edge.role === 'premise').map((edge) => byId.get(edge.source)!);
+    };
+
+    const themeOne = premisesOf('theme_fx_1');
+    expect(themeOne.map((node) => node.node_id)).toEqual([
+      findingNodeOf(`F:paper_fx_1:${FIELDS.findings}`).node_id,
+      findingNodeOf(`F:paper_fx_2:${FIELDS.findings}`).node_id,
+    ]);
+    // The mechanism is not a reported finding, so it is a premise node of its own with paper provenance.
+    const [mechanism] = premisesOf('theme_fx_2');
+    expect(mechanism).toMatchObject({ type: 'I', content_kind: 'premise', content: 'Immediate feedback' });
+    expect(mechanism.type === 'I' && mechanism.provenance[0]).toMatchObject({
+      source_type: 'paper', study_id: 'paper_fx_1', finding_id: `F:paper_fx_1:${FIELDS.mechanism}`, document_id: 'md_fx_1',
+    });
+    expect(A3.extensions!.omitted_items).toEqual([
+      { claim_id: 'theme_fx_2', item_id: 'ev_fx_4', link_status: 'unresolved', reason: 'study_not_included', finding_id: null },
+      { claim_id: 'theme_fx_2', item_id: 'ev_fx_5', link_status: 'resolved_not_reported', reason: 'not_reported', finding_id: `F:paper_fx_2:${FIELDS.limitations}` },
+    ]);
+    const ra = A3.nodes.find((node) => node.type === 'S' && node.extensions?.claim_id === 'theme_fx_1')!;
+    expect(ra.extensions!.cited_items).toEqual([
+      { item_id: 'ev_fx_1', finding_id: `F:paper_fx_1:${FIELDS.findings}`, notes: 'Study A reports higher completion with chatbot tutoring.', value_drift: 'unchanged' },
+      { item_id: 'ev_fx_2', finding_id: `F:paper_fx_2:${FIELDS.findings}`, notes: 'Study B reports no significant change.', value_drift: 'unchanged' },
+    ]);
+    expect(A3.metadata!.validation!.layer_b.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
+  });
+
+  it('never merges findings whose text is equal but whose identity differs', async () => {
+    const source = fixtureSource();
+    (source.papers[1].consensus!.values as Record<string, unknown>)[FIELDS.findings] = 'Higher course completion with chatbot tutoring than with no tutoring.';
+    const corpus = buildArtifactCorpus(source, { builtAt: BUILT_AT });
+    const { artifacts: { A3 } } = await generateArtifactBundle({
+      corpus, runId: RUN_ID, generatedAt: BUILT_AT, options: DEFAULT_GENERATION_OPTIONS, traceability: traceability(),
+    });
+    const ra = A3.nodes.find((node) => node.type === 'S' && node.extensions?.claim_id === 'theme_fx_1')!;
+    const premises = A3.edges.filter((edge) => edge.target === ra.node_id && edge.role === 'premise').map((edge) => edge.source);
+    expect(new Set(premises).size).toBe(2);
+  });
+
   it('keeps an invalid AI graph as it is and marks it invalid', async () => {
     const bundle = await generate({ a3Mode: 'ai' }, {
       a3Generator: {
@@ -138,7 +183,30 @@ describe('A1, A2, A4, A5 and A6', () => {
     expect(A1.rows[0].citations.map((citation) => citation.title)).toEqual(['Fixture study A', 'Fixture study B']);
     expect(A1.rows[0].outcomes.map((ref) => ref.finding_id)).toContain(`F:paper_fx_1:${FIELDS.outcome}`);
     expect(A1.unsynthesized_findings).toEqual([]);
-    expect(A1.metadata.limitations.join(' ')).toContain('1 theme evidence item(s)');
+  });
+
+  it('A1 shows the exact cited values and keeps unreported and unresolved citations apart', async () => {
+    const { artifacts: { A1 } } = await generate();
+    const [first, second] = A1.rows;
+    expect(first.supporting_findings.map((item) => [item.item_id, item.cited_finding.finding_id, item.value_drift])).toEqual([
+      ['ev_fx_1', `F:paper_fx_1:${FIELDS.findings}`, 'unchanged'],
+      ['ev_fx_2', `F:paper_fx_2:${FIELDS.findings}`, 'unchanged'],
+    ]);
+    // The researcher's note, the stored snapshot and the current value stay separate fields.
+    expect(first.supporting_findings[0]).toMatchObject({
+      notes: 'Study A reports higher completion with chatbot tutoring.',
+      cited_snapshot: { paper_id: 'paper_fx_1', field_id: FIELDS.findings },
+      cited_finding: { text: 'Higher course completion with chatbot tutoring than with no tutoring.' },
+    });
+    expect(second.supporting_findings.map((item) => item.cited_finding.finding_id)).toEqual([`F:paper_fx_1:${FIELDS.mechanism}`]);
+    expect(second.not_reported_items).toEqual([expect.objectContaining({
+      item_id: 'ev_fx_5', study_id: 'paper_fx_2', cited_finding: expect.objectContaining({ is_not_reported: true }),
+    })]);
+    expect(second.unresolved_items).toEqual([expect.objectContaining({
+      item_id: 'ev_fx_4', unresolved_reason: 'study_not_included', study_id: null, cited_snapshot: expect.objectContaining({ paper_id: 'paper_missing' }),
+    })]);
+    expect(second.study_ids).toEqual(['paper_fx_1']);
+    expect(A1.metadata.limitations.join(' ')).toContain('1 citation(s) do not resolve');
   });
 
   it('A2 classifies studies by select fields and counts years for every included study', async () => {

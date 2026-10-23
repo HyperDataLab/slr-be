@@ -1,6 +1,5 @@
 import { A3_SCHEMA_ID } from './slr-artifacts.a3.validation.js';
 import { artifactBase, type GenerationContext } from './slr-artifacts.context.js';
-import { MIN_EXCERPT_MATCH_LENGTH } from './slr-artifacts.corpus.js';
 import {
   SLR_ARTIFACT_SCHEMA_VERSION,
   SLR_GENERATOR_VERSION,
@@ -52,19 +51,18 @@ function synthesisRules(context: GenerationContext, a8Axes: { rows: unknown; col
       parameters: { explicit_field_roles: options.fieldRoles ?? {} },
     },
     {
-      rule_id: 'corpus.theme_excerpt_match',
+      rule_id: 'corpus.theme_evidence_link',
       artifact_type: 'A10',
-      description: 'A researcher theme excerpt is tied to evidence only when it is a verbatim substring of an evidence quote of the same study.',
-      parameters: { min_excerpt_length: MIN_EXCERPT_MATCH_LENGTH },
+      description: 'Theme evidence is read from synthesisThemes/{themeId}/evidence. Its extractedDataValueId is matched against the ids buildSourceValueId gives every (study, field) pair of the corpus, never split. Statuses: resolved, resolved_not_reported (kept, never support), unresolved (with a reason). Duplicates within a theme keep the earliest citation. The cited snapshot is kept for audit and never used as the current value; value_drift compares it with the current value on typed fields. Evidence embedded in theme documents is ignored.',
     },
-    { rule_id: 'A1.theme_rows', artifact_type: 'A1', description: 'One row per researcher synthesis theme; supporting findings are the theme evidence items plus the extracted findings of the cited studies.' },
+    { rule_id: 'A1.theme_rows', artifact_type: 'A1', description: 'One row per researcher synthesis theme; supporting findings are the resolved values the theme cites. Citations of unreported values and unresolved citations are listed apart.' },
     { rule_id: 'A2.dimensions', artifact_type: 'A2', description: 'Every select field, and fields mapped to study_design or topic, is a classification dimension.' },
     {
       rule_id: 'A3.generation',
       artifact_type: 'A3',
       description: options.a3Mode === 'ai'
         ? 'A language model proposed the graph from the corpus; only the envelope was set afterwards.'
-        : 'Reported findings become finding I-nodes; each researcher theme becomes an RA from its evidence items to the theme claim. No CA or PA is generated.',
+        : 'Reported findings become finding I-nodes; each researcher theme becomes an RA from the reported values it cites to the theme claim. A cited reported finding is the same node as that finding (same finding_id). No CA or PA is generated.',
       parameters: { mode: options.a3Mode, research_question_id: options.researchQuestionId ?? null },
     },
     {

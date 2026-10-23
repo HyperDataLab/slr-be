@@ -285,7 +285,7 @@ export function buildA9(context: GenerationContext, related: { a1: A1Artifact; a
       },
       proposed_question: { text: `Is the claim "${row.synthesis_group.title}" replicated beyond its single supporting study?`, origin: 'template' },
       rationale: 'A claim supported by one study cannot be generalized without replication.',
-      supporting_evidence: { study_ids: row.study_ids, finding_ids: row.supporting_findings.flatMap((item) => item.extracted_findings.map((finding) => finding.finding_id)) },
+      supporting_evidence: { study_ids: row.study_ids, finding_ids: row.supporting_findings.map((item) => item.cited_finding.finding_id) },
       priority: 'medium',
       priority_rationale: 'Replication would strengthen an existing synthesis claim.',
       feasibility: { rating: null, rationale: FEASIBILITY_NOTE, indicators: { supporting_studies: 1 } },

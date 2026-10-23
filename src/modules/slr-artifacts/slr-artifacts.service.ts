@@ -10,7 +10,7 @@ import { extractionData } from '../data-extraction/extraction.workflow.shared.js
 import { hydratePaper } from '../papers/paper-assets.js';
 import { A3AiGenerator } from './slr-artifacts.a3.ai.js';
 import { validateA3 } from './slr-artifacts.a3.validation.js';
-import { buildArtifactCorpus, type CorpusPaperSource, type CorpusSourceData } from './slr-artifacts.corpus.js';
+import { buildArtifactCorpus, readStoredCorpus, type CorpusPaperSource, type CorpusSourceData } from './slr-artifacts.corpus.js';
 import { generateArtifactBundle, type A3Generator } from './slr-artifacts.generate.js';
 import type { PreviousRunSummary, TraceabilitySource } from './slr-artifacts.traceability.js';
 import {
@@ -151,7 +151,15 @@ export class SlrArtifactsService {
       project: extractionData(projectSnapshot.data()),
       protocol: protocolSnapshot.exists ? extractionData(protocolSnapshot.data()) : null,
       papers: await Promise.all(paperSnapshot.docs.map((document) => this.loadPaper(projectId, document.id, extractionData(document.data())))),
-      themes: themeSnapshot.docs.map((document) => ({ id: document.id, data: extractionData(document.data()) })),
+      // Synthesis stores theme evidence in a subcollection, one document per cited extracted value.
+      themes: await Promise.all(themeSnapshot.docs.map(async (document) => {
+        const evidence = await projectRef.collection('synthesisThemes').doc(document.id).collection('evidence').get();
+        return {
+          id: document.id,
+          data: extractionData(document.data()),
+          evidence: evidence.docs.map((item) => ({ id: item.id, data: extractionData(item.data()) })),
+        };
+      })),
       qualityStrategies: strategySnapshot.docs.map((document) => ({ id: document.id, data: extractionData(document.data()) })),
     };
   }
@@ -361,8 +369,9 @@ export class SlrArtifactsService {
 
   /** Validates a researcher-edited or external A3 graph against a stored run's corpus, or the live corpus. */
   async validateA3Graph(projectId: string, graph: unknown, runId?: string): Promise<ValidationReport> {
+    // Snapshots of earlier corpus versions stay readable, so runs stored before v2 can still be validated.
     const corpus = runId
-      ? await this.readPayload(projectId, runId, 'corpus') as SlrArtifactCorpus
+      ? readStoredCorpus(await this.readPayload(projectId, runId, 'corpus'))
       : await this.buildCorpus(projectId);
     return validateA3(graph, corpus);
   }

@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { normalizeExtractionTemplate } from '../../../src/modules/data-extraction/extraction.persistence.js';
 import type { ExtractionField } from '../../../src/modules/data-extraction/extraction.types.js';
 import type { CorpusSourceData } from '../../../src/modules/slr-artifacts/slr-artifacts.corpus.js';
+import { buildSourceValueId } from '../../../src/modules/synthesis/synthesis-ids.js';
 
 export const PROJECT_ID = 'project_fx';
 export const BUILT_AT = '2026-10-01T00:00:00.000Z';
@@ -118,6 +119,46 @@ const P2_VALUES = {
   [FIELDS.limitations]: { isNotReported: true },
 };
 
+type Typed = { stringValue?: string | null; numericValue?: number | null; booleanValue?: boolean | null; optionId?: string | null; displayValue: string };
+
+/**
+ * One theme evidence document as `SynthesisService.addEvidence` stores it: the cited value's id, the
+ * researcher's note, and a snapshot of the value at citation time.
+ */
+export function themeEvidence(
+  id: string,
+  cited: { paperId: string; paperTitle: string; fieldId: string; fieldName: string; value: Typed },
+  notes: string | null,
+  createdAt: string,
+) {
+  const extractedDataValueId = buildSourceValueId(cited.paperId, cited.fieldId);
+  return {
+    id,
+    data: {
+      extractedDataValueId,
+      notes,
+      source: {
+        stringValue: null, numericValue: null, booleanValue: null, optionId: null, ...cited.value,
+        extractedDataValueId,
+        paperId: cited.paperId,
+        paperTitle: cited.paperTitle,
+        fieldId: cited.fieldId,
+        fieldName: cited.fieldName,
+        qaScore: null,
+        isHighQuality: false,
+      },
+      createdById: 'owner_fx',
+      createdAt,
+      modifiedAt: createdAt,
+    },
+  };
+}
+
+const theme = (name: string, extra: Record<string, unknown> = {}) => ({
+  projectId: PROJECT_ID, name, description: null, colorCode: null, researchQuestionId: null,
+  createdById: 'owner_fx', createdAt: NOW, modifiedAt: NOW, ...extra,
+});
+
 /** A fresh copy of the fixture source data, so tests can change it freely. */
 export function fixtureSource(): CorpusSourceData {
   const p1Finding = evidence('paper_fx_1', FIELDS.findings, QUOTES.p1Finding, 1, 4);
@@ -186,25 +227,40 @@ export function fixtureSource(): CorpusSourceData {
     themes: [
       {
         id: 'theme_fx_1',
-        data: {
-          title: 'Chatbot tutoring and completion',
+        data: theme('Chatbot tutoring and completion', {
           description: 'Chatbot tutoring is associated with higher course completion in some settings.',
           researchQuestionId: 'rq_fx_1',
-          evidence: [
-            { id: 'item_fx_1', paperId: 'paper_fx_1', excerpt: 'higher course completion in the chatbot tutoring group', findingSummary: 'Study A reports higher completion with chatbot tutoring.' },
-            { id: 'item_fx_2', paperId: 'paper_fx_2', excerpt: '', findingSummary: 'Study B reports no significant change.' },
-          ],
-        },
+        }),
+        evidence: [
+          themeEvidence('ev_fx_1', {
+            paperId: 'paper_fx_1', paperTitle: 'Fixture study A', fieldId: FIELDS.findings, fieldName: 'Main findings',
+            value: { stringValue: P1_VALUES[FIELDS.findings] as string, displayValue: P1_VALUES[FIELDS.findings] as string },
+          }, 'Study A reports higher completion with chatbot tutoring.', '2026-09-29T10:00:00.000Z'),
+          themeEvidence('ev_fx_2', {
+            paperId: 'paper_fx_2', paperTitle: 'Fixture study B', fieldId: FIELDS.findings, fieldName: 'Main findings',
+            value: { stringValue: P2_VALUES[FIELDS.findings] as string, displayValue: P2_VALUES[FIELDS.findings] as string },
+          }, 'Study B reports no significant change.', '2026-09-29T10:05:00.000Z'),
+        ],
       },
       {
         id: 'theme_fx_2',
-        data: {
-          title: 'Feedback as a driver',
-          evidence: [
-            { id: 'item_fx_3', paperId: 'paper_fx_1', excerpt: '', findingSummary: 'Learners credit immediate feedback.' },
-            { id: 'item_fx_4', paperId: 'paper_missing', excerpt: '', findingSummary: 'Cites a paper that is not included.' },
-          ],
-        },
+        data: theme('Feedback as a driver'),
+        evidence: [
+          themeEvidence('ev_fx_3', {
+            paperId: 'paper_fx_1', paperTitle: 'Fixture study A', fieldId: FIELDS.mechanism, fieldName: 'Proposed mechanism',
+            value: { stringValue: 'Immediate feedback', displayValue: 'Immediate feedback' },
+          }, 'Learners credit immediate feedback.', '2026-09-29T11:00:00.000Z'),
+          // Cites a paper that is not an included study.
+          themeEvidence('ev_fx_4', {
+            paperId: 'paper_missing', paperTitle: 'Fixture study outside the review', fieldId: FIELDS.findings, fieldName: 'Main findings',
+            value: { stringValue: 'A finding of an excluded fixture study.', displayValue: 'A finding of an excluded fixture study.' },
+          }, null, '2026-09-29T11:05:00.000Z'),
+          // Cites a value the study does not report.
+          themeEvidence('ev_fx_5', {
+            paperId: 'paper_fx_2', paperTitle: 'Fixture study B', fieldId: FIELDS.limitations, fieldName: 'Limitations / threats',
+            value: { displayValue: 'Not reported' },
+          }, 'Study B gives no limitations.', '2026-09-29T11:10:00.000Z'),
+        ],
       },
     ],
     qualityStrategies: [{
