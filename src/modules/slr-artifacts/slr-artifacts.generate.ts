@@ -1,4 +1,4 @@
-import { buildDeterministicA3 } from './slr-artifacts.a3.builder.js';
+import { buildDeterministicA3 } from './slr-artifacts.a3.js';
 import { buildA7, buildA9 } from './slr-artifacts.analysis.js';
 import { createGenerationContext, type GenerationContext } from './slr-artifacts.context.js';
 import { buildA1, buildA2, buildA4, buildA5, buildA6, buildA8 } from './slr-artifacts.generators.js';
