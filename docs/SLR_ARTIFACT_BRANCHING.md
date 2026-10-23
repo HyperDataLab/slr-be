@@ -1,4 +1,4 @@
-# SLR artifacts: branch and dependency report
+﻿# SLR artifacts: branch and dependency report
 
 ## Shared foundation
 
@@ -20,15 +20,17 @@ Each A branch is present in both repositories, tracks the corresponding `origin/
 | A1 | `thuy/feat/slr-a1-knowledge-synthesis-matrix` | Foundation | Shared corpus, types, provenance |
 | A2 | `thuy/feat/slr-a2-research-landscape-taxonomy` | A1 | Shared corpus, types |
 | A3 | `thuy/feat/slr-a3-scientific-argument-graph` | A2 | Shared corpus, provenance, A3 validation foundation |
-| A4 | `thuy/feat/slr-a4-evidence-quality-confidence` | A3 | Shared corpus, types |
-| A5 | `thuy/feat/slr-a5-context-conditions-outcomes` | A4 | Shared corpus, types |
-| A6 | `thuy/feat/slr-a6-mechanism-moderator-map` | A5 | Shared corpus, types |
-| A8 | `thuy/feat/slr-a8-evidence-gap-map` | A6 | Shared corpus, types |
+| A4 | `thuy/feat/slr-a4-evidence-quality-confidence` | A3 | Shared corpus, types, A2 `LabelGroups` helper |
+| A5 | `thuy/feat/slr-a5-context-conditions-outcomes` | A4 | Shared corpus, types, A2 `LabelGroups` helper |
+| A6 | `thuy/feat/slr-a6-mechanism-moderator-map` | A5 | Shared corpus, types, A2 `LabelGroups` helper |
+| A8 | `thuy/feat/slr-a8-evidence-gap-map` | A6 | Shared corpus, types, A2 `LabelGroups` helper |
 | A7 | `thuy/feat/slr-a7-contradiction-uncertainty` | A8 | A3, A4, shared corpus |
 | A9 | `thuy/feat/slr-a9-research-agenda` | A7 | A1, A4, A7, A8 |
 | A10 | `thuy/feat/slr-a10-traceability-reproducibility` | A9 | A1-A9, traceability foundation |
 
 Review/merge order: A1, A2, A3, A4, A5, A6, A8, A7, A9, A10. A7, A9, and A10 must be reviewed with their dependencies present. The branches are stacked and are not independently mergeable into `dev` before their base branches.
+
+`LabelGroups` is introduced once by A2 and shared by A2, A4, A5, A6, and A8. The later builders import that helper from the A2 base in the stack; they do not carry duplicate grouping implementations.
 
 ## Verification
 
