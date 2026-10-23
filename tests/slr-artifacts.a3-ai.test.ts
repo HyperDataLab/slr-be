@@ -89,4 +89,12 @@ describe('A3 AI generator', () => {
     expect(prompt).toContain('"attacked_scheme":{"source":["CA"],"target":["RA"]}');
     expect(prompt).not.toContain('Fixture study C');
   });
+
+  it('passes only the reported values each theme cites, with researcher notes kept as notes', () => {
+    const prompt = buildA3Prompt(context());
+    expect(prompt).toContain('"cited_values":[{"finding_id":"F:paper_fx_1:preset_standard_slr_main_findings","study_id":"paper_fx_1","researcher_notes":"Study A reports higher completion with chatbot tutoring."}');
+    // The theme cites an unreported limitation and a paper outside the review; neither reaches the model.
+    expect(prompt).not.toContain('F:paper_fx_2:preset_standard_slr_limitations');
+    expect(prompt).not.toContain('paper_missing');
+  });
 });
