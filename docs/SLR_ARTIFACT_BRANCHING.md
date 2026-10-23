@@ -1,37 +1,52 @@
-# SLR artifact dependency and branch plan
+# SLR artifact branch status and safe split plan
 
-## Current Git state
+## Git audit
 
-The complete A1–A10 backend implementation was introduced together in `f3d6025` on `thuy/feat/slr-artifacts-aif-task`. That branch was merged to `dev` by PR #91 (`725f812`). The branch remains the historical source reference.
+The requested artifact branches do not exist in either repository. Refreshed remote refs showed no `origin/thuy/feat/slr-a1-*` through `origin/thuy/feat/slr-a10-*` branches.
 
-The ten requested artifact branches do not exist in the audited repository. Creating them from current `dev` would give each branch all ten artifacts as inherited code. Creating them from the pre-implementation base would require extracting code from the shared `slr-artifacts.generators.ts`, shared artifact types, and one run/API orchestrator. Empty branches or cherry-picks of the same monolithic commit would misstate independence, so no placeholder branches were created.
+The backend implementation entered the shared history in one monolithic commit, `f3d6025295a66a5f03360ed07e0909eae171411f`, then was merged to `dev` by PR #91 at `725f812`. The current shared backend base is `origin/dev` at `725f812`. The frontend artifact workspace is still on the pushed aggregate branch `thuy/feat/slr-artifacts-aif-task` at `1b9afa3`; the shared frontend base is `origin/dev` at `11f2e0d`.
+
+The existing aggregate branches and commits are preserved. No requested A1-A10 branch was created: pointing ten empty refs at `dev` would not create artifact-specific work, and copying the aggregate implementation to each branch would duplicate code. Reconstructing ten original feature branches from the already merged backend commit would require splitting shared types, orchestration, tests, and frontend workspace changes; it cannot be done by moving the existing commits without rewriting shared history.
 
 ## Shared foundation
 
-The implementation has one shared corpus and one provenance model. `slr-artifacts.corpus.ts` builds the corpus from included, non-duplicate studies, completed consensus values, reviewer evidence, quality assessments, synthesis themes, and their evidence subcollections. `slr-artifacts.types.ts`, `slr-artifacts.utils.ts`, `slr-artifacts.context.ts`, field-role resolution, and traceability are shared. `slr-artifacts.service.ts` owns run persistence, chunk integrity, review state, and the project-scoped API.
+Use the existing `dev` branch as the shared foundation. It contains one corpus builder, provenance model, A3 validator, shared types, persistence service, and project API. The artifact branches must consume these shared services rather than duplicate them.
 
-## Dependency graph
+The current integrated backend already generates all ten artifacts from the shared corpus. Consequently, any new branch based on current `dev` can only add a forward refactor or artifact-specific improvement; it cannot truthfully claim that its existing generator implementation was introduced by that branch.
+
+## Requested branch names, dependencies, and current status
+
+| Artifact branch | Base for a future split | Depends on | Commit | Push | Test status |
+|---|---|---|---|---|---|
+| `thuy/feat/slr-a1-knowledge-synthesis-matrix` | `origin/dev` (`725f812`) | shared corpus, types, provenance | Not created | N/A | Not run on this branch; current coverage: `tests/slr-artifacts.generators.test.ts`, `tests/slr-artifacts.theme-evidence.test.ts` |
+| `thuy/feat/slr-a2-research-landscape-taxonomy` | `origin/dev` (`725f812`) | shared corpus, types | Not created | N/A | Not run on this branch; current coverage: `tests/slr-artifacts.generators.test.ts` |
+| `thuy/feat/slr-a3-scientific-argument-graph` | `origin/dev` (`725f812`) | shared corpus, provenance, A3 validation foundation | Not created | N/A | Not run on this branch; current coverage: `tests/slr-artifacts.a3-validation.test.ts`, `tests/slr-artifacts.a3-ai.test.ts` |
+| `thuy/feat/slr-a4-evidence-quality-confidence` | `origin/dev` (`725f812`) | shared corpus, types | Not created | N/A | Not run on this branch; current coverage: `tests/slr-artifacts.generators.test.ts` |
+| `thuy/feat/slr-a5-context-conditions-outcomes` | `origin/dev` (`725f812`) | shared corpus, types | Not created | N/A | Not run on this branch; current coverage: `tests/slr-artifacts.generators.test.ts` |
+| `thuy/feat/slr-a6-mechanism-moderator-map` | `origin/dev` (`725f812`) | shared corpus, types | Not created | N/A | Not run on this branch; current coverage: `tests/slr-artifacts.generators.test.ts` |
+| `thuy/feat/slr-a7-contradiction-uncertainty` | `origin/dev` (`725f812`) | A3, A4, shared corpus | Not created | N/A | Not run on this branch; current coverage: `tests/slr-artifacts.generators.test.ts` |
+| `thuy/feat/slr-a8-evidence-gap-map` | `origin/dev` (`725f812`) | shared corpus, types | Not created | N/A | Not run on this branch; current coverage: `tests/slr-artifacts.generators.test.ts` |
+| `thuy/feat/slr-a9-research-agenda` | `origin/dev` (`725f812`) | A1, A4, A7, A8 | Not created | N/A | Not run on this branch; current coverage: `tests/slr-artifacts.generators.test.ts` |
+| `thuy/feat/slr-a10-traceability-reproducibility` | `origin/dev` (`725f812`) | A1-A9, traceability foundation | Not created | N/A | Not run on this branch; current coverage: `tests/slr-artifacts.generators.test.ts`, `tests/slr-artifacts.service.test.ts` |
+
+The frontend task branch is based on its existing aggregate commit and is not a replacement for these ten backend branches. Its current artifact UI test is `src/pages/reviewProcess/synthesisExecution/SlrArtifactsWorkspace.test.tsx`.
+
+## Dependency graph and proposed merge order
 
 ```text
-Foundation: corpus + ids/provenance + shared types/roles + persistence/API
-  ├── A1  synthesis matrix
-  ├── A2  research landscape and taxonomy
-  ├── A3  argument graph (also uses the corpus provenance and validator)
-  ├── A4  quality and confidence
-  ├── A5  context, conditions, outcomes
-  ├── A6  mechanisms and moderators
-  └── A8  evidence gap map
-       A3 + A4 ──> A7 contradiction and uncertainty
-  A1 + A4 + A7 + A8 ──> A9 research agenda
-  A1–A9 + traceability foundation ──> A10 reproducibility package
+origin/dev: shared corpus + provenance + validation + persistence + API
+  ├── A1
+  ├── A2
+  ├── A3
+  ├── A4
+  ├── A5
+  ├── A6
+  └── A8
+       A3 + A4 ──> A7
+  A1 + A4 + A7 + A8 ──> A9
+  A1-A9 + traceability foundation ──> A10
 ```
 
-## Safe merge sequence for a future extraction
+Suggested review order: A1, A2, A3, A4, A5, A6, A8, A7, A9, A10. A7, A9, and A10 must not be represented as independently mergeable until their dependencies are present.
 
-1. Extract shared corpus, identifiers, provenance, types, persistence, and routes into a foundation change.
-2. Merge A1, A2, A3, A4, A5, A6, and A8 after the foundation; these can then be reviewed independently.
-3. Merge A7 after A3 and A4.
-4. Merge A9 after A1, A4, A7, and A8.
-5. Merge A10 after A1–A9 and the traceability foundation.
-
-Until that code extraction is authored and reviewed, the merged `dev` implementation remains the single integration source. Do not describe the requested A1–A10 branches as independent of the shared foundation.
+To create real artifact-specific branches without rewriting existing history, first prepare a reviewable forward refactor on top of `dev`: separate mixed generators and tests by artifact, then split the frontend workspace into a shared shell and artifact-specific views. Branches can then contain only their own forward changes, with direct dependencies listed above. Until that refactor exists, the correct Git state is to keep the existing integrated implementation and avoid publishing empty or duplicate branches.
