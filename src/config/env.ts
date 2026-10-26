@@ -45,6 +45,11 @@ const envSchema = z.object({
   GROBID_CONSOLIDATE_CITATIONS: z.enum(['0', '1', '2']).default('0'),
   // Background PDF full-text processing (in-process, Firestore-backed job queue)
   PDF_PROCESSING_ENABLED: booleanEnvDefaultTrue,
+  // Keep bibliographic fields inline on paper docs (Firestore = source of truth, Markdown = derived copy).
+  // false = legacy behaviour (bibliography only in the Cloudinary Markdown).
+  PAPER_BIBLIOGRAPHY_INLINE: booleanEnv,
+  // Cloudinary root folder of project paper assets. Changing it orphans existing assets: keep the default unless migrating.
+  CLOUDINARY_PAPER_ROOT: z.string().trim().min(1).default('slr-system/projects'),
   PDF_PROCESSING_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   PDF_PROCESSING_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
   // Batch PDF import must remain above the legacy 10 MB upload cap. A lower

@@ -2,11 +2,12 @@ import axios from 'axios';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db, storage } from '../config/firebase.js';
 import {
-  paperAssetBaseName, paperBibliography, removePaperAsset,
+  bibliographyPatch, paperAssetBaseName, paperBibliography, removePaperAsset,
   uploadPaperMetadata, uploadPaperPair,
 } from '../modules/papers/paper-assets.js';
 import type { Paper } from '../modules/papers/papers.types.js';
 import { enqueuePdfProcessing } from '../modules/pdf-processing/pdf-processing.service.js';
+import { projectPapersPrefix } from '../modules/papers/paper-storage-paths.js';
 
 /** Migrates legacy Firestore bibliography and PDF files to Cloudinary assets. */
 async function readLegacyPdf(paper: Paper): Promise<Buffer> {
@@ -40,7 +41,7 @@ async function main(): Promise<void> {
     for (const doc of papers.docs) {
       const paper = doc.data() as Paper;
       if (paper.metadataFile) {
-        if (!backfillFullText || !paper.pdf?.storagePath?.startsWith(`slr-system/projects/${project.id}/papers/`)
+        if (!backfillFullText || !paper.pdf?.storagePath?.startsWith(projectPapersPrefix(project.id))
           || paper.pdf.fullText?.status === 'COMPLETED'
           || paper.pdf.processingStatus === 'PROCESSING') continue;
         inspected++;
@@ -94,15 +95,7 @@ async function main(): Promise<void> {
               grobidExtracted: paper.pdf?.grobidExtracted || false,
             },
           } : {}),
-          title: FieldValue.delete(),
-          normalizedTitle: FieldValue.delete(),
-          abstract: FieldValue.delete(),
-          authors: FieldValue.delete(),
-          doi: FieldValue.delete(),
-          normalizedDoi: FieldValue.delete(),
-          year: FieldValue.delete(),
-          journal: FieldValue.delete(),
-          source: FieldValue.delete(),
+          ...bibliographyPatch(bibliography),
           updatedAt: new Date().toISOString(),
         });
         persisted = true;

@@ -4,6 +4,7 @@ import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js
 import { PapersService } from './papers.service.js';
 import { createUploadSignature } from '../../config/cloudinary.js';
 import { paperAssetBaseName, verifyPaperPdfAsset } from './paper-assets.js';
+import { projectPapersFolder } from './paper-storage-paths.js';
 import { db } from '../../config/firebase.js';
 import { assertUploadablePdf } from '../grobid/pdf-validation.js';
 import { retryPdfProcessing, tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.service.js';
@@ -69,7 +70,7 @@ export class PaperFulltextController {
       const uploadTime = new Date();
       const baseName = paperAssetBaseName(projectId, fileName, uploadTime);
       const pdfName = baseName + '.pdf';
-      const folder = 'slr-system/projects/' + projectId + '/papers';
+      const folder = projectPapersFolder(projectId);
 
       const signatureData = createUploadSignature({
         folder,

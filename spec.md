@@ -94,7 +94,7 @@ Phase state: object trên `projects/{id}`: `identification`, `studySelection`, `
 
 **Test cả luồng:** `tests/e2e-review-workflow.test.ts` chạy 1 review từ tạo project đến PRISMA qua HTTP (emulator + Cloudinary giả): import 12 paper và dedup, assign, TA/FT có 3 conflict, Extraction với consensus, QA (auto-resolve), Synthesis, snapshot PRISMA, audit; so số PRISMA với trạng thái paper thật. Lưu ý rút ra: API chỉ mời được `REVIEWER` (`addMember`/invitation), nên mọi việc cần LECTURER (template, consensus, theme, snapshot PRISMA) thực tế do OWNER làm. Dedup giữ paper nào làm bản gốc phụ thuộc thứ tự đọc doc, không phải thứ tự import.
 
-**Paper status:** `IMPORTED → SCREENING_TITLE_ABSTRACT → SCREENING_FULL_TEXT → INCLUDED | EXCLUDED`, + `DUPLICATE`. Bibliographic data **không ở Firestore**, ở Markdown trên Cloudinary (`metadataFile`, `slr-paper-metadata-v1`). Mỗi lần đọc phải `hydratePapers()` → filter/phân trang trong memory.
+**Paper status:** `IMPORTED → SCREENING_TITLE_ABSTRACT → SCREENING_FULL_TEXT → INCLUDED | EXCLUDED`, + `DUPLICATE`. Bibliographic data: mặc định **không ở Firestore**, ở Markdown trên Cloudinary (`metadataFile`, `slr-paper-metadata-v1`); mỗi lần đọc phải `hydratePapers()` → filter/phân trang trong memory. Bật `PAPER_BIBLIOGRAPHY_INLINE=true` thì Firestore giữ bản inline (nguồn gốc), Markdown thành bản dẫn xuất; backfill bằng `npm run backfill:paper-bibliography`. Chi tiết, rollback: `slr-be/docs/PAPER_STORAGE_DESIGN.md`.
 
 **PDF:** upload Cloudinary → `pdfProcessingJobs/{projectId}__{paperId}` → worker in-process gọi GROBID → parse TEI → ghi `pdf.fullText`, `pdf.processingStatus` (PENDING/PROCESSING/COMPLETED/FAILED). `fulltext-markdown`: 202 đang xử lý, 409 không có.
 

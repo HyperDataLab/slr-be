@@ -6,7 +6,7 @@ import axios from 'axios';
 
 const state = vi.hoisted(() => ({ records: new Map<string, Record<string, any>>(), sequence: 0, encryptionKey: '' }));
 
-vi.mock('../src/config/env.js', () => ({ env: { NODE_ENV: 'test', get AGENT_TOKEN_ENCRYPTION_KEY() { return state.encryptionKey; } } }));
+vi.mock('../src/config/env.js', () => ({ env: { NODE_ENV: 'test', CLOUDINARY_PAPER_ROOT: 'slr-system/projects', get AGENT_TOKEN_ENCRYPTION_KEY() { return state.encryptionKey; } } }));
 
 vi.mock('../src/config/firebase.js', () => {
   const doc = (path: string) => ({

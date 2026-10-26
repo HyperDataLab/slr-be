@@ -11,6 +11,7 @@ vi.mock('../src/config/cloudinary.js', () => ({
   deleteFromCloudinary,
 }));
 
+import { env } from '../src/config/env.js';
 import {
   hydratePaper, paperAssetBaseName, paperRecord, parsePaperMetadata, serializePaperMetadata,
   uploadPaperPair,
@@ -48,6 +49,7 @@ describe('Cloudinary paper assets', () => {
   });
 
   it('removes bibliography fields from the Firestore record', () => {
+    env.PAPER_BIBLIOGRAPHY_INLINE = false; // legacy mode guard; the inline mode is covered in paper-bibliography-inline.test.ts
     const record = paperRecord({ ...metadata, id: 'paper-1', projectId: 'project-1', status: 'IMPORTED',
       isDuplicate: false, createdAt: '', updatedAt: '' } as Paper);
     expect(record).not.toHaveProperty('title');

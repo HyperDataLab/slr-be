@@ -1,9 +1,11 @@
 import axios from 'axios';
 import type { UploadApiResponse } from 'cloudinary';
+import { FieldValue } from 'firebase-admin/firestore';
 import { cloudinary, deleteFromCloudinary, uploadToCloudinary } from '../../config/cloudinary.js';
 import { env } from '../../config/env.js';
 import { createLogger } from '../../config/logger.js';
 import { AppError, BadRequestError } from '../../shared/errors/app-error.js';
+import { paperPdfPublicIdFor, projectPapersFolder } from './paper-storage-paths.js';
 import { renderPaperMarkdown } from './paper-markdown.js';
 
 const logger = createLogger('PAPER_ASSETS');
@@ -66,10 +68,33 @@ export function paperBibliography(paper: Paper): PaperBibliography {
   };
 }
 
-export function paperRecord(paper: Paper): Omit<Paper, keyof PaperBibliography> {
+/** Firestore record for a paper: bibliography stays inline only when PAPER_BIBLIOGRAPHY_INLINE is on. */
+export function paperRecord(paper: Paper): Omit<Paper, keyof PaperBibliography> | Paper {
+  if (env.PAPER_BIBLIOGRAPHY_INLINE) return { ...paper, ...paperBibliography(paper) };
   const record = { ...paper };
   for (const field of METADATA_FIELDS) delete (record as Record<string, unknown>)[field];
   return record;
+}
+
+/** Defined bibliography values only, as plain Firestore fields (used by the backfill script). */
+export function inlineBibliographyFields(metadata: PaperBibliography): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const field of METADATA_FIELDS) if (metadata[field] !== undefined) fields[field] = metadata[field];
+  return fields;
+}
+
+/**
+ * Update fields for the bibliography of an existing paper doc: the values when the flag is on,
+ * otherwise deletes (legacy behaviour, Markdown is the only copy).
+ */
+export function bibliographyPatch(metadata: PaperBibliography): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const field of METADATA_FIELDS) {
+    patch[field] = env.PAPER_BIBLIOGRAPHY_INLINE && metadata[field] !== undefined
+      ? metadata[field]
+      : FieldValue.delete();
+  }
+  return patch;
 }
 
 export function serializePaperMetadata(metadata: PaperBibliography): string {
@@ -109,7 +134,7 @@ export async function uploadPaperMetadata(
 ): Promise<PaperAsset> {
   const fileName = `${baseName}.md`;
   const result = await uploadToCloudinary(Buffer.from(serializePaperMetadata(metadata), 'utf8'), {
-    folder: `slr-system/projects/${projectId}/papers`,
+    folder: projectPapersFolder(projectId),
     public_id: fileName,
     resource_type: 'raw',
     overwrite: false,
@@ -135,7 +160,7 @@ export async function uploadProcessedPaperMarkdown(
 }
 
 export function paperPdfPublicId(projectId: string, baseName: string): string {
-  return `slr-system/projects/${projectId}/papers/${baseName}.pdf`;
+  return paperPdfPublicIdFor(projectId, baseName);
 }
 
 /** Delivery URL computed server-side from a public id; never from client input. */
@@ -188,7 +213,7 @@ export async function uploadPaperPair(
 ): Promise<{ pdf: PaperAsset; markdown: PaperAsset }> {
   const pdfName = `${baseName}.pdf`;
   const pdfResult = await uploadToCloudinary(pdfBuffer, {
-    folder: `slr-system/projects/${projectId}/papers`,
+    folder: projectPapersFolder(projectId),
     public_id: pdfName,
     resource_type: 'raw',
     overwrite: false,
@@ -252,9 +277,11 @@ export async function hydratePaper<T extends object>(paper: T): Promise<T & Pape
     pdfFileName?: string;
     pdf?: { fileName?: string };
   };
-  // Bibliography is stored inline for new and updated papers; only legacy records
-  // without it need to fetch the Markdown asset.
-  if (typeof record.title === 'string' && record.title.trim() && Array.isArray(record.authors)) {
+  // Inline bibliography wins when PAPER_BIBLIOGRAPHY_INLINE is on, or when there is no Markdown
+  // to read. With the flag off, a doc that has both reads the Markdown, so turning the flag off
+  // after inline writes cannot surface stale inline values.
+  const hasInline = typeof record.title === 'string' && record.title.trim() && Array.isArray(record.authors);
+  if (hasInline && (env.PAPER_BIBLIOGRAPHY_INLINE || !record.metadataFile)) {
     return paper as T & PaperBibliography;
   }
   const file = (paper as T & { metadataFile?: PaperAsset }).metadataFile;

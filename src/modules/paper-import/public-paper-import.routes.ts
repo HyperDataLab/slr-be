@@ -6,6 +6,7 @@ import { PaperImportService } from './paper-import.service.js';
 import { db } from '../../config/firebase.js';
 import { createUploadSignature } from '../../config/cloudinary.js';
 import { paperAssetBaseName } from '../papers/paper-assets.js';
+import { projectPapersFolder } from '../papers/paper-storage-paths.js';
 
 const router = Router();
 const paperImportService = new PaperImportService();
@@ -68,7 +69,7 @@ router.post(
       const uploadTime = new Date();
       const baseName = paperAssetBaseName(projectId, fileName, uploadTime);
       const pdfName = `${baseName}.pdf`;
-      const folder = `slr-system/projects/${projectId}/papers`;
+      const folder = projectPapersFolder(projectId);
 
       const signatureData = createUploadSignature({
         folder,

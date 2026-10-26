@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,6 +81,7 @@ vi.mock('../src/modules/grobid/grobid.service.js', () => ({
   },
 }));
 
+import { env } from '../src/config/env.js';
 import { PdfProcessingWorker } from '../src/modules/pdf-processing/pdf-processing.worker.js';
 import { PdfProcessingError } from '../src/modules/grobid/grobid.errors.js';
 import { parsePaperMetadata, serializePaperMetadata } from '../src/modules/papers/paper-assets.js';
@@ -382,5 +383,38 @@ describe('PdfProcessingWorker', () => {
     worker.start();
     worker.kick(jobId);
     expect(mocks.fulltext).not.toHaveBeenCalled();
+  });
+  describe('with PAPER_BIBLIOGRAPHY_INLINE on', () => {
+    beforeEach(() => { env.PAPER_BIBLIOGRAPHY_INLINE = true; });
+    afterEach(() => { env.PAPER_BIBLIOGRAPHY_INLINE = false; });
+
+    it('writes GROBID bibliography inline inside the fenced update (provisional title replaced)', async () => {
+      seed();
+      Object.assign(mocks.store.get(paperPath)!, { ...bibliography, title: 'file' });
+      mocks.fulltext.mockResolvedValue(tei);
+      await worker.processJob(jobId);
+      const paper = mocks.store.get(paperPath)!;
+      expect(paper.title).toBe('Automating Systematic Literature Reviews with Machine Learning');
+      expect(paper.doi).toBe('10.1234/jes.2023.001');
+      expect(paper.year).toBe(2023);
+      expect(paper.authors.map((a: { name: string }) => a.name)).toEqual(['Alice B Nguyen', 'Bob Tran']);
+    });
+
+    it('keeps a non-provisional inline title (user edit wins) and fills only missing fields', async () => {
+      seed({ pdf: { provisionalTitle: false } });
+      Object.assign(mocks.store.get(paperPath)!, { ...bibliography, title: 'My edited title' });
+      mocks.fulltext.mockResolvedValue(tei);
+      await worker.processJob(jobId);
+      const paper = mocks.store.get(paperPath)!;
+      expect(paper.title).toBe('My edited title');
+      expect(paper.year).toBe(2023);
+    });
+
+    it('does not add inline bibliography to a legacy doc that has none', async () => {
+      seed();
+      mocks.fulltext.mockResolvedValue(tei);
+      await worker.processJob(jobId);
+      expect(mocks.store.get(paperPath)).not.toHaveProperty('title');
+    });
   });
 });
