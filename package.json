@@ -15,6 +15,7 @@
     "seed:prisma-demo": "tsx src/scripts/seed-prisma-demo.ts",
     "seed:synthesis-ready": "tsx src/scripts/seed-synthesis-ready.ts",
     "migrate:paper-assets": "tsx src/scripts/migrate-paper-assets.ts",
+    "backfill:paper-bibliography": "tsx src/scripts/backfill-paper-bibliography.ts",
     "refresh:openalex-taxonomy": "tsx src/scripts/refresh-openalex-taxonomy-cache.ts",
     "test": "vitest run",
     "test:watch": "vitest",

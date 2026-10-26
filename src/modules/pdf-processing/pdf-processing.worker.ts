@@ -9,7 +9,7 @@ import { GrobidService } from '../grobid/grobid.service.js';
 import { assertPdfBuffer } from '../grobid/pdf-validation.js';
 import { parseTei, type TeiDocument } from '../grobid/tei-parser.js';
 import {
-  hydratePaper, paperBibliography, removePaperAsset, uploadProcessedPaperMarkdown,
+  bibliographyPatch, hydratePaper, paperBibliography, removePaperAsset, uploadProcessedPaperMarkdown,
   type PaperAsset, type PaperBibliography,
 } from '../papers/paper-assets.js';
 import { buildFullTextInfo, renderPaperMarkdown } from '../papers/paper-markdown.js';
@@ -222,7 +222,11 @@ export class PdfProcessingWorker {
     });
   }
 
-  private async updatePaperIfCurrent(job: PdfProcessingJob, patch: Record<string, unknown>): Promise<boolean> {
+  /** `patch` may be a function of the paper as read inside the fenced transaction. */
+  private async updatePaperIfCurrent(
+    job: PdfProcessingJob,
+    patch: Record<string, unknown> | ((paper: Paper) => Record<string, unknown>),
+  ): Promise<boolean> {
     const ref = paperDocRef(job.projectId, job.paperId);
     return db.runTransaction(async (transaction) => {
       const jobSnapshot = await transaction.get(jobsCollection().doc(job.id));
@@ -230,9 +234,23 @@ export class PdfProcessingWorker {
       const currentJob = jobSnapshot.exists ? jobSnapshot.data() as PdfProcessingJob : undefined;
       if (!currentJob || currentJob.pdfPublicId !== job.pdfPublicId || currentJob.claimToken !== job.claimToken
         || !snapshot.exists || (snapshot.data() as Paper).pdf?.storagePath !== job.pdfPublicId) return false;
-      transaction.update(ref, { ...patch, updatedAt: isoNow() });
+      const fields = typeof patch === 'function' ? patch(snapshot.data() as Paper) : patch;
+      transaction.update(ref, { ...fields, updatedAt: isoNow() });
       return true;
     });
+  }
+
+  /**
+   * Inline bibliography written with the fenced completion update. Fill-only against the doc's
+   * current fields (user edits made during processing win). Docs without inline bibliography
+   * (legacy, not backfilled) keep reading the Markdown, so nothing is written for them.
+   */
+  private inlineBibliographyPatch(doc: TeiDocument): (paper: Paper) => Record<string, unknown> {
+    return (paper) => {
+      const inline = typeof paper.title === 'string' && paper.title.trim() && Array.isArray(paper.authors);
+      if (!env.PAPER_BIBLIOGRAPHY_INLINE || !inline) return {};
+      return bibliographyPatch(mergeBibliography(paperBibliography(paper), doc, Boolean(paper.pdf?.provisionalTitle)));
+    };
   }
 
   async processJob(jobId: string): Promise<void> {
@@ -291,14 +309,16 @@ export class PdfProcessingWorker {
       const metadataFile = await uploadProcessedPaperMarkdown(outputPublicId, existing.fileName, markdown, merged);
       let updated = false;
       try {
-        updated = await this.updatePaperIfCurrent(job, {
+        const inlinePatch = this.inlineBibliographyPatch(doc);
+        updated = await this.updatePaperIfCurrent(job, (currentPaper) => ({
+          ...inlinePatch(currentPaper),
           metadataFile,
           'pdf.processingStatus': 'COMPLETED',
           'pdf.grobidExtracted': true,
           'pdf.fullText': info,
           'pdf.processingError': null,
           'pdf.provisionalTitle': false,
-        });
+        }));
       } finally {
         if (!updated) await removePaperAsset(metadataFile);
       }

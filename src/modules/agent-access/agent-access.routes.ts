@@ -11,6 +11,7 @@ import { normalizeProjectRole, requireProjectRole } from '../../middleware/role.
 import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../shared/errors/app-error.js';
 import type { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { hydratePaper } from '../papers/paper-assets.js';
+import { projectPapersPrefix } from '../papers/paper-storage-paths.js';
 import type { Paper } from '../papers/papers.types.js';
 import type { Query } from 'firebase-admin/firestore';
 import { loadExtractionPaperContext } from '../data-extraction/extraction.workflow.shared.js';
@@ -413,7 +414,7 @@ function paperFullTextStatus(paper?: Partial<Paper> | null): string {
 }
 
 function hasCompletedFullText(paper: Partial<Paper>, projectId: string): boolean {
-  const assetPrefix = `slr-system/projects/${projectId}/papers/`;
+  const assetPrefix = projectPapersPrefix(projectId);
   return paper.pdf?.processingStatus === 'COMPLETED'
     && paper.pdf.fullText?.status === 'COMPLETED'
     && Boolean(paper.metadataFile?.publicId?.startsWith(assetPrefix));
@@ -1397,7 +1398,7 @@ externalAgentRoutes.get('/tasks/:taskId/markdown', wrap(async (req: AgentRequest
   if (!hasCompletedFullText(paper, task.projectId) || !metadataPublicId) {
     throw new ConflictError('Full-text Markdown is unavailable', 'FULLTEXT_UNAVAILABLE');
   }
-  const prefix = `slr-system/projects/${task.projectId}/papers/`;
+  const prefix = projectPapersPrefix(task.projectId);
   if (!metadataPublicId.startsWith(prefix)) throw new ConflictError('Invalid paper asset', 'FULLTEXT_UNAVAILABLE');
   const url = cloudinary.url(metadataPublicId, { resource_type: 'raw', secure: true });
   let response;

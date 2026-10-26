@@ -23,6 +23,7 @@ vi.mock('../src/config/cloudinary.js', () => ({
   deleteFromCloudinary: mocks.destroy,
 }));
 
+import { env } from '../src/config/env.js';
 import { PapersService } from '../src/modules/papers/papers.service.js';
 
 describe('paper creation with Cloudinary assets', () => {
@@ -36,6 +37,7 @@ describe('paper creation with Cloudinary assets', () => {
   });
 
   it('stores only workflow fields and asset references in Firestore', async () => {
+    env.PAPER_BIBLIOGRAPHY_INLINE = false; // legacy mode guard; the inline mode is covered in paper-bibliography-inline.test.ts
     const paper = await new PapersService().createPaper('project-1', {
       title: 'New title', abstract: 'An abstract', authors: [{ name: 'A' }], doi: '10.1234/paper',
     }, { buffer: Buffer.from('pdf'), originalName: 'uploaded.pdf', size: 3 });

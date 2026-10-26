@@ -47,10 +47,11 @@ Instead of multiple collections for Research Questions, PICO, and Criteria, if t
 ### `papers`
 **Path:** `/projects/{projectId}/papers/{paperId}`
 - **Fields:**
-  - **Metadata:** `title`, `abstract`, `authors` (Array), `doi`, `year`, `journal`.
-  - **State:** `status` (IMPORTED, DUPLICATE, TITLE_ABSTRACT, FULL_TEXT, INCLUDED, EXCLUDED).
-  - **PDF:** `storagePath`, `processingStatus` (PENDING, PROCESSED, FAILED).
-  - **Timestamps:** `createdAt`, `updatedAt`.
+  - **Bibliography:** `title`, `normalizedTitle`, `abstract`, `authors` (Array of `{name, affiliation?}`), `doi`, `normalizedDoi`, `year` (number), `journal`, `source`. Stored inline only when `PAPER_BIBLIOGRAPHY_INLINE=true`; otherwise they live only in the Cloudinary Markdown (`metadataFile`) and are merged in by `hydratePaper`. See `docs/PAPER_STORAGE_DESIGN.md`.
+  - **State:** `status` (IMPORTED, DUPLICATE, SCREENING_TITLE_ABSTRACT, SCREENING_FULL_TEXT, INCLUDED, EXCLUDED), `isDuplicate`, `isConflict`, `sourceId`, `importBatchId`.
+  - **Files (Cloudinary pointers):** `metadataFile {publicId, url, fileName}`, `pdf {storagePath (= Cloudinary public_id), url, fileName, sizeBytes, uploadedAt, processingStatus (PENDING, PROCESSING, COMPLETED, FAILED), grobidExtracted, processingJobId, processingError, fullText (summary only), provisionalTitle}`, legacy mirrors `pdfUrl`, `pdfFileName`.
+  - **Timestamps:** `createdAt`, `updatedAt` (ISO strings).
+  - **Id:** the document id is repeated in the `id` field (the collection-group lookup `findPaperById` depends on it).
 
 ### `reviewProcessPapers`
 **Path:** `/projects/{projectId}/reviewProcessPapers/{paperId}`

@@ -15,9 +15,8 @@ export interface DirectPdfAssetInput {
 import { createLogger } from '../../config/logger.js';
 import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { db } from '../../config/firebase.js';
-import { FieldValue } from 'firebase-admin/firestore';
 import {
-  hydratePaper, hydratePapers, paperAssetBaseName, paperBibliography, paperRecord,
+  bibliographyPatch, hydratePaper, hydratePapers, paperAssetBaseName, paperBibliography, paperRecord,
   removePaperAsset, uploadPaperMetadata, uploadPaperPair,
 } from './paper-assets.js';
 import { Paper, PaperStatus } from './papers.types.js';
@@ -295,15 +294,7 @@ export class PapersService {
         pdfUrl: directAsset.secureUrl,
         pdfFileName: directAsset.originalName,
         updatedAt: now,
-        title: FieldValue.delete(),
-        normalizedTitle: FieldValue.delete(),
-        abstract: FieldValue.delete(),
-        authors: FieldValue.delete(),
-        doi: FieldValue.delete(),
-        normalizedDoi: FieldValue.delete(),
-        year: FieldValue.delete(),
-        journal: FieldValue.delete(),
-        source: FieldValue.delete(),
+        ...bibliographyPatch(paperBibliography(updated)),
       });
     } catch (error) {
       await removePaperAsset(markdown);
@@ -679,15 +670,7 @@ export class PapersService {
         pdfUrl: assets.pdf.url,
         pdfFileName: fileName,
         updatedAt: now,
-        title: FieldValue.delete(),
-        normalizedTitle: FieldValue.delete(),
-        abstract: FieldValue.delete(),
-        authors: FieldValue.delete(),
-        doi: FieldValue.delete(),
-        normalizedDoi: FieldValue.delete(),
-        year: FieldValue.delete(),
-        journal: FieldValue.delete(),
-        source: FieldValue.delete(),
+        ...bibliographyPatch(paperBibliography(updated)),
       });
     } catch (error) {
       await Promise.all([removePaperAsset(assets.pdf), removePaperAsset(assets.markdown)]);
@@ -757,15 +740,7 @@ export class PapersService {
         pdfUrl: directAsset.secureUrl,
         pdfFileName: directAsset.originalName,
         updatedAt: now,
-        title: FieldValue.delete(),
-        normalizedTitle: FieldValue.delete(),
-        abstract: FieldValue.delete(),
-        authors: FieldValue.delete(),
-        doi: FieldValue.delete(),
-        normalizedDoi: FieldValue.delete(),
-        year: FieldValue.delete(),
-        journal: FieldValue.delete(),
-        source: FieldValue.delete(),
+        ...bibliographyPatch(paperBibliography(updated)),
       });
     } catch (error) {
       await removePaperAsset(markdownAsset);

@@ -21,6 +21,7 @@ import {
   validateExtractionValues,
 } from './extraction.workflow.shared.js';
 import { buildExtractionCitation, isExtractionDocumentData } from './extraction.persistence.js';
+import { projectPapersPrefix } from '../papers/paper-storage-paths.js';
 import { ExtractionWorkflowService } from './extraction.workflow.service.js';
 import type {
   ExtractionConsensusAnalysis,
@@ -406,7 +407,7 @@ async function loadFullText(projectId: string, paperId: string) {
   const assetId = typeof extractionData(paper.metadataFile).publicId === 'string'
     ? String(extractionData(paper.metadataFile).publicId)
     : '';
-  const prefix = `slr-system/projects/${projectId}/papers/`;
+  const prefix = projectPapersPrefix(projectId);
   if (!assetId || !assetId.startsWith(prefix)) throw new ConflictError('Full-text Markdown is unavailable', 'FULLTEXT_UNAVAILABLE');
   let response;
   try {
