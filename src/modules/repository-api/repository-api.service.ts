@@ -2,6 +2,7 @@ import axios from 'axios';
 import { FieldPath, type DocumentData, type Query } from 'firebase-admin/firestore';
 import type { ArtifactKind, ArtifactRecord, CanonicalMetadata, ResearchWorkRecord } from '../research-repository/repository.types.js';
 import type { PaperAnalysisRun } from '../paper-analysis/paper-analysis.service.js';
+import { resolveAnalysisSchemaVersion } from '../paper-analysis/analysis-schema-registry.js';
 import { db } from '../../config/firebase.js';
 import { paperArtifactDeliveryUrl } from '../papers/paper-assets.js';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
@@ -185,19 +186,22 @@ export class RepositoryApiService {
     return { artifact, fileName, stream: response.data, contentLength: artifact.sizeBytes || undefined, contentType: artifact.contentType };
   }
 
-  async getAnalysisRuns(workId: string, client: RepositoryApiClient, limit = 50) {
-    const work = await this.getWork(workId, client);
+  async getAnalysisRuns(workId: string, client: RepositoryApiClient, limit = 50, options: { schemaVersion?: string } = {}) {
+    await this.getWork(workId, client);
     const [runsSnapshot, artifacts] = await Promise.all([
       db.collectionGroup('analysisRuns').where('workId', '==', workId).get(),
       this.getWorkArtifacts(workId, client, undefined, 500),
     ]);
     const accessibleArtifacts = new Map(artifacts.map((artifact) => [artifact.artifactId, artifact]));
-    return runsSnapshot.docs.map((doc) => doc.data() as PaperAnalysisRun)
+    const runs = runsSnapshot.docs.map((doc) => doc.data() as PaperAnalysisRun)
       .filter((run) => run.status === 'READY' && run.workId === workId)
       .filter((run) => Object.values(run.artifacts || {}).some((artifact) => artifact && accessibleArtifacts.has(artifact.artifactId)))
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
-      .slice(0, limit)
-      .map((run) => this.publicAnalysisRun(run, accessibleArtifacts));
+      .map((run) => this.publicAnalysisRun(run, accessibleArtifacts))
+      .filter((run) => !options.schemaVersion || run.schemaVersion === options.schemaVersion);
+    // Newest run whose schema this API can describe; runs are already newest first.
+    const recommendedRunId = runs.find((run) => run.schemaSupport === 'SUPPORTED')?.runId;
+    return runs.slice(0, limit).map((run) => ({ ...run, recommended: run.runId === recommendedRunId }));
   }
 
   async getAnalysisRun(workId: string, runId: string, client: RepositoryApiClient) {
@@ -291,12 +295,15 @@ export class RepositoryApiService {
   private publicAnalysisRun(run: PaperAnalysisRun, artifacts: Map<string, ArtifactRecord>) {
     const analysis = run.artifacts['analysis-json'];
     const fullText = run.artifacts['fulltext-markdown'];
+    // Resolve from the payload's own version so runs stored with an older constant still report the right schema.
+    const schema = resolveAnalysisSchemaVersion(run.provenance?.sourceSchemaVersion, run.schemaVersion);
     return {
       runId: run.runId,
       workId: run.workId,
       status: run.status,
       reviewStatus: run.reviewStatus,
-      schemaVersion: run.schemaVersion,
+      schemaVersion: schema.schemaVersion,
+      schemaSupport: schema.support,
       source: run.source,
       sourceRunId: run.sourceRunId || null,
       provenance: run.provenance || null,

@@ -12,6 +12,7 @@ import { tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.servic
 import { assertUploadablePdf } from '../grobid/pdf-validation.js';
 import { ConflictError, BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 import { newPaperMetadataSchema, paperFetcherAnalysisSchema } from './paper-analysis.schemas.js';
+import { resolveAnalysisSchemaVersion, type AnalysisSchemaSupport } from './analysis-schema-registry.js';
 
 const MAX_ANALYSIS_BYTES = 10 * 1024 * 1024;
 const MAX_MARKDOWN_BYTES = 15 * 1024 * 1024;
@@ -45,6 +46,8 @@ export interface PaperAnalysisRun {
   status: 'RECEIVING' | 'VALIDATING' | 'READY' | 'FAILED';
   reviewStatus: 'DRAFT' | 'NEEDS_HUMAN_REVIEW';
   schemaVersion: string;
+  /** Absent on runs stored before schema versions were resolved from the payload. */
+  schemaSupport?: AnalysisSchemaSupport;
   source: 'SLR_PAPER_FETCHER';
   sourceRunId?: string;
   provenance?: { provider: string | null; model: string | null; promptVersions: Record<string, unknown> | null; receivedAt: string; sourceSchemaVersion: string | number | null };
@@ -168,9 +171,10 @@ export class PaperAnalysisService {
       const runPaperRef = projectRef.collection('papers').doc(paper.id).collection('analysisRuns').doc(runId);
       const existingRun = await runPaperRef.get();
       const now = nowIso();
+      const schema = resolveAnalysisSchemaVersion(parsed.data.analysis.argumentation.analysis_payload.schema_version);
       const run: PaperAnalysisRun = existingRun.exists ? existingRun.data() as PaperAnalysisRun : {
         runId, projectId: input.projectId, paperId: paper.id, workId: paper.workId, status: 'RECEIVING',
-        reviewStatus: 'NEEDS_HUMAN_REVIEW', schemaVersion: 'paper-fetcher-analysis.v1', source: 'SLR_PAPER_FETCHER',
+        reviewStatus: 'NEEDS_HUMAN_REVIEW', schemaVersion: schema.schemaVersion, schemaSupport: schema.support, source: 'SLR_PAPER_FETCHER',
         sourceRunId: typeof parsed.data.analysis.argumentation.id === 'string' ? parsed.data.analysis.argumentation.id : undefined,
         provenance: {
           provider: parsed.data.analysis.provider || null,

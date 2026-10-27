@@ -1,0 +1,43 @@
+{
+  "analysis": {
+    "doi": "10.0000/example.0001",
+    "status": "DONE",
+    "provider": "example-provider",
+    "model": "example-model",
+    "draft": {
+      "summary": "Example summary of a fictional paper.",
+      "objective": "Example objective.",
+      "methodology": "Example methodology.",
+      "population_or_data": "Example population or data.",
+      "intervention_or_topic": "Example intervention or topic.",
+      "outcomes": "Example outcomes.",
+      "key_findings": "Example key findings.",
+      "limitations": "Example limitations.",
+      "conclusion": "Example conclusion.",
+      "review_relevance": "Example relevance to a literature review."
+    },
+    "argumentation": {
+      "id": "fetcher-run-example",
+      "prompt_versions": { "extraction": "1" },
+      "analysis_payload": {
+        "schema_version": 1,
+        "argument_card_schema_version": 3,
+        "evidence_ledger": [],
+        "claim_register": [],
+        "arguments": [{ "claim": "Example claim", "data": "Example data", "warrant": "Example warrant" }],
+        "quality_assessments": [],
+        "reviewer_questions": []
+      },
+      "graph": {
+        "nodes": [{ "id": "i:p1", "node_type": "I" }],
+        "edges": [],
+        "version": 1
+      },
+      "sections": [],
+      "propositions": [],
+      "relations": [],
+      "validation": { "human_review_required": true },
+      "reviews": []
+    }
+  }
+}

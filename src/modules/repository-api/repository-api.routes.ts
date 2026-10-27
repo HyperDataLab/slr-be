@@ -1,7 +1,8 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { BadRequestError } from '../../shared/errors/app-error.js';
+import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 import { requireRepositoryApiKey, requireRepositoryScope, repositoryRateLimit, type RepositoryApiRequest } from './repository-api.auth.js';
-import { analysisArtifactTypeSchema, artifactKindSchema, artifactListQuerySchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
+import { analysisArtifactTypeSchema, analysisSchemaVersionSchema, artifactKindSchema, artifactListQuerySchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
+import { getAnalysisSchema, listAnalysisSchemas } from '../paper-analysis/analysis-schema-registry.js';
 import { repositoryApiService } from './repository-api.service.js';
 
 const router = Router();
@@ -130,12 +131,41 @@ router.get('/works/:workId/artifacts/:artifactId/download', requireRepositorySco
   } catch (error) { return next(error); }
 });
 
+router.get('/schemas/analysis', requireRepositoryScope('analysis:read'), (_req, res, next) => {
+  try {
+    const items = listAnalysisSchemas().map((entry) => ({
+      schemaVersion: entry.schemaVersion,
+      payloadSchemaVersions: entry.payloadSchemaVersions,
+      description: entry.description,
+      sampleKind: entry.sampleKind,
+      links: analysisSchemaLinks(entry.schemaVersion),
+    }));
+    return res.status(200).json({ isSuccess: true, data: { items }, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/schemas/analysis/:schemaVersion', requireRepositoryScope('analysis:read'), (req, res, next) => {
+  try {
+    const entry = lookupAnalysisSchema(req.params.schemaVersion);
+    return res.status(200).json({ isSuccess: true, data: { schemaVersion: entry.schemaVersion, jsonSchema: entry.schema }, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/schemas/analysis/:schemaVersion/sample', requireRepositoryScope('analysis:read'), (req, res, next) => {
+  try {
+    const entry = lookupAnalysisSchema(req.params.schemaVersion);
+    return res.status(200).json({ isSuccess: true, data: { schemaVersion: entry.schemaVersion, sampleKind: entry.sampleKind, sample: entry.sample }, errors: null });
+  } catch (error) { return next(error); }
+});
+
 router.get('/works/:workId/analysis-runs', requireRepositoryScope('analysis:read'), async (req, res, next) => {
   try {
     const limitResult = req.query.limit === undefined ? 50 : Number(req.query.limit);
     if (!Number.isInteger(limitResult) || limitResult < 1 || limitResult > 100) throw new BadRequestError('limit must be between 1 and 100', 'INVALID_LIMIT');
+    const schemaVersion = req.query.schemaVersion === undefined ? undefined : analysisSchemaVersionSchema.safeParse(req.query.schemaVersion);
+    if (schemaVersion && !schemaVersion.success) throw new BadRequestError('schemaVersion is invalid', 'INVALID_SCHEMA_VERSION');
     const client = (req as RepositoryApiRequest).repositoryApiClient!;
-    const data = await repositoryApiService.getAnalysisRuns(req.params.workId, client, limitResult);
+    const data = await repositoryApiService.getAnalysisRuns(req.params.workId, client, limitResult, { schemaVersion: schemaVersion?.data });
     return res.status(200).json({ isSuccess: true, data, errors: null });
   } catch (error) { return next(error); }
 });
@@ -158,6 +188,19 @@ router.get('/works/:workId/analysis-runs/:runId/artifacts/:artifactType', requir
     return pipeArtifact(file, res, next);
   } catch (error) { return next(error); }
 });
+
+function analysisSchemaLinks(schemaVersion: string) {
+  const base = `/api/public/v1/repository/schemas/analysis/${encodeURIComponent(schemaVersion)}`;
+  return { schema: base, sample: `${base}/sample` };
+}
+
+function lookupAnalysisSchema(schemaVersion: string) {
+  const parsed = analysisSchemaVersionSchema.safeParse(schemaVersion);
+  if (!parsed.success) throw new BadRequestError('schemaVersion is invalid', 'INVALID_SCHEMA_VERSION');
+  const entry = getAnalysisSchema(parsed.data);
+  if (!entry) throw new NotFoundError('Analysis schema version not found', 'ANALYSIS_SCHEMA_NOT_FOUND');
+  return entry;
+}
 
 function artifactManifest(workId: string, artifact: { artifactId: string; kind: string; version: number; checksum: string | null; contentType: string; sizeBytes: number | null; status: string; sourceArtifactId: string | null; processingRunId: string | null; createdAt: string; updatedAt: string }) {
   return {

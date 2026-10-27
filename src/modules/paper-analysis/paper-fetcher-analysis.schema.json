@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://slr-system.local/schemas/paper-fetcher-analysis.v1.json",
   "title": "SLR Paper Fetcher analysis response",
-  "description": "Envelope returned by GET /api/analysis/draft/{doi:path}. Nested payload fields are intentionally open so Fetcher additions are preserved.",
+  "description": "Envelope returned by GET /api/analysis/draft/{doi:path}. Only the fields listed in `required` are guaranteed. The argumentation internals (graph, propositions, relations, sections, analysis_payload) are intentionally open: their element shapes are owned by Paper Fetcher and may gain fields without a schema version change.",
   "type": "object",
   "required": ["analysis"],
   "properties": {
@@ -10,12 +10,13 @@
       "type": "object",
       "required": ["doi", "draft", "argumentation"],
       "properties": {
-        "doi": { "type": "string", "minLength": 1 },
-        "status": { "type": "string" },
-        "provider": { "type": ["string", "null"] },
-        "model": { "type": ["string", "null"] },
+        "doi": { "type": "string", "minLength": 1, "description": "DOI of the analysed paper." },
+        "status": { "type": "string", "description": "Fetcher run status. May be absent." },
+        "provider": { "type": ["string", "null"], "description": "AI provider that produced the draft. May be null or absent." },
+        "model": { "type": ["string", "null"], "description": "Model that produced the draft. May be null or absent." },
         "draft": {
           "type": "object",
+          "description": "Research-summary view. Fetcher does not emit a separate IMRaD field.",
           "required": ["summary", "objective", "methodology", "population_or_data", "intervention_or_topic", "outcomes", "key_findings", "limitations", "conclusion", "review_relevance"],
           "properties": {
             "summary": { "type": "string" },
@@ -32,19 +33,39 @@
         },
         "argumentation": {
           "type": "object",
+          "description": "Argument analysis (AIF/Toulmin). Element shapes of the arrays are open.",
           "required": ["analysis_payload", "graph", "propositions", "relations", "sections"],
           "properties": {
-            "analysis_payload": { "type": "object", "required": ["schema_version"] },
+            "id": { "type": "string", "description": "Fetcher run id. Stored by SLR as run.sourceRunId. Optional." },
+            "prompt_versions": { "type": "object", "description": "Prompt versions used by Fetcher. Stored by SLR as provenance.promptVersions. Optional." },
+            "analysis_payload": {
+              "type": "object",
+              "description": "Versioned payload. `schema_version` selects the SLR analysis schema; unknown versions are accepted and flagged schemaSupport=UNKNOWN.",
+              "required": ["schema_version"],
+              "properties": {
+                "schema_version": { "type": ["string", "number"] },
+                "argument_card_schema_version": { "type": ["string", "number"], "description": "Optional." },
+                "evidence_ledger": { "type": "array", "description": "Optional. Open element shape." },
+                "claim_register": { "type": "array", "description": "Optional. Open element shape." },
+                "arguments": { "type": "array", "description": "Optional. Toulmin components. Open element shape." },
+                "quality_assessments": { "type": "array", "description": "Optional. Open element shape." },
+                "reviewer_questions": { "type": "array", "description": "Optional. Open element shape." }
+              }
+            },
             "graph": {
               "type": "object",
               "required": ["nodes", "edges"],
-              "properties": { "nodes": { "type": "array" }, "edges": { "type": "array" } }
+              "properties": {
+                "nodes": { "type": "array", "description": "Open element shape." },
+                "edges": { "type": "array", "description": "Open element shape." },
+                "version": { "type": ["string", "number"], "description": "Optional graph version." }
+              }
             },
-            "propositions": { "type": "array" },
-            "relations": { "type": "array" },
-            "sections": { "type": "array" },
-            "validation": { "type": "object" },
-            "reviews": { "type": "array" }
+            "propositions": { "type": "array", "description": "Open element shape." },
+            "relations": { "type": "array", "description": "Open element shape." },
+            "sections": { "type": "array", "description": "Open element shape." },
+            "validation": { "type": "object", "description": "Optional. Fetcher self-validation result." },
+            "reviews": { "type": "array", "description": "Optional. Fetcher-side review history." }
           }
         }
       }
