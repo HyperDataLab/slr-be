@@ -48,7 +48,7 @@ export function requireRepositoryScope(scope: RepositoryScope) {
   };
 }
 
-export function repositoryRateLimit(req: Request, _res: Response, next: NextFunction): void {
+export function repositoryRateLimit(req: Request, res: Response, next: NextFunction): void {
   const clientId = (req as RepositoryApiRequest).repositoryApiClient?.clientId || 'unknown';
   const key = `${clientId}:${req.ip}`;
   const now = Date.now();
@@ -58,7 +58,10 @@ export function repositoryRateLimit(req: Request, _res: Response, next: NextFunc
     if (rateWindows.size > 10_000) for (const [id, value] of rateWindows) if (value.expiresAt <= now) rateWindows.delete(id);
     return next();
   }
-  if (current.count >= MAX_REQUESTS_PER_MINUTE) return next(new AppError('Repository API rate limit exceeded; retry after one minute', 429, 'RATE_LIMITED'));
+  if (current.count >= MAX_REQUESTS_PER_MINUTE) {
+    res.setHeader('Retry-After', String(Math.max(1, Math.ceil((current.expiresAt - now) / 1000))));
+    return next(new AppError('Repository API rate limit exceeded; retry after one minute', 429, 'RATE_LIMITED'));
+  }
   current.count += 1;
   next();
 }

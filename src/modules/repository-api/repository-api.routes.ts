@@ -1,11 +1,57 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { BadRequestError } from '../../shared/errors/app-error.js';
+import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
+import paperFetcherAnalysisSchema from '../paper-analysis/paper-fetcher-analysis.schema.json' with { type: 'json' };
 import { requireRepositoryApiKey, requireRepositoryScope, repositoryRateLimit, type RepositoryApiRequest } from './repository-api.auth.js';
 import { analysisArtifactTypeSchema, artifactKindSchema, artifactListQuerySchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
 import { repositoryApiService } from './repository-api.service.js';
 
 const router = Router();
 router.use(requireRepositoryApiKey, repositoryRateLimit);
+
+const paperFetcherAnalysisExample = {
+  analysis: {
+    doi: '10.0000/example',
+    status: 'completed',
+    provider: null,
+    model: null,
+    draft: {
+      summary: 'Example summary.', objective: 'Example objective.', methodology: 'Example methodology.',
+      population_or_data: 'Example population or data.', intervention_or_topic: 'Example topic.',
+      outcomes: 'Example outcomes.', key_findings: 'Example findings.', limitations: 'Example limitations.',
+      conclusion: 'Example conclusion.', review_relevance: 'Example review relevance.',
+    },
+    argumentation: {
+      analysis_payload: { schema_version: '1' },
+      graph: { nodes: [], edges: [] },
+      propositions: [], relations: [], sections: [], validation: {}, reviews: [],
+    },
+  },
+};
+
+const analysisSchemaVersions = [{
+  schemaVersion: 'paper-fetcher-analysis.v1',
+  source: 'SLR_PAPER_FETCHER',
+  schemaUrl: '/api/public/v1/repository/analysis-schemas/paper-fetcher-analysis.v1',
+  exampleUrl: '/api/public/v1/repository/analysis-schemas/paper-fetcher-analysis.v1/example',
+}];
+
+router.get('/analysis-schemas', requireRepositoryScope('analysis:read'), (_req, res) => {
+  return res.status(200).json({
+    isSuccess: true,
+    data: { items: analysisSchemaVersions, defaultSchemaVersion: 'paper-fetcher-analysis.v1' },
+    errors: null,
+  });
+});
+
+router.get('/analysis-schemas/:schemaVersion', requireRepositoryScope('analysis:read'), (req, res, next) => {
+  if (req.params.schemaVersion !== 'paper-fetcher-analysis.v1') return next(new NotFoundError('Analysis schema not found', 'ANALYSIS_SCHEMA_NOT_FOUND'));
+  return res.status(200).json({ isSuccess: true, data: paperFetcherAnalysisSchema, errors: null });
+});
+
+router.get('/analysis-schemas/:schemaVersion/example', requireRepositoryScope('analysis:read'), (req, res, next) => {
+  if (req.params.schemaVersion !== 'paper-fetcher-analysis.v1') return next(new NotFoundError('Analysis schema example not found', 'ANALYSIS_SCHEMA_NOT_FOUND'));
+  return res.status(200).json({ isSuccess: true, data: paperFetcherAnalysisExample, errors: null });
+});
 
 router.get('/taxonomy', requireRepositoryScope('repository:read'), async (req, res, next) => {
   try {
@@ -166,6 +212,7 @@ function artifactManifest(workId: string, artifact: { artifactId: string; kind: 
     kind: artifact.kind,
     version: artifact.version,
     checksum: artifact.checksum,
+    checksumAlgorithm: artifact.checksum ? 'SHA-256' : null,
     contentType: artifact.contentType,
     sizeBytes: artifact.sizeBytes,
     status: artifact.status,

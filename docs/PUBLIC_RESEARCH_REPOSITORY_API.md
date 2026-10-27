@@ -18,7 +18,7 @@ Tạo client mới và gán scopes/project trực tiếp trong trang Admin. Ch�
 
 Work và artifact có `SYSTEM_WIDE` được chia sẻ cho mọi client. Đặt `allowedProjectIds: ["*"]` để cấp quyền đọc mọi tài nguyên `PROJECT_SCOPED`. Wildcard không mở quyền với tài nguyên `RESTRICTED`; loại này cần project ID khớp rõ ràng. Để `allowedProjectIds: []` thì client chỉ đọc tài nguyên `SYSTEM_WIDE`. API không trả Cloudinary `public_id` hoặc URL Cloudinary; file được proxy qua API sau khi xác thực quyền. Response file dùng `Cache-Control: private, no-store`.
 
-Giới hạn hiện tại là 120 request/phút theo client và IP, lưu trong bộ nhớ của từng backend process. Khi deploy nhiều instance nên thay bằng rate limit dùng chung (ví dụ Redis/API gateway).
+Giới hạn hiện tại là 120 request/phút theo client và IP, lưu trong bộ nhớ của từng backend process. HTTP 429 `RATE_LIMITED` có header `Retry-After` tính bằng giây; client nên đợi theo header hoặc dùng exponential backoff có jitter. Khi deploy nhiều instance nên thay bằng rate limit dùng chung (ví dụ Redis/API gateway).
 
 ## Endpoints
 
@@ -28,6 +28,9 @@ Giới hạn hiện tại là 120 request/phút theo client và IP, lưu trong b
 | GET | `/taxonomy/:level/:taxonId` | `repository:read` | Chi tiết node taxonomy |
 | GET | `/taxonomy/:level/:taxonId/children?limit=50&cursor=...` | `repository:read` | Lấy cấp con trực tiếp |
 | GET | `/works?...` | `repository:read` | Tìm Work trong kho |
+| GET | `/analysis-schemas` | `analysis:read` | Liệt kê schema analysis được hỗ trợ |
+| GET | `/analysis-schemas/:schemaVersion` | `analysis:read` | JSON Schema theo version |
+| GET | `/analysis-schemas/:schemaVersion/example` | `analysis:read` | JSON mẫu tổng hợp, không nhạy cảm |
 | GET | `/works/:workId` | `repository:read` | Metadata canonical, phân loại, availability và links |
 | GET | `/works/:workId/metadata?format=json\|ris\|bibtex` | `repository:read` | Export bibliography |
 | GET | `/works/:workId/artifacts?kind=SOURCE_PDF&limit=50` | `repository:read` | Liệt kê artifact READY được phép đọc |
@@ -49,10 +52,13 @@ Taxonomy trả node được lưu sẵn; endpoint không gọi OpenAlex khi đ�
 | `q` | Chuỗi con không phân biệt hoa thường trong title, abstract, authors, keywords, journal, DOI và metadata bibliographic |
 | `doi`, `openAlexId` | Định danh khoa học |
 | `journal`, `language`, `publicationType` | Lọc metadata |
+| `journalIssn` | So khớp ISSN chính xác sau chuẩn hóa; chỉ khớp Work có giá trị ISSN |
 | `yearFrom`, `yearTo` | Khoảng năm bao gồm hai đầu |
 | `hasPdf`, `hasFullText`, `hasAnalysis` | `true`/`false` |
 | `limit` | 1–100, mặc định 25 |
 | `cursor` | Cursor từ trang trước; gắn với bộ lọc hiện tại |
+
+Các filter được kết hợp theo AND. `journal` tìm chuỗi con trong journal/venue; `journalIssn` đối sánh ISSN chính xác sau khi chuẩn hóa gạch nối và khoảng trắng. Work không có ISSN không khớp `journalIssn`. Chưa có journal catalog endpoint riêng; có thể dùng tìm theo tên rồi tổng hợp metadata qua các trang, nhưng chỉ ISSN mới là khóa nhận diện tạp chí chính xác trong API hiện tại.
 
 Ví dụ:
 
@@ -63,11 +69,11 @@ X-API-Key: <partner-key>
 
 Response tìm kiếm có dạng `{ "isSuccess": true, "data": { "items": [...], "page": { "limit": 25, "nextCursor": "...", "scanLimitReached": false } }, "errors": null }`. Danh sách chỉ gồm Work mà API key có quyền đọc.
 
-Tìm `q` hiện quét tối đa 1,000 ứng viên Firestore mỗi trang và lọc metadata ở application layer; đây là tìm bibliographic substring, chưa phải full-text search/ranking engine. Khi kho lớn hơn, cần thay bằng search index riêng. `scanLimitReached: true` báo rằng trang bị giới hạn bởi ngân sách quét.
+Tìm `q` hiện quét tối đa 1,000 ứng viên Firestore mỗi trang và lọc metadata ở application layer; đây là tìm bibliographic substring, chưa phải full-text search/ranking engine. Khi kho lớn hơn, cần thay bằng search index riêng. `scanLimitReached: true` báo rằng trang bị giới hạn bởi ngân sách quét. Cursor không hết hạn nhưng không đại diện snapshot; thay đổi dữ liệu giữa các trang có thể ảnh hưởng kết quả. Giữ nguyên filter, deduplicate bằng `workId` và reconcile theo `updatedAt`.
 
 ## Artifact và analysis run
 
-Artifact manifest có `artifactId`, `workId`, `kind`, `version`, SHA-256 `checksum`, `contentType`, `sizeBytes`, `status`, lineage, timestamps và API `downloadUrl`. `public_id`, storage key và credential không được trả cho caller.
+Artifact manifest có `artifactId`, `workId`, `kind`, `version`, `checksum`, `checksumAlgorithm` (`SHA-256` khi có checksum), `contentType`, `sizeBytes`, `status`, lineage, timestamps và API `downloadUrl`. `public_id`, storage key và credential không được trả cho caller. API chưa cam kết ID/version bất biến hay thời hạn lưu artifact.
 
 Analysis run trả `runId`, `workId`, `status`, `reviewStatus`, `schemaVersion`, `source`, `provenance` và link tới analysis JSON/full-text/PDF. Payload JSON được giữ nguyên từ SLR Paper Fetcher; artifact có `PAPER_ANALYSIS_JSON` và `FETCHER_FULLTEXT_MARKDOWN`. Các run chưa `READY` không xuất hiện. Giá trị `NEEDS_HUMAN_REVIEW` là trạng thái review của analysis draft; không phải SLR extraction consensus hay screening decision.
 

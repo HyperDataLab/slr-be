@@ -58,6 +58,9 @@ Ghép từng path với base path ở mục 1.
 | GET | /taxonomy/:level/:taxonId | repository:read | Đọc một node taxonomy. |
 | GET | /taxonomy/:level/:taxonId/children | repository:read | Liệt kê node con. Topic trả mảng rỗng. |
 | GET | /works | repository:read | Tìm Work mà client có quyền đọc. |
+| GET | /analysis-schemas | analysis:read | Liệt kê schema analysis được hỗ trợ. |
+| GET | /analysis-schemas/:schemaVersion | analysis:read | Lấy JSON Schema theo version. |
+| GET | /analysis-schemas/:schemaVersion/example | analysis:read | Lấy JSON mẫu tổng hợp, không chứa dữ liệu thật. |
 | GET | /works/:workId | repository:read | Metadata canonical, identifiers, classification, availability và links. |
 | GET | /works/:workId/metadata | repository:read | Export JSON, RIS hoặc BibTeX. |
 | GET | /works/:workId/artifacts | repository:read | Liệt kê artifact READY. |
@@ -82,12 +85,17 @@ Query strict: field không được hỗ trợ hoặc giá trị không hợp l�
 | doi | 1–300 ký tự | DOI được chuẩn hóa trước khi so khớp. |
 | openAlexId | 1–200 ký tự | OpenAlex Work ID hợp lệ. |
 | journal | 1–300 ký tự | Chuỗi con trong journal/venue, không phân biệt hoa thường. |
+| journalIssn | 4–20 ký tự | So khớp chính xác ISSN sau chuẩn hóa dấu câu/khoảng trắng và chữ X; chỉ tìm Work có trường ISSN. |
 | language | 1–30 ký tự | So khớp chính xác, không phân biệt hoa thường. |
 | publicationType | 1–100 ký tự | So khớp chính xác, không phân biệt hoa thường. |
 | yearFrom, yearTo | số nguyên 1000–3000 | Khoảng năm bao gồm hai đầu; yearFrom phải <= yearTo. |
 | hasPdf, hasFullText, hasAnalysis | true hoặc false | Lọc theo availability. hasAnalysis nghĩa là có analysis JSON READY mà caller được phép đọc. |
 | limit | số nguyên 1–100; mặc định 25 | Kích thước trang. |
 | cursor | tối đa 512 ký tự | Giá trị page.nextCursor của trang trước. |
+
+Các filter gửi cùng request được áp dụng theo điều kiện AND. `journal` là tìm chuỗi con không phân biệt hoa thường trong tên journal/venue; `journalIssn` là định danh chính xác sau khi bỏ gạch nối và khoảng trắng, và chấp nhận ký tự kiểm tra `X`. Work thiếu ISSN không khớp filter `journalIssn`. Nếu gửi cả hai filter, Work phải khớp ISSN và đồng thời khớp chuỗi tên journal. `journalIssn` là tham số tùy chọn; bỏ filter này không ảnh hưởng các truy vấn `/works` thông thường.
+
+Module hiện không có endpoint journal catalog riêng. Khi chưa biết ISSN, client có thể tìm theo `journal`, tiếp tục các trang bằng `nextCursor`, rồi tự tổng hợp tên journal/ISSN từ metadata trả về. Tên journal có thể trùng hoặc có alias, vì vậy kết quả đó không tương đương với nhận diện chắc chắn bằng ISSN.
 
 Ví dụ:
 
@@ -116,7 +124,8 @@ Response rút gọn:
         "authors": [{ "name": "Nguyen A" }],
         "doi": "10.1234/example",
         "publicationYear": 2024,
-        "journal": "Example Journal"
+        "journal": "Example Journal",
+        "journalIssn": "1234-567X"
       },
       "identifiers": { "doi": "10.1234/example", "openAlexId": "https://openalex.org/W123456789", "external": {}, "aliases": [] },
       "classification": { "topicIds": [], "subfieldIds": [], "fieldIds": [], "domainIds": [] },
@@ -141,6 +150,7 @@ Metadata tùy record; đừng giả định mọi bài đều có abstract, DOI,
 
 - Khi nextCursor khác null, gửi lại cùng filter và cursor đó. Có thể thay limit.
 - Cursor gắn với filter; nếu đổi filter, API trả INVALID_CURSOR.
+- Cursor hiện không hết hạn theo thời gian nhưng không tạo snapshot dữ liệu. Work được thêm/xóa/sửa trong khi phân trang có thể ảnh hưởng các trang sau; consumer nên deduplicate bằng workId và hòa giải theo updatedAt.
 - Kết quả đi theo document ID Firestore, không xếp hạng theo mức độ liên quan.
 - Mỗi request quét tối đa 1.000 candidate. scanLimitReached=true báo đã chạm ngân sách quét; dùng nextCursor để tiếp tục.
 - q là tìm bibliographic substring, không phải full-text search hoặc search engine có ranking.
@@ -238,7 +248,7 @@ X-API-Key: <repository-api-key>
 
 kind tùy chọn; limit là số nguyên 1–100, mặc định 50. data là mảng manifest, hiện không có cursor. Service chỉ xét tối đa 500 artifact mới nhất theo createdAt trước khi lọc READY/kind/quyền, vì vậy danh sách không phải lịch sử vô hạn.
 
-Manifest gồm artifactId, workId, kind, version, checksum, contentType, sizeBytes, status, sourceArtifactId, processingRunId, createdAt, updatedAt và downloadUrl. Không trả Cloudinary public_id, URL storage hoặc secret.
+Manifest gồm artifactId, workId, kind, version, checksum, checksumAlgorithm, contentType, sizeBytes, status, sourceArtifactId, processingRunId, createdAt, updatedAt và downloadUrl. checksumAlgorithm là SHA-256 nếu checksum có giá trị, ngược lại null. Không trả Cloudinary public_id, URL storage hoặc secret.
 
 ### Manifest cụ thể — GET /works/:workId/artifacts/:artifactId
 
@@ -288,9 +298,21 @@ curl -L 'https://<slr-api-host>/api/public/v1/repository/works/work_abc123/analy
 
 Cần cả analysis:read và artifacts:download. Run không có artifact tương ứng trả ARTIFACT_NOT_FOUND. JSON giữ schema đã lưu; kiểm tra schemaVersion trước khi parse.
 
+### Lấy JSON Schema và ví dụ an toàn
+
+~~~text
+GET /api/public/v1/repository/analysis-schemas
+GET /api/public/v1/repository/analysis-schemas/paper-fetcher-analysis.v1
+GET /api/public/v1/repository/analysis-schemas/paper-fetcher-analysis.v1/example
+~~~
+
+Các endpoint này cần `analysis:read`. Hiện chỉ có version `paper-fetcher-analysis.v1`. Schema định nghĩa envelope và trường bắt buộc; các đối tượng argumentation lồng nhau được để mở để tương thích với phần mở rộng của nguồn. Endpoint example trả dữ liệu tổng hợp, không phải output của một bài/run thật.
+
+Run hiện được lưu với `source: SLR_PAPER_FETCHER` và `reviewStatus: NEEDS_HUMAN_REVIEW`. Đây là analysis draft cần con người duyệt, không phải output đã được phê duyệt. Danh sách run chỉ trả `READY`, có artifact mà client đọc được, sắp xếp mới nhất trước; chọn run mới nhất có `artifacts.analysisJson` và lưu `runId`, `schemaVersion`, `provenance`.
+
 ## 9. Rate limit, lỗi và cách xử lý
 
-Rate limit hiện tại là 120 request/phút theo cặp client và IP. Bộ đếm nằm trong memory của từng backend process; nhiều instance có thể có quota riêng. Khi gặp 429 RATE_LIMITED, backoff tối thiểu một phút hoặc dùng exponential backoff có jitter.
+Rate limit hiện tại là 120 request/phút theo cặp client và IP. Bộ đếm nằm trong memory của từng backend process; nhiều instance có thể có quota riêng. HTTP 429 RATE_LIMITED trả header `Retry-After` (giây còn lại trong cửa sổ). Tôn trọng header này hoặc dùng exponential backoff có jitter.
 
 | HTTP | Code | Nguyên nhân / cách xử lý |
 |---:|---|---|
@@ -307,10 +329,18 @@ Rate limit hiện tại là 120 request/phút theo cặp client và IP. Bộ đ�
 | 404 | TAXONOMY_NODE_NOT_FOUND | Node không có trong taxonomy snapshot. |
 | 404 | ARTIFACT_NOT_FOUND | Artifact không có, chưa READY hoặc bị giới hạn quyền. |
 | 404 | ANALYSIS_RUN_NOT_FOUND | Run không có, chưa READY hoặc không có artifact client đọc được. |
-| 429 | RATE_LIMITED | Vượt giới hạn request; backoff. |
+| 429 | RATE_LIMITED | Vượt giới hạn request; đọc header Retry-After trước khi gọi lại. |
 | 500 | INTERNAL_SERVER_ERROR | Lỗi server bất ngờ; retry có giới hạn và báo vận hành nếu tái diễn. |
 
 Dùng HTTPS, lưu key trong secret manager, không log header. Cấp scope/project tối thiểu. Bản quyền và điều kiện chia sẻ PDF/full text/analysis do đơn vị quản lý kho và chính sách dữ liệu quyết định. API không tìm PDF thay thế nếu Work không có PDF trong repository.
+
+### Các giới hạn chưa được biểu diễn bằng API
+
+- Metadata có `journalIssn` nhưng chưa có OpenAlex journal/source ID hoặc endpoint danh mục journal. `journalIssn` là filter chính xác; `journal` vẫn là tìm chuỗi con. Work thiếu ISSN chỉ tìm được theo tên và có thể trùng tên/viết tắt.
+- Schema analysis v1 được phục vụ nhưng payload argumentation bên trong được để mở; API chưa định nghĩa ý nghĩa đầy đủ của từng rhetorical label, metric, offset hay source reference.
+- Checksum SHA-256 xác minh nội dung tại thời điểm tải. API không cam kết artifact ID/version bất biến hoặc thời hạn lưu trữ; registry có thể cập nhật record cùng ID. Đối tác nên lưu manifest, checksum và bản sao được phép sử dụng.
+- Quyền truy cập API là quyền kỹ thuật, không phải license. API không trả chính sách bản quyền, gửi nội dung cho model/provider, trích dẫn/xuất, retention hoặc thông báo thu hồi quyền; cần xác nhận riêng với đơn vị quản lý kho.
+- Cursor không hết hạn nhưng không khóa snapshot; thay đổi dữ liệu giữa các trang có thể ảnh hưởng kết quả. Run và artifact list chưa có cursor; artifact list xét tối đa 500 artifact mới nhất. Download có timeout upstream 60 giây, chưa có giới hạn dung lượng riêng của API.
 
 ## 10. Luồng client mẫu
 

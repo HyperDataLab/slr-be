@@ -26,6 +26,58 @@ for (const match of rootSource.matchAll(/import\s+([\s\S]*?)\s+from\s+['"](\.[^'
 }
 
 const paths = new Map<string, Record<string, unknown>>();
+const repositoryPathDescriptions: Record<string, string> = {
+  '/public/v1/repository/taxonomy': 'List the cached OpenAlex taxonomy. Requires repository:read.',
+  '/public/v1/repository/taxonomy/{level}/{taxonId}': 'Get one cached taxonomy node. Requires repository:read.',
+  '/public/v1/repository/taxonomy/{level}/{taxonId}/children': 'List direct children of a cached taxonomy node. Requires repository:read.',
+  '/public/v1/repository/works': 'Search Works already stored in the repository. This endpoint does not search the public Internet. Requires repository:read.',
+  '/public/v1/repository/works/{workId}': 'Get canonical metadata, identifiers, classification, availability, and metadata provenance. Requires repository:read and resource access.',
+  '/public/v1/repository/works/{workId}/metadata': 'Export canonical metadata as JSON, RIS, or BibTeX. Requires repository:read and resource access.',
+  '/public/v1/repository/works/{workId}/artifacts': 'List READY artifacts available to this client. Requires repository:read and resource access.',
+  '/public/v1/repository/works/{workId}/artifacts/{artifactId}': 'Get an artifact manifest including version and checksum information. Requires repository:read and resource access.',
+  '/public/v1/repository/works/{workId}/artifacts/{artifactId}/download': 'Download an authorized artifact through the SLR API. Requires repository:read, artifacts:download, and resource access.',
+  '/public/v1/repository/works/{workId}/analysis-runs': 'List recent READY analysis runs that have at least one readable artifact. Requires analysis:read and resource access.',
+  '/public/v1/repository/works/{workId}/analysis-runs/{runId}': 'Get one READY analysis run, review status, schema version, provenance, and readable artifact links. Requires analysis:read and resource access.',
+  '/public/v1/repository/works/{workId}/analysis-runs/{runId}/artifacts/{artifactType}': 'Download an analysis JSON, full-text Markdown, or source PDF attached to a readable run. Requires analysis:read, artifacts:download, and resource access.',
+  '/public/v1/repository/analysis-schemas': 'List analysis payload schema versions supported by the repository API. Requires analysis:read.',
+  '/public/v1/repository/analysis-schemas/{schemaVersion}': 'Get the JSON Schema for one supported analysis version. Requires analysis:read.',
+  '/public/v1/repository/analysis-schemas/{schemaVersion}/example': 'Get a synthetic, non-sensitive example payload for one supported analysis version. Requires analysis:read.',
+};
+const repositoryQueryParameters: Record<string, Array<Record<string, unknown>>> = {
+  '/public/v1/repository/taxonomy': [
+    { name: 'level', in: 'query', required: true, schema: { type: 'string', enum: ['domain', 'field', 'subfield', 'topic'] } },
+    { name: 'parentId', in: 'query', required: false, schema: { type: 'string', description: 'Optional OpenAlex parent ID or URL.' } },
+    { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 } },
+    { name: 'cursor', in: 'query', required: false, schema: { type: 'string', description: 'ID cursor returned as nextCursor; reuse with the same level and parent.' } },
+  ],
+  '/public/v1/repository/taxonomy/{level}/{taxonId}/children': [
+    { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 } },
+    { name: 'cursor', in: 'query', required: false, schema: { type: 'string', description: 'ID cursor returned as nextCursor.' } },
+  ],
+  '/public/v1/repository/works': [
+    ...['domainId', 'fieldId', 'subfieldId', 'topicId'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'string', description: 'OpenAlex taxonomy ID or URL.' } })),
+    { name: 'q', in: 'query', required: false, schema: { type: 'string', maxLength: 200, description: 'Bibliographic substring search; not full-text search or ranked search.' } },
+    { name: 'doi', in: 'query', required: false, schema: { type: 'string' } },
+    { name: 'openAlexId', in: 'query', required: false, schema: { type: 'string', description: 'OpenAlex Work ID or URL.' } },
+    { name: 'journal', in: 'query', required: false, schema: { type: 'string', description: 'Case-insensitive substring match against journal/venue name.' } },
+    { name: 'journalIssn', in: 'query', required: false, schema: { type: 'string', description: 'Exact ISSN match after removing hyphens and whitespace; accepts 7 digits followed by a digit or X.' } },
+    ...['language', 'publicationType'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } })),
+    ...['yearFrom', 'yearTo'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'integer', minimum: 1000, maximum: 3000 } })),
+    ...['hasPdf', 'hasFullText', 'hasAnalysis'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'boolean' } })),
+    { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 25 } },
+    { name: 'cursor', in: 'query', required: false, schema: { type: 'string', description: 'Opaque nextCursor from the previous page; tied to filters. Cursors do not expire and do not provide snapshot consistency.' } },
+  ],
+  '/public/v1/repository/works/{workId}/metadata': [
+    { name: 'format', in: 'query', required: false, schema: { type: 'string', enum: ['json', 'ris', 'bibtex'], default: 'json' } },
+  ],
+  '/public/v1/repository/works/{workId}/artifacts': [
+    { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['SOURCE_PDF', 'METADATA_SNAPSHOT', 'GROBID_TEI', 'FULLTEXT_MARKDOWN', 'STRUCTURED_SECTIONS', 'REFERENCES', 'TABLES', 'FIGURES', 'PAPER_ANALYSIS_JSON', 'FETCHER_FULLTEXT_MARKDOWN'] } },
+    { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 50, description: 'The service considers at most the 500 most recent artifact records before filtering.' } },
+  ],
+  '/public/v1/repository/works/{workId}/analysis-runs': [
+    { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 50, description: 'Recent READY runs only; there is no cursor.' } },
+  ],
+};
 const tagForPath = (routePath: string) => {
   const under = (prefix: string) => routePath === prefix || routePath.startsWith(`${prefix}/`);
   if (under('/agent/v1') || under('/admin/agents') || /^\/projects\/\{[^/]+\}\/(?:agents|ai-review)(?:\/|$)/.test(routePath)) return 'AI Agents';
@@ -74,9 +126,17 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
     const ownerScreeningTaskDelete = method === 'delete' && openApiPath === '/projects/{projectId}/agents/{agentId}/tasks/{taskId}';
     const reviewerTaskDelete = method === 'delete' && openApiPath === '/projects/{projectId}/ai-review/agents/{agentId}/tasks/{taskId}';
     const ownerScreeningToken = method === 'get' && openApiPath === '/projects/{projectId}/agents/{agentId}/token';
+    const repositoryApiPath = openApiPath.startsWith('/public/v1/repository');
+    const repositoryParameters = repositoryApiPath ? [
+      ...[...openApiPath.matchAll(/\{([^}]+)\}/g)].map(([, name]) => ({ name, in: 'path', required: true, schema: { type: 'string' } })),
+      ...(method === 'get' ? repositoryQueryParameters[openApiPath] || [] : []),
+    ] : [];
+    const repositorySummary = repositoryApiPath
+      ? `${method.toUpperCase()} ${openApiPath.split('/public/v1/repository')[1] || '/'}`
+      : undefined;
     operations[method] = {
       tags: [tagForPath(openApiPath)],
-      summary: currentMarkdown ? 'Get the current GROBID full-text Markdown'
+      summary: repositorySummary || (currentMarkdown ? 'Get the current GROBID full-text Markdown'
         : agentTaskList ? 'List project-scoped agent screening tasks by review stage'
           : agentTaskDetail ? 'Get a stage-specific screening task and review context'
             : agentTaskMarkdown ? 'Get full-text Markdown for a Full Text screening task'
@@ -87,7 +147,11 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
                     : ownerScreeningTaskDelete ? 'Remove a pending project leader AI screening task'
                       : reviewerTaskDelete ? 'Remove a pending reviewer-owned AI task'
                         : ownerScreeningToken ? 'Get the active project screening agent token'
-          : `${method.toUpperCase()} ${openApiPath}`,
+          : `${method.toUpperCase()} ${openApiPath}`),
+      ...(repositoryApiPath ? {
+        description: repositoryPathDescriptions[openApiPath] || 'Read-only Research Repository API endpoint. Requires X-API-Key and the scope indicated for the operation.',
+        ...(repositoryParameters.length ? { parameters: repositoryParameters } : {}),
+      } : {}),
       ...(agentTaskList ? {
         description: 'Returns paginated tasks scoped to the agent token, including paper title, abstract, and keywords (string array or null when unavailable). Optional stage=TITLE_ABSTRACT|FULL_TEXT filters tasks by round. Round 1 treats insufficient summary evidence as unclear; Round 2 requires completed full-text evidence. AI recommendations are advisory and never count as human votes.',
         parameters: [
@@ -165,7 +229,15 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
         },
       } : {}),
       security: openApiPath.startsWith('/public/') ? [{ publicApiKey: [] }] : openApiPath.startsWith('/agent/v1/') ? [{ agentToken: [] }] : [{ bearerAuth: [] }],
-      responses: currentMarkdown ? {
+      responses: repositoryApiPath ? {
+        '200': { description: 'Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream.' },
+        '400': { description: 'Invalid query, identifier, cursor, or format.' },
+        '401': { description: 'Missing, invalid, inactive, or rotated API key.' },
+        '403': { description: 'Required API scope is not granted.' },
+        '404': { description: 'Resource is absent, not READY, or not visible to this client.' },
+        '429': { description: 'Client rate limit exceeded.', headers: { 'Retry-After': { description: 'Seconds to wait before retrying.', schema: { type: 'integer' } } } },
+        '500': { description: 'Unexpected server error.' },
+      } : currentMarkdown ? {
         '202': { description: 'Extraction is pending; retry after the indicated delay' },
         '303': { description: 'Redirect to the latest Cloudinary Markdown asset' },
         '401': { description: 'Unauthorized' },
