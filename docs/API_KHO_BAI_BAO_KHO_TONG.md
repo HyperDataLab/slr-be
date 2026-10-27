@@ -1,185 +1,363 @@
-# API kho bài báo khoa học dùng chung
+# API kho bài báo dùng chung của SLR
 
-> Tài liệu dành cho ứng dụng bên thứ ba cần tìm bài báo trong kho SLR và lấy metadata, PDF, full-text hoặc kết quả phân tích AIF/Toulmin.
+> Hướng dẫn tích hợp cho bên thứ ba cần tìm và đọc các bài báo đã có trong kho SLR, lấy metadata, PDF/full-text/artifact và kết quả phân tích. Tài liệu này tập trung vào Public Repository API của SLRS; không mô tả API tìm kiếm Crossref/OpenAlex, nhập bài vào project hay workflow screening/QA.
 
-## Cơ sở API
+## 1. Phạm vi và base URL
 
-```text
-/api/public/v1/repository
-```
+API chỉ đọc dữ liệu canonical trong repository: Work, taxonomy đã đồng bộ, artifact đã đăng ký và analysis run đủ điều kiện. API không tạo Work, upload PDF, tìm PDF trên Internet, sửa project, screening, QA, extraction hoặc consensus.
 
-Mọi request cần header `X-API-Key`. Global Admin quản lý client và quyền tại **Admin → Repository API** (`/admin/repository-api`). API key đầy đủ chỉ hiển thị một lần lúc tạo/đổi key; Firestore lưu hash thay vì key thô. API chỉ đọc kho canonical `researchWorks`, taxonomy OpenAlex, Artifact Registry và các analysis run đã hoàn tất. API không thay đổi screening, QA, extraction hay consensus của project.
+Base path:
 
-## Cấu hình API key
+~~~text
+https://<slr-api-host>/api/public/v1/repository
+~~~
 
-Tạo client mới trực tiếp trong trang Admin. Chọn các scope `repository:read`, `analysis:read`, `artifacts:download` và project được phép. **All projects** cấp quyền cho Work thuộc mọi project thông thường; tài nguyên `RESTRICTED` vẫn cần project ID cụ thể. Không chọn project nào đồng nghĩa chỉ đọc tài nguyên `SYSTEM_WIDE`.
+Ví dụ endpoint tìm kiếm:
 
-Document Firestore `repositoryApiClients/{clientId}` lưu metadata và hash, không lưu API key thô:
+~~~text
+GET https://<slr-api-host>/api/public/v1/repository/works
+~~~
 
-```json
-{
-  "clientId": "partner-a",
-  "displayName": "Partner A",
-  "apiKeyHash": "<sha256-hash>",
-  "keyPrefix": "<8-char-prefix>",
-  "scopes": ["repository:read", "analysis:read", "artifacts:download"],
-  "allowedProjectIds": ["*"],
-  "isActive": true,
-  "createdAt": "<ISO-8601>",
-  "updatedAt": "<ISO-8601>"
-}
-```
+Mọi request phải gửi:
 
-Scopes:
+~~~http
+X-API-Key: <repository-api-key>
+~~~
+
+Các response JSON thành công thường theo dạng { "isSuccess": true, "data": ..., "errors": null }. Endpoint export metadata trả nội dung file trực tiếp; endpoint download trả byte stream. Lỗi dùng dạng { "success": false, "error": { "code": "...", "message": "..." } }.
+
+## 2. Cấp quyền API client
+
+Global Admin tạo client ở **Admin → Repository API**. Key chỉ hiển thị một lần khi tạo hoặc rotate. Backend lưu SHA-256 hash và key prefix, không lưu key thô. Không đặt key trong URL/query, frontend public, source control hay log.
+
+Khi tạo client cần Client ID, tên hiển thị, scopes và project permissions. Client ID tối đa 100 ký tự, chỉ gồm chữ/số, dấu chấm, gạch dưới, gạch ngang. Display name dài 1–120 ký tự. Scopes và project ID phải duy nhất; không kết hợp wildcard * với project cụ thể.
 
 | Scope | Quyền |
 |---|---|
-| `repository:read` | Taxonomy, tìm Work, metadata, artifact manifest và download artifact thông thường |
-| `analysis:read` | Danh sách và chi tiết các analysis run |
-| `artifacts:download` | Tải nội dung file; tải artifact phân tích cần thêm `analysis:read` |
+| repository:read | Taxonomy, tìm Work, metadata và artifact manifest. Cần artifacts:download để tải file. |
+| analysis:read | Liệt kê và đọc analysis run. |
+| artifacts:download | Tải byte stream artifact; tải artifact theo run cần thêm analysis:read. |
 
-Work/artifact có quyền `SYSTEM_WIDE` đọc được bởi mọi client đã xác thực. Đặt `allowedProjectIds: ["*"]` để cho phép client đọc mọi tài nguyên `PROJECT_SCOPED`; wildcard không mở quyền với tài nguyên `RESTRICTED`, loại này cần project ID được cấp rõ ràng. Nếu để `allowedProjectIds: []`, client chỉ đọc tài nguyên `SYSTEM_WIDE`. API không trả Cloudinary URL hoặc `public_id`; file được backend tải và stream sau khi kiểm tra quyền. File trả về có `Cache-Control: private, no-store`.
+Visibility được áp dụng cho Work và artifact:
 
-## Danh sách endpoint
+| Visibility | Quy tắc |
+|---|---|
+| SYSTEM_WIDE | Có scope phù hợp là đọc được, không cần project grant. |
+| PROJECT_SCOPED | Client cần project grant giao với danh sách project của tài nguyên. Wildcard * được chấp nhận. |
+| RESTRICTED | Cần project ID cụ thể trùng với grant; wildcard không đủ. |
 
-| Method | Endpoint | Scope | Mục đích |
+Project permissions để trống chỉ đọc tài nguyên SYSTEM_WIDE. Lựa chọn All projects trong Admin tương ứng wildcard *. Work không tồn tại và Work caller không được xem đều trả WORK_NOT_FOUND để không làm lộ dữ liệu. Vô hiệu hóa client chặn key; rotate làm key cũ mất hiệu lực ngay.
+
+## 3. Danh sách endpoint
+
+Ghép từng path với base path ở mục 1.
+
+| Method | Path | Scope | Chức năng |
 |---|---|---|---|
-| `GET` | `/taxonomy?level={domain\|field\|subfield\|topic}` | `repository:read` | Phân trang taxonomy đã lưu trong Firestore |
-| `GET` | `/taxonomy/:level/:taxonId` | `repository:read` | Lấy một node taxonomy |
-| `GET` | `/taxonomy/:level/:taxonId/children` | `repository:read` | Lấy cấp con trực tiếp |
-| `GET` | `/works` | `repository:read` | Tìm bài báo theo lĩnh vực, từ khóa, định danh, năm và availability |
-| `GET` | `/works/:workId` | `repository:read` | Metadata canonical, phân loại, availability và links |
-| `GET` | `/works/:workId/metadata?format=json\|ris\|bibtex` | `repository:read` | Lấy metadata hoặc export bibliography |
-| `GET` | `/works/:workId/artifacts` | `repository:read` | Liệt kê artifact READY của Work |
-| `GET` | `/works/:workId/artifacts/:artifactId` | `repository:read` | Xem manifest artifact |
-| `GET` | `/works/:workId/artifacts/:artifactId/download` | `repository:read` + `artifacts:download` | Tải PDF, Markdown, JSON, TEI và artifact khác |
-| `GET` | `/works/:workId/analysis-runs` | `analysis:read` | Liệt kê analysis run READY |
-| `GET` | `/works/:workId/analysis-runs/:runId` | `analysis:read` | Xem provenance, review status và links của run |
-| `GET` | `/works/:workId/analysis-runs/:runId/artifacts/:artifactType` | `analysis:read` + `artifacts:download` | Tải JSON phân tích, Markdown hoặc PDF nguồn theo run |
+| GET | /taxonomy | repository:read | Liệt kê taxonomy theo cấp và parent. |
+| GET | /taxonomy/:level/:taxonId | repository:read | Đọc một node taxonomy. |
+| GET | /taxonomy/:level/:taxonId/children | repository:read | Liệt kê node con. Topic trả mảng rỗng. |
+| GET | /works | repository:read | Tìm Work mà client có quyền đọc. |
+| GET | /works/:workId | repository:read | Metadata canonical, identifiers, classification, availability và links. |
+| GET | /works/:workId/metadata | repository:read | Export JSON, RIS hoặc BibTeX. |
+| GET | /works/:workId/artifacts | repository:read | Liệt kê artifact READY. |
+| GET | /works/:workId/artifacts/:artifactId | repository:read | Đọc manifest artifact. |
+| GET | /works/:workId/artifacts/:artifactId/download | repository:read + artifacts:download | Tải file artifact. |
+| GET | /works/:workId/analysis-runs | analysis:read | Liệt kê analysis runs READY có artifact được phép đọc. |
+| GET | /works/:workId/analysis-runs/:runId | analysis:read | Đọc run manifest và provenance. |
+| GET | /works/:workId/analysis-runs/:runId/artifacts/:artifactType | analysis:read + artifacts:download | Tải output theo vai trò trong run. |
 
-`artifactType` nhận `analysis-json`, `fulltext-markdown` hoặc `source-pdf`. Một số loại artifact ở endpoint manifest có thể là `SOURCE_PDF`, `METADATA_SNAPSHOT`, `GROBID_TEI`, `FULLTEXT_MARKDOWN`, `STRUCTURED_SECTIONS`, `REFERENCES`, `TABLES`, `FIGURES`, `PAPER_ANALYSIS_JSON` và `FETCHER_FULLTEXT_MARKDOWN`.
+Mọi public endpoint đều cần X-API-Key. Các path này chỉ có GET.
 
-## Tìm bài báo theo lĩnh vực
+## 4. Tìm Work — GET /works
 
-`GET /works` nhận các query sau:
+### Query parameters
 
-| Query | Ví dụ | Mô tả |
+Query strict: field không được hỗ trợ hoặc giá trị không hợp lệ sẽ bị từ chối. ID taxonomy nhận ID ngắn như D3, F17, S123, T456 hoặc URL OpenAlex tương ứng.
+
+| Tham số | Giới hạn | Ý nghĩa |
 |---|---|---|
-| `domainId` | `D3` | OpenAlex Domain |
-| `fieldId` | `F17` | OpenAlex Field |
-| `subfieldId` | `S123` | OpenAlex Subfield |
-| `topicId` | `T456` | OpenAlex Topic |
-| `q` | `federated learning` | Tìm chuỗi trong metadata bibliographic |
-| `doi` | `10.1234/example` | DOI |
-| `openAlexId` | `W123456789` | OpenAlex Work ID |
-| `journal` | `Nature` | Journal/venue, tìm chuỗi con |
-| `language` | `en` | Mã ngôn ngữ |
-| `publicationType` | `journal-article` | Loại công bố |
-| `yearFrom`, `yearTo` | `2020`, `2025` | Khoảng năm, bao gồm hai đầu |
-| `hasPdf`, `hasFullText`, `hasAnalysis` | `true` hoặc `false` | Lọc theo nội dung sẵn có |
-| `limit` | `25` | 1–100; mặc định 25 |
-| `cursor` | Giá trị trang trước | Lấy trang tiếp theo, chỉ dùng với cùng bộ lọc |
+| domainId, fieldId, subfieldId, topicId | 1–200 ký tự | Lọc theo OpenAlex taxonomy; có thể kết hợp, mọi filter gửi lên đều phải khớp. |
+| q | 1–200 ký tự | Tìm chuỗi con không phân biệt hoa thường trong title, abstract, authors, keywords, DOI, journal/venue và bibliographic metadata. Không tìm trong PDF/full text. |
+| doi | 1–300 ký tự | DOI được chuẩn hóa trước khi so khớp. |
+| openAlexId | 1–200 ký tự | OpenAlex Work ID hợp lệ. |
+| journal | 1–300 ký tự | Chuỗi con trong journal/venue, không phân biệt hoa thường. |
+| language | 1–30 ký tự | So khớp chính xác, không phân biệt hoa thường. |
+| publicationType | 1–100 ký tự | So khớp chính xác, không phân biệt hoa thường. |
+| yearFrom, yearTo | số nguyên 1000–3000 | Khoảng năm bao gồm hai đầu; yearFrom phải <= yearTo. |
+| hasPdf, hasFullText, hasAnalysis | true hoặc false | Lọc theo availability. hasAnalysis nghĩa là có analysis JSON READY mà caller được phép đọc. |
+| limit | số nguyên 1–100; mặc định 25 | Kích thước trang. |
+| cursor | tối đa 512 ký tự | Giá trị page.nextCursor của trang trước. |
 
-Ví dụ lấy bài thuộc một field trong khoảng năm và có PDF:
+Ví dụ:
 
-```bash
+~~~bash
 curl -G 'https://<slr-api-host>/api/public/v1/repository/works' \
-  -H 'X-API-Key: <partner-api-key>' \
-  --data-urlencode 'domainId=D3' \
+  -H 'X-API-Key: <repository-api-key>' \
   --data-urlencode 'fieldId=F17' \
+  --data-urlencode 'q=federated learning' \
   --data-urlencode 'yearFrom=2021' \
   --data-urlencode 'yearTo=2025' \
   --data-urlencode 'hasPdf=true' \
   --data-urlencode 'limit=25'
-```
+~~~
 
-Response bọc trong `data`; kết quả có `items` và `page.nextCursor`:
+Response rút gọn:
 
-```json
+~~~json
 {
   "isSuccess": true,
   "data": {
-    "items": [
-      {
-        "workId": "work_...",
-        "metadata": { "title": "Example paper", "publicationYear": 2024 },
-        "identifiers": { "doi": "10.1234/example" },
-        "classification": { "domainIds": [], "fieldIds": [], "subfieldIds": [], "topicIds": [] },
-        "availability": { "hasPdf": true, "hasFullText": true, "hasAnalysis": true },
-        "links": { "self": "...", "metadata": "...", "artifacts": "...", "analyses": "..." }
+    "items": [{
+      "workId": "work_abc123",
+      "metadata": {
+        "title": "Example paper",
+        "abstract": "Abstract...",
+        "authors": [{ "name": "Nguyen A" }],
+        "doi": "10.1234/example",
+        "publicationYear": 2024,
+        "journal": "Example Journal"
+      },
+      "identifiers": { "doi": "10.1234/example", "openAlexId": "https://openalex.org/W123456789", "external": {}, "aliases": [] },
+      "classification": { "topicIds": [], "subfieldIds": [], "fieldIds": [], "domainIds": [] },
+      "availability": { "hasPdf": true, "hasFullText": true, "hasAnalysis": false, "processingStatus": "COMPLETED" },
+      "updatedAt": "2026-10-20T10:00:00.000Z",
+      "links": {
+        "self": "/api/public/v1/repository/works/work_abc123",
+        "metadata": "/api/public/v1/repository/works/work_abc123/metadata",
+        "artifacts": "/api/public/v1/repository/works/work_abc123/artifacts",
+        "analyses": "/api/public/v1/repository/works/work_abc123/analysis-runs"
       }
-    ],
+    }],
     "page": { "limit": 25, "nextCursor": null, "scanLimitReached": false }
   },
   "errors": null
 }
-```
+~~~
 
-Taxonomy ID có thể gửi dạng `D3` hoặc URL `https://openalex.org/D3`. Danh sách taxonomy được đọc từ Firestore; các endpoint này không gọi OpenAlex trực tiếp.
+Metadata tùy record; đừng giả định mọi bài đều có abstract, DOI, năm, PDF hoặc classification.
 
-## Lấy metadata và file
+### Phân trang và search behavior
 
-Chi tiết Work:
+- Khi nextCursor khác null, gửi lại cùng filter và cursor đó. Có thể thay limit.
+- Cursor gắn với filter; nếu đổi filter, API trả INVALID_CURSOR.
+- Kết quả đi theo document ID Firestore, không xếp hạng theo mức độ liên quan.
+- Mỗi request quét tối đa 1.000 candidate. scanLimitReached=true báo đã chạm ngân sách quét; dùng nextCursor để tiếp tục.
+- q là tìm bibliographic substring, không phải full-text search hoặc search engine có ranking.
 
-```http
-GET /api/public/v1/repository/works/{workId}
-X-API-Key: <partner-api-key>
-```
+## 5. Work metadata
 
-Export metadata:
+### Work detail — GET /works/:workId
 
-```http
-GET /api/public/v1/repository/works/{workId}/metadata?format=json
-GET /api/public/v1/repository/works/{workId}/metadata?format=ris
-GET /api/public/v1/repository/works/{workId}/metadata?format=bibtex
-```
+~~~bash
+curl 'https://<slr-api-host>/api/public/v1/repository/works/work_abc123' \
+  -H 'X-API-Key: <repository-api-key>'
+~~~
 
-Liệt kê file PDF của Work và tải file:
+workId là canonical ID do SLR trả về, không mặc định là DOI, OpenAlex ID hoặc project ID. data trả:
 
-```http
-GET /api/public/v1/repository/works/{workId}/artifacts?kind=SOURCE_PDF
-GET /api/public/v1/repository/works/{workId}/artifacts/{artifactId}/download
-```
+- metadata: canonicalMetadata gồm title, normalized title, abstract, authors, DOI, external identifiers, publication date/year, journal/venue, volume, issue, pages, publisher, language, publication type, keywords.
+- identifiers: DOI, OpenAlex ID, external IDs và aliases.
+- classification: primaryTopicId, topicIds, subfieldIds, fieldIds, domainIds, taxonomyVersion.
+- availability: hasPdf, hasFullText, hasAnalysis nếu có, artifact hiện hành và processingStatus.
+- metadataProvenance, createdAt, updatedAt.
+- links tương đối tới self, metadata, artifacts và analysis runs.
 
-Manifest trả `artifactId`, `kind`, `version`, SHA-256 `checksum`, `contentType`, `sizeBytes`, trạng thái, lineage và API `downloadUrl`. Chỉ artifact trạng thái `READY` và caller được phép đọc mới được trả về.
+Nếu không tồn tại hoặc không được phép đọc, trả 404 WORK_NOT_FOUND.
 
-## Lấy JSON AIF/Toulmin và Markdown
+### Metadata export — GET /works/:workId/metadata
 
-```http
-GET /api/public/v1/repository/works/{workId}/analysis-runs
-X-API-Key: <partner-api-key>
+Query format nhận json (mặc định), ris hoặc bibtex.
 
-GET /api/public/v1/repository/works/{workId}/analysis-runs/{runId}
-X-API-Key: <partner-api-key>
+~~~bash
+curl -L 'https://<slr-api-host>/api/public/v1/repository/works/work_abc123/metadata?format=ris' \
+  -H 'X-API-Key: <repository-api-key>' \
+  -o work_abc123.ris
+~~~
 
-GET /api/public/v1/repository/works/{workId}/analysis-runs/{runId}/artifacts/analysis-json
-X-API-Key: <partner-api-key>
+| Format | Content-Type | Kết quả |
+|---|---|---|
+| json | application/json; charset=utf-8 | File JSON gồm workId, schemaVersion, metadata, identifiers, classification, provenance. JSON không nằm trong response envelope. |
+| ris | application/x-research-info-systems; charset=utf-8 | Bibliography cơ bản: title, author, abstract, year, journal/venue, DOI, keywords, Work ID. |
+| bibtex | application/x-bibtex; charset=utf-8 | BibTeX entry với các field có dữ liệu; key sinh từ DOI hoặc Work ID. |
 
-GET /api/public/v1/repository/works/{workId}/analysis-runs/{runId}/artifacts/fulltext-markdown
-X-API-Key: <partner-api-key>
-```
+Các format trả Content-Disposition: attachment và Cache-Control: private, no-store. RIS/BibTeX không bảo toàn mọi field canonical. Format không hỗ trợ trả INVALID_METADATA_FORMAT.
 
-Run manifest gồm `runId`, `workId`, `status`, `reviewStatus`, `schemaVersion`, `source`, `provenance` và link tới JSON/Markdown/PDF nguồn. Payload JSON được giữ nguyên theo định dạng của SLR Paper Fetcher. Analysis draft vẫn cần con người review và không được xem là extraction consensus hoặc quyết định screening của SLR.
+## 6. Taxonomy
 
-## Phân trang và giới hạn tìm kiếm
+Taxonomy được đọc từ snapshot Firestore, không gọi OpenAlex khi endpoint được dùng.
 
-Taxonomy và Work trả `nextCursor`. Work search hỗ trợ tối đa 100 kết quả mỗi trang và quét nhiều nhất 1.000 ứng viên Firestore cho mỗi request. `q` là tìm chuỗi con trong metadata bibliographic, chưa tìm trong nội dung toàn văn. Khi `scanLimitReached: true`, hãy tiếp tục bằng cursor; kho lớn cần search index riêng để tìm toàn văn và xếp hạng liên quan.
+### Danh sách — GET /taxonomy
 
-Giới hạn hiện tại: 120 request/phút theo API client và IP, được giữ trong bộ nhớ mỗi backend process.
+~~~http
+GET /api/public/v1/repository/taxonomy?level=field&parentId=D3&limit=50
+X-API-Key: <repository-api-key>
+~~~
 
-## Lỗi thường gặp
+| Query | Bắt buộc | Giá trị |
+|---|---:|---|
+| level | Có | domain, field, subfield hoặc topic. |
+| parentId | Không | OpenAlex ID ngắn hoặc URL. |
+| limit | Không | 1–100, mặc định 50. |
+| cursor | Không | ID node từ nextCursor. |
 
-| HTTP | Code | Ý nghĩa |
+data gồm items, nextCursor, taxonomyVersion, synchronizedAt. Cấp con theo thứ tự domain → field → subfield → topic. Cursor dùng lại với cùng level và parent.
+
+### Node và children
+
+~~~text
+GET /api/public/v1/repository/taxonomy/{level}/{taxonId}
+GET /api/public/v1/repository/taxonomy/{level}/{taxonId}/children?limit=50&cursor=...
+~~~
+
+Endpoint children trả cấp ngay dưới node; topic trả trang rỗng. Lỗi: INVALID_TAXONOMY_ID, INVALID_TAXONOMY_LEVEL, TAXONOMY_NODE_NOT_FOUND hoặc INVALID_TAXONOMY_QUERY.
+
+## 7. Artifact, PDF và full text
+
+Chỉ artifact READY và caller được phép đọc mới được hiển thị.
+
+| kind | Nội dung thường gặp |
+|---|---|
+| SOURCE_PDF | PDF nguồn. |
+| METADATA_SNAPSHOT | Snapshot metadata. |
+| GROBID_TEI | TEI XML. |
+| FULLTEXT_MARKDOWN | Full-text Markdown. |
+| STRUCTURED_SECTIONS | Các section đã cấu trúc. |
+| REFERENCES | References trích xuất. |
+| TABLES | Dữ liệu bảng. |
+| FIGURES | Dữ liệu hình. |
+| PAPER_ANALYSIS_JSON | JSON analysis được đăng ký như artifact. |
+| FETCHER_FULLTEXT_MARKDOWN | Markdown từ luồng analysis tương thích. |
+
+### Liệt kê — GET /works/:workId/artifacts
+
+~~~http
+GET /api/public/v1/repository/works/work_abc123/artifacts?kind=SOURCE_PDF&limit=50
+X-API-Key: <repository-api-key>
+~~~
+
+kind tùy chọn; limit là số nguyên 1–100, mặc định 50. data là mảng manifest, hiện không có cursor. Service chỉ xét tối đa 500 artifact mới nhất theo createdAt trước khi lọc READY/kind/quyền, vì vậy danh sách không phải lịch sử vô hạn.
+
+Manifest gồm artifactId, workId, kind, version, checksum, contentType, sizeBytes, status, sourceArtifactId, processingRunId, createdAt, updatedAt và downloadUrl. Không trả Cloudinary public_id, URL storage hoặc secret.
+
+### Manifest cụ thể — GET /works/:workId/artifacts/:artifactId
+
+Trả { isSuccess, data: <manifest>, errors: null }. Không tồn tại, chưa READY hoặc không được phép đọc đều trả ARTIFACT_NOT_FOUND.
+
+### Download — GET /works/:workId/artifacts/:artifactId/download
+
+~~~bash
+curl -L 'https://<slr-api-host>/api/public/v1/repository/works/work_abc123/artifacts/artifact_xyz/download' \
+  -H 'X-API-Key: <repository-api-key>' \
+  -o source.pdf
+~~~
+
+Cần repository:read và artifacts:download. Response thành công là byte stream; Content-Type theo file, Content-Disposition là attachment, Cache-Control là private, no-store, Content-Length có thể được gửi nếu biết. Backend kiểm tra quyền rồi stream file từ storage. downloadUrl là relative path; request vẫn cần X-API-Key.
+
+## 8. Analysis runs và kết quả
+
+Chỉ analysis run READY có ít nhất một artifact mà client được phép đọc mới xuất hiện.
+
+### Liệt kê — GET /works/:workId/analysis-runs
+
+~~~http
+GET /api/public/v1/repository/works/work_abc123/analysis-runs?limit=50
+X-API-Key: <repository-api-key>
+~~~
+
+Cần analysis:read. limit mặc định 50, số nguyên 1–100. data là mảng theo thứ tự mới nhất trước; hiện không có cursor.
+
+### Chi tiết — GET /works/:workId/analysis-runs/:runId
+
+data chứa runId, workId, status, reviewStatus, schemaVersion, source, sourceRunId, provenance, sourcePdfArtifactId, artifacts (analysisJson, fullTextMarkdown, sourcePdf), createdAt và completedAt. Mỗi artifact summary có artifactId, kind, version, contentType, sizeBytes, checksum và downloadUrl.
+
+reviewStatus là review status của analysis run; không phải screening decision, extraction consensus hoặc QA của project. Nên lưu provenance và schemaVersion khi đồng bộ.
+
+### Tải artifact — GET /works/:workId/analysis-runs/:runId/artifacts/:artifactType
+
+artifactType chỉ nhận:
+- analysis-json: JSON phân tích.
+- fulltext-markdown: Markdown gắn với run.
+- source-pdf: PDF nguồn gắn với run.
+
+~~~bash
+curl -L 'https://<slr-api-host>/api/public/v1/repository/works/work_abc123/analysis-runs/run_123/artifacts/analysis-json' \
+  -H 'X-API-Key: <repository-api-key>' \
+  -o analysis.json
+~~~
+
+Cần cả analysis:read và artifacts:download. Run không có artifact tương ứng trả ARTIFACT_NOT_FOUND. JSON giữ schema đã lưu; kiểm tra schemaVersion trước khi parse.
+
+## 9. Rate limit, lỗi và cách xử lý
+
+Rate limit hiện tại là 120 request/phút theo cặp client và IP. Bộ đếm nằm trong memory của từng backend process; nhiều instance có thể có quota riêng. Khi gặp 429 RATE_LIMITED, backoff tối thiểu một phút hoặc dùng exponential backoff có jitter.
+
+| HTTP | Code | Nguyên nhân / cách xử lý |
 |---:|---|---|
-| 401 | `UNAUTHORIZED` | Thiếu hoặc sai API key |
-| 403 | `REPOSITORY_SCOPE_DENIED` | API key thiếu scope |
-| 400 | `INVALID_REPOSITORY_QUERY` | Query tìm kiếm không hợp lệ |
-| 404 | `WORK_NOT_FOUND`, `ARTIFACT_NOT_FOUND`, `ANALYSIS_RUN_NOT_FOUND` | Không tìm thấy hoặc không được phép truy cập tài nguyên |
-| 429 | `RATE_LIMITED` | Vượt giới hạn request |
-| 503 | `REPOSITORY_API_MISCONFIGURED` | Cấu hình API clients không hợp lệ |
+| 400 | INVALID_REPOSITORY_QUERY | Query Work sai kiểu/giới hạn hoặc có field lạ. |
+| 400 | INVALID_TAXONOMY_QUERY / INVALID_ARTIFACT_QUERY | Query taxonomy/artifact không hợp lệ. |
+| 400 | INVALID_TAXONOMY_ID / INVALID_OPENALEX_ID | ID sai định dạng hoặc không phải Work ID. |
+| 400 | INVALID_CURSOR | Cursor sai hoặc thuộc filter khác; dùng cursor mới cùng query. |
+| 400 | INVALID_METADATA_FORMAT | Chỉ nhận json, ris, bibtex. |
+| 400 | INVALID_LIMIT | Analysis limit phải là số nguyên 1–100. |
+| 400 | INVALID_ARTIFACT_TYPE | Chỉ nhận analysis-json, fulltext-markdown, source-pdf. |
+| 401 | UNAUTHORIZED | Key thiếu/sai, client inactive hoặc key cũ đã rotate. |
+| 403 | REPOSITORY_SCOPE_DENIED | Client thiếu scope cần thiết. |
+| 404 | WORK_NOT_FOUND | Work không có hoặc client không được xem. |
+| 404 | TAXONOMY_NODE_NOT_FOUND | Node không có trong taxonomy snapshot. |
+| 404 | ARTIFACT_NOT_FOUND | Artifact không có, chưa READY hoặc bị giới hạn quyền. |
+| 404 | ANALYSIS_RUN_NOT_FOUND | Run không có, chưa READY hoặc không có artifact client đọc được. |
+| 429 | RATE_LIMITED | Vượt giới hạn request; backoff. |
+| 500 | INTERNAL_SERVER_ERROR | Lỗi server bất ngờ; retry có giới hạn và báo vận hành nếu tái diễn. |
 
-Response lỗi theo format backend: `{ "success": false, "error": { "code": "...", "message": "..." } }`.
+Dùng HTTPS, lưu key trong secret manager, không log header. Cấp scope/project tối thiểu. Bản quyền và điều kiện chia sẻ PDF/full text/analysis do đơn vị quản lý kho và chính sách dữ liệu quyết định. API không tìm PDF thay thế nếu Work không có PDF trong repository.
 
-## Tài liệu kỹ thuật đầy đủ
+## 10. Luồng client mẫu
 
-Contract chi tiết về schema response và quy tắc lưu trữ nằm tại [`PUBLIC_RESEARCH_REPOSITORY_API.md`](./PUBLIC_RESEARCH_REPOSITORY_API.md). Danh sách route cũng được sinh vào `GET /api-docs.json` và Swagger UI của backend.
+1. Global Admin tạo client, cấp scope/project vừa đủ và lưu key ngay.
+2. Gọi GET /works để tìm; lưu workId, identifiers, updatedAt và dùng nextCursor khi còn trang.
+3. Gọi GET /works/:workId hoặc /metadata?format=json để đồng bộ metadata canonical/provenance.
+4. Đọc availability hoặc liệt kê artifacts để biết file nào có sẵn.
+5. Tải file từ API SLR với X-API-Key; kiểm tra status, content type, kích thước và checksum nếu có.
+6. Nếu cần kết quả analysis, liệt kê run, kiểm tra reviewStatus/schemaVersion và tải artifact mong muốn.
+7. Xử lý 401/403/404/429 theo bảng; không polling dồn dập.
+
+Ví dụ JavaScript:
+
+~~~js
+const base = 'https://<slr-api-host>/api/public/v1/repository';
+const apiKey = process.env.SLR_REPOSITORY_API_KEY;
+const url = base + '/works?doi=' + encodeURIComponent('10.1234/example');
+
+const response = await fetch(url, {
+  headers: { 'X-API-Key': apiKey }
+});
+
+if (!response.ok) {
+  const error = await response.json().catch(() => null);
+  throw new Error(response.status + ' ' + (error?.error?.code || 'REQUEST_FAILED'));
+}
+
+const payload = await response.json();
+const works = payload.data.items;
+~~~
+
+Trong production cần timeout, retry có giới hạn cho lỗi tạm thời, backoff cho 429/5xx, và không ghi API key vào log.
+
+## 11. Quản lý client và mã nguồn liên quan
+
+Quản lý client bằng **Admin → Repository API**: tạo client, lưu key một lần, kiểm tra bằng GET /works; khi lộ/mất key thì rotate và cập nhật secret ở hệ thống đối tác. Các route quản trị client dùng Firebase authentication và quyền Global Admin, tách biệt với public API.
+
+Implementation tham chiếu (tính từ thư mục slr-be):
+- Mount API: src/routes.ts.
+- Public endpoints/headers: src/modules/repository-api/repository-api.routes.ts.
+- Query schema và enum: src/modules/repository-api/repository-api.schemas.ts.
+- API key/scope/rate limit: src/modules/repository-api/repository-api.auth.ts.
+- Access policy: src/modules/repository-api/repository-api.access.ts.
+- Search, cursor, export, analysis lookup, download streaming: src/modules/repository-api/repository-api.service.ts.
+- Admin client lifecycle: src/modules/repository-api/repository-api.admin.routes.ts.
+- Work/Artifact types: src/modules/research-repository/repository.types.ts.
+- OpenAPI snapshot: src/config/generated-openapi.json.
+- Contract bổ trợ: [PUBLIC_RESEARCH_REPOSITORY_API.md](./PUBLIC_RESEARCH_REPOSITORY_API.md).
+
+Nếu mô tả lệch với implementation, route/schema đang chạy là căn cứ để sửa tài liệu.

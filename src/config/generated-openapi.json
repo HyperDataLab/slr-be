@@ -5,11 +5,73 @@
     "version": "1.0.0",
     "description": "Automatically generated inventory of all Express API routes."
   },
+  "tags": [
+    {
+      "name": "Accounts & Access",
+      "description": "Authentication, users, invitations, notifications, and account access."
+    },
+    {
+      "name": "Projects & Members",
+      "description": "Project lifecycle, membership, and project-level administration."
+    },
+    {
+      "name": "Literature Search",
+      "description": "Search providers, source configuration, and search metadata."
+    },
+    {
+      "name": "Papers & Full Text",
+      "description": "Paper import, PDFs, full-text processing, and paper discovery."
+    },
+    {
+      "name": "Paper Analysis",
+      "description": "Public analysis-run submission and retrieval endpoints."
+    },
+    {
+      "name": "Research Repository",
+      "description": "Canonical repository, partner API clients, taxonomy, metadata, and artifacts."
+    },
+    {
+      "name": "AI Agents",
+      "description": "Agent catalog, credentials, tasks, and project-scoped agent APIs."
+    },
+    {
+      "name": "Study Selection",
+      "description": "Checklists, study selection setup, and review workflow."
+    },
+    {
+      "name": "Screening & Review",
+      "description": "Screening decisions, reviewer assignments, and review records."
+    },
+    {
+      "name": "Protocol & Criteria",
+      "description": "Protocol, research questions, PICOC, and selection criteria."
+    },
+    {
+      "name": "Data Extraction",
+      "description": "Extraction forms, tasks, results, and consensus."
+    },
+    {
+      "name": "Quality Assessment",
+      "description": "Quality criteria, assessment runs, and resolutions."
+    },
+    {
+      "name": "Synthesis",
+      "description": "Synthesis, PRISMA, and reporting operations."
+    },
+    {
+      "name": "Audit Logs",
+      "description": "System audit event queries."
+    },
+    {
+      "name": "System",
+      "description": "Health checks and routes without a more specific feature group."
+    }
+  ],
   "paths": {
     "/{id}": {
       "get": {
         "tags": [
-          "System"
+          "Projects & Members"
         ],
         "summary": "GET /{id}",
         "security": [
@@ -39,7 +101,7 @@
     "/{id}/complete": {
       "post": {
         "tags": [
-          "System"
+          "Projects & Members"
         ],
         "summary": "POST /{id}/complete",
         "security": [
@@ -69,7 +131,7 @@
     "/{id}/papers": {
       "post": {
         "tags": [
-          "System"
+          "Projects & Members"
         ],
         "summary": "POST /{id}/papers",
         "security": [
@@ -99,7 +161,7 @@
     "/{id}/papers/add-from-filter-setting": {
       "post": {
         "tags": [
-          "System"
+          "Projects & Members"
         ],
         "summary": "POST /{id}/papers/add-from-filter-setting",
         "security": [
@@ -129,7 +191,7 @@
     "/{id}/reopen-phase/{phase}": {
       "post": {
         "tags": [
-          "System"
+          "Projects & Members"
         ],
         "summary": "POST /{id}/reopen-phase/{phase}",
         "security": [
@@ -159,7 +221,7 @@
     "/{id}/start": {
       "post": {
         "tags": [
-          "System"
+          "Projects & Members"
         ],
         "summary": "POST /{id}/start",
         "security": [
@@ -484,6 +546,154 @@
           "Literature Search"
         ],
         "summary": "GET /admin/master-sources/{id}/usage",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/admin/repository-api-clients": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /admin/repository-api-clients",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "POST /admin/repository-api-clients",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/admin/repository-api-clients/{clientId}": {
+      "patch": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "PATCH /admin/repository-api-clients/{clientId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/admin/repository-api-clients/{clientId}/rotate": {
+      "post": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "POST /admin/repository-api-clients/{clientId}/rotate",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/admin/repository-api-clients/projects": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /admin/repository-api-clients/projects",
         "security": [
           {
             "bearerAuth": []
@@ -10913,7 +11123,7 @@
     "/public/projects/{projectId}/analysis-runs": {
       "post": {
         "tags": [
-          "System"
+          "Paper Analysis"
         ],
         "summary": "POST /public/projects/{projectId}/analysis-runs",
         "security": [
@@ -10943,7 +11153,7 @@
     "/public/projects/{projectId}/papers/{paperId}/analysis-runs": {
       "post": {
         "tags": [
-          "System"
+          "Paper Analysis"
         ],
         "summary": "POST /public/projects/{projectId}/papers/{paperId}/analysis-runs",
         "security": [
@@ -10971,7 +11181,7 @@
       },
       "get": {
         "tags": [
-          "System"
+          "Paper Analysis"
         ],
         "summary": "GET /public/projects/{projectId}/papers/{paperId}/analysis-runs",
         "security": [
@@ -11001,7 +11211,7 @@
     "/public/projects/{projectId}/papers/{paperId}/analysis-runs/{runId}": {
       "get": {
         "tags": [
-          "System"
+          "Paper Analysis"
         ],
         "summary": "GET /public/projects/{projectId}/papers/{paperId}/analysis-runs/{runId}",
         "security": [
@@ -11031,7 +11241,7 @@
     "/public/projects/{projectId}/papers/{paperId}/analysis-runs/{runId}/artifacts/{artifactType}": {
       "get": {
         "tags": [
-          "System"
+          "Paper Analysis"
         ],
         "summary": "GET /public/projects/{projectId}/papers/{paperId}/analysis-runs/{runId}/artifacts/{artifactType}",
         "security": [

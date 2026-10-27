@@ -29,6 +29,8 @@ const paths = new Map<string, Record<string, unknown>>();
 const tagForPath = (routePath: string) => {
   const under = (prefix: string) => routePath === prefix || routePath.startsWith(`${prefix}/`);
   if (under('/agent/v1') || under('/admin/agents') || /^\/projects\/\{[^/]+\}\/(?:agents|ai-review)(?:\/|$)/.test(routePath)) return 'AI Agents';
+  if (under('/admin/repository-api-clients') || under('/public/v1/repository')) return 'Research Repository';
+  if (/^\/\{id\}(?:\/|$)/.test(routePath)) return 'Projects & Members';
   if (under('/auth') || under('/users') || under('/invitations') || under('/notifications')) return 'Accounts & Access';
   const projectResource = routePath.match(/^\/projects?\/\{[^/]+\}\/([^/]+)/)?.[1];
   if (projectResource === 'papers') return 'Papers & Full Text';
@@ -45,8 +47,8 @@ const tagForPath = (routePath: string) => {
   if (under('/data-extraction')) return 'Data Extraction';
   if (under('/quality-assessment')) return 'Quality Assessment';
   if (under('/synthesis')) return 'Synthesis';
-  if (under('/public/v1/repository')) return 'Research Repository';
   if (under('/papers') || under('/paper-fulltext') || under('/candidate-papers') || under('/public/papers') || under('/upload')) return 'Papers & Full Text';
+  if (under('/public')) return 'Paper Analysis';
   if (under('/works') || under('/search-sources') || under('/master-sources') || under('/admin/master-sources') || under('/sources') || under('/filter-settings') || under('/filter-metadata')) return 'Literature Search';
   if (under('/reviews') || under('/exclusion-reason-libraries')) return 'Screening & Review';
   if (under('/audit-logs') || under('/auditlog')) return 'Audit Logs';
@@ -229,6 +231,23 @@ const document = {
     version: '1.0.0',
     description: 'Automatically generated inventory of all Express API routes.',
   },
+  tags: [
+    { name: 'Accounts & Access', description: 'Authentication, users, invitations, notifications, and account access.' },
+    { name: 'Projects & Members', description: 'Project lifecycle, membership, and project-level administration.' },
+    { name: 'Literature Search', description: 'Search providers, source configuration, and search metadata.' },
+    { name: 'Papers & Full Text', description: 'Paper import, PDFs, full-text processing, and paper discovery.' },
+    { name: 'Paper Analysis', description: 'Public analysis-run submission and retrieval endpoints.' },
+    { name: 'Research Repository', description: 'Canonical repository, partner API clients, taxonomy, metadata, and artifacts.' },
+    { name: 'AI Agents', description: 'Agent catalog, credentials, tasks, and project-scoped agent APIs.' },
+    { name: 'Study Selection', description: 'Checklists, study selection setup, and review workflow.' },
+    { name: 'Screening & Review', description: 'Screening decisions, reviewer assignments, and review records.' },
+    { name: 'Protocol & Criteria', description: 'Protocol, research questions, PICOC, and selection criteria.' },
+    { name: 'Data Extraction', description: 'Extraction forms, tasks, results, and consensus.' },
+    { name: 'Quality Assessment', description: 'Quality criteria, assessment runs, and resolutions.' },
+    { name: 'Synthesis', description: 'Synthesis, PRISMA, and reporting operations.' },
+    { name: 'Audit Logs', description: 'System audit event queries.' },
+    { name: 'System', description: 'Health checks and routes without a more specific feature group.' },
+  ],
   paths: Object.fromEntries([...paths.entries()].sort(([left], [right]) => left.localeCompare(right))),
   components: {
     securitySchemes: {

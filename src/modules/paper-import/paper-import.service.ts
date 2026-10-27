@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { XMLParser } from 'fast-xml-parser';
 import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
 import { createLogger } from '../../config/logger.js';
@@ -744,8 +745,60 @@ export class PaperImportService {
     ) || null;
   }
 
+  private async getPubMedAbstract(doi: string): Promise<string | undefined> {
+    const normalizedDoi = normalizeDoiInput(doi);
+    const baseUrl = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
+    const search = await axios.get<{ esearchresult?: { idlist?: string[] } }>(`${baseUrl}/esearch.fcgi`, {
+      params: { db: 'pubmed', term: `${normalizedDoi}[DOI]`, retmode: 'json', retmax: 1 },
+      timeout: 15000,
+    });
+    const pmid = search.data.esearchresult?.idlist?.[0];
+    if (!pmid) return undefined;
+
+    const response = await axios.get<string>(`${baseUrl}/efetch.fcgi`, {
+      params: { db: 'pubmed', id: pmid, retmode: 'xml', rettype: 'abstract' },
+      responseType: 'text',
+      timeout: 15000,
+    });
+    type PubMedArticle = { MedlineCitation?: { Article?: { Abstract?: { AbstractText?: unknown } } } };
+    const parsed = new XMLParser({ ignoreAttributes: true, trimValues: true, processEntities: true, parseTagValue: false })
+      .parse(response.data) as { PubmedArticleSet?: { PubmedArticle?: PubMedArticle | PubMedArticle[] } };
+    const rawArticles = parsed.PubmedArticleSet?.PubmedArticle;
+    const articles = Array.isArray(rawArticles) ? rawArticles : rawArticles ? [rawArticles] : [];
+    const extractText = (value: unknown): string => {
+      if (typeof value === 'string' || typeof value === 'number') return String(value);
+      if (Array.isArray(value)) return value.map(extractText).filter(Boolean).join(' ');
+      if (value && typeof value === 'object') {
+        return Object.values(value as Record<string, unknown>).map(extractText).filter(Boolean).join(' ');
+      }
+      return '';
+    };
+    const abstract = stripMarkup(articles.map((article) =>
+      extractText(article.MedlineCitation?.Article?.Abstract?.AbstractText),
+    ).filter(Boolean).join(' '));
+    return abstract || undefined;
+  }
+
+  private async enrichMissingAbstract(work: CrossrefWork, doi: string): Promise<CrossrefWork> {
+    const existingAbstract = stripMarkup(work.abstract);
+    if (existingAbstract) return { ...work, abstract: existingAbstract };
+
+    try {
+      const pubMedAbstract = await this.getPubMedAbstract(doi);
+      if (pubMedAbstract) return { ...work, abstract: pubMedAbstract };
+    } catch (error) {
+      logger.warn({ err: error, doi: normalizeDoiInput(doi) }, 'PubMed abstract fallback failed');
+    }
+
+    const title = work.title?.find(Boolean)?.trim() || '';
+    const authors = (work.author || []).map(authorName).filter(Boolean).join('; ');
+    const recovered = await this.findWorkWithAbstract({ doi, title, authors, year: getYear(work) });
+    const abstract = stripMarkup(recovered?.abstract);
+    return abstract ? { ...work, abstract } : work;
+  }
+
   async importByDoi(projectId: string, doi: string, searchSourceId?: string): Promise<PaperImportResult> {
-    const work = await this.getWorkByDoi(doi);
+    const work = await this.enrichMissingAbstract(await this.getWorkByDoi(doi), doi);
     const paper = mapCrossrefWorkToPaper(work, searchSourceId);
     const result = await this.papersService.importBatch(projectId, 'CROSSREF', [paper]);
 
@@ -810,7 +863,7 @@ export class PaperImportService {
   }
 
   async getWorkDetail(doi: string, projectId?: string): Promise<CrossrefWorkDto> {
-    const work = await this.getWorkByDoi(doi);
+    const work = await this.enrichMissingAbstract(await this.getWorkByDoi(doi), doi);
     let isImported = false;
 
     if (projectId) {
