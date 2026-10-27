@@ -283,6 +283,34 @@ data chứa runId, workId, status, reviewStatus, schemaVersion, source, sourceRu
 
 reviewStatus là review status của analysis run; không phải screening decision, extraction consensus hoặc QA của project. Nên lưu provenance và schemaVersion khi đồng bộ.
 
+#### Schema version
+
+`schemaVersion` của run được suy ra từ `analysis_payload.schema_version` trong chính payload, không phải hằng số cố định. `schemaSupport` cho biết API có mô tả được version đó không:
+
+| schemaSupport | Ý nghĩa |
+|---|---|
+| `SUPPORTED` | Có trong danh sách `GET /analysis-schemas`; có JSON Schema và sample. |
+| `UNKNOWN` | Version chưa đăng ký. Run vẫn được nhận và trả về nguyên vẹn, `schemaVersion` có dạng `paper-fetcher-analysis.v<payload version>`. Client nên tự kiểm tra trước khi parse. |
+
+Hiện chỉ có `paper-fetcher-analysis.v1` (payload `schema_version` = `1`). Các trường bắt buộc: `analysis.doi`, `analysis.draft` (10 trường chuỗi), `analysis.argumentation.{analysis_payload.schema_version, graph.{nodes,edges}, propositions, relations, sections}`. Phần argumentation (hình dạng từng phần tử của `graph`, `propositions`, `relations`, `sections`, `evidence_ledger`, `claim_register`, `arguments`, `quality_assessments`) **chủ ý để mở** và do Paper Fetcher quản lý; có thể thêm trường mà không đổi version. Các trường có thể thiếu hoặc `null`: `status`, `provider`, `model`, `id`, `prompt_versions`, `validation`, `reviews`, `graph.version`.
+
+`GET /analysis-schemas/:schemaVersion/example` trả `meta.sampleKind` (danh sách `/analysis-schemas` cũng có `sampleKind` và `payloadSchemaVersions` cho từng version). Hiện là `SIMULATED`: sample dựng theo tài liệu và test fixture, chưa phải payload thật của Paper Fetcher, và hình dạng bên trong các mảng argumentation chỉ mang tính minh họa.
+
+#### Chọn run
+
+`GET /works/:workId/analysis-runs` chỉ trả run `READY` có artifact client được phép đọc, mới nhất trước. Mỗi phần tử có `recommended`:
+
+- `recommended: true` cho **một** run: run mới nhất có `schemaSupport = SUPPORTED`. Nếu không có run nào `SUPPORTED` thì không run nào được đánh dấu.
+- `recommended` được tính trên toàn bộ run khớp bộ lọc **trước khi** áp `limit`, nên có thể không xuất hiện trong trang bị cắt bởi `limit`.
+- Quy tắc này không dựa vào `reviewStatus`, vì hiện mọi run đều là `NEEDS_HUMAN_REVIEW`.
+- Lọc theo version bằng `?schemaVersion=paper-fetcher-analysis.v1`; `recommended` khi đó tính trong tập đã lọc.
+- Một Work có thể có run từ nhiều project. `GET .../analysis-runs/:runId` (chi tiết) không có trường `recommended`.
+
+#### reviewStatus và provenance
+
+- `reviewStatus`: kiểu khai báo gồm `DRAFT` và `NEEDS_HUMAN_REVIEW`, nhưng hiện mọi run được ghi là `NEEDS_HUMAN_REVIEW` và chưa có luồng nào đổi trạng thái. Coi đây là bản nháp của AI cần người duyệt.
+- `provenance`: `provider`, `model`, `promptVersions` (có thể `null`), `receivedAt` (thời điểm SLR nhận), `sourceSchemaVersion` (`analysis_payload.schema_version` gốc, có thể là số hoặc chuỗi). `sourceRunId` là run ID bên Paper Fetcher.
+
 ### Tải artifact — GET /works/:workId/analysis-runs/:runId/artifacts/:artifactType
 
 artifactType chỉ nhận:
@@ -323,6 +351,8 @@ Rate limit hiện tại là 120 request/phút theo cặp client và IP. Bộ đ�
 | 400 | INVALID_METADATA_FORMAT | Chỉ nhận json, ris, bibtex. |
 | 400 | INVALID_LIMIT | Analysis limit phải là số nguyên 1–100. |
 | 400 | INVALID_ARTIFACT_TYPE | Chỉ nhận analysis-json, fulltext-markdown, source-pdf. |
+| 400 | INVALID_SCHEMA_VERSION | `schemaVersion` sai định dạng (chỉ chữ, số, `.`, `_`, `-`, tối đa 64 ký tự). |
+| 404 | ANALYSIS_SCHEMA_NOT_FOUND | Schema version chưa đăng ký trong `/analysis-schemas`. |
 | 401 | UNAUTHORIZED | Key thiếu/sai, client inactive hoặc key cũ đã rotate. |
 | 403 | REPOSITORY_SCOPE_DENIED | Client thiếu scope cần thiết. |
 | 404 | WORK_NOT_FOUND | Work không có hoặc client không được xem. |

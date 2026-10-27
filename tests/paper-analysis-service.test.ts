@@ -115,6 +115,22 @@ describe('Paper Analysis run persistence', () => {
     mocks.createPaper.mockReset();
   });
 
+  it('derives the run schema from the payload version and flags unknown versions without rejecting', async () => {
+    const service = new PaperAnalysisService();
+    const known = await service.createRun(uploadInput());
+    expect(known.schemaVersion).toBe('paper-fetcher-analysis.v1');
+    expect(known.schemaSupport).toBe('SUPPORTED');
+
+    const future = structuredClone(payload) as any;
+    future.analysis.argumentation.analysis_payload.schema_version = 2;
+    const buffer = Buffer.from(JSON.stringify(future));
+    const flagged = await service.createRun({ ...uploadInput(), idempotencyKey: 'other-key', analysisFile: { originalname: 'analysis.json', mimetype: 'application/json', buffer, size: buffer.byteLength } });
+    expect(flagged.status).toBe('READY');
+    expect(flagged.schemaVersion).toBe('paper-fetcher-analysis.v2');
+    expect(flagged.schemaSupport).toBe('UNKNOWN');
+    expect(flagged.provenance?.sourceSchemaVersion).toBe(2);
+  });
+
   it('is safe for concurrent idempotent requests and does not create a duplicate run', async () => {
     const service = new PaperAnalysisService();
     const results = await Promise.allSettled([service.createRun(uploadInput()), service.createRun(uploadInput())]);

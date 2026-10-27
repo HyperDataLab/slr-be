@@ -124,6 +124,48 @@ describe('Public Research Repository API', () => {
     expect(mocks.downloadWorkArtifact).toHaveBeenCalledWith('work-1', 'artifact-pdf', expect.objectContaining({ clientId: 'partner-test' }));
   });
 
+  it('lists analysis schema versions with links, scoped to analysis:read', async () => {
+    const response = await request(app).get('/analysis-schemas').set('X-API-Key', API_KEY);
+    expect(response.status).toBe(200);
+    expect(response.body.data.defaultSchemaVersion).toBe('paper-fetcher-analysis.v1');
+    expect(response.body.data.items[0]).toMatchObject({
+      schemaVersion: 'paper-fetcher-analysis.v1', sampleKind: 'SIMULATED', payloadSchemaVersions: ['1'],
+      schemaUrl: '/api/public/v1/repository/analysis-schemas/paper-fetcher-analysis.v1',
+      exampleUrl: '/api/public/v1/repository/analysis-schemas/paper-fetcher-analysis.v1/example',
+    });
+
+    seedApiClient(['repository:read']);
+    const forbidden = await request(app).get('/analysis-schemas').set('X-API-Key', API_KEY);
+    expect(forbidden.status).toBe(403);
+  });
+
+  it('serves the JSON Schema and example for a version, and 404s for an unknown one', async () => {
+    const schema = await request(app).get('/analysis-schemas/paper-fetcher-analysis.v1').set('X-API-Key', API_KEY);
+    expect(schema.status).toBe(200);
+    expect(schema.body.data.$schema).toContain('json-schema.org');
+
+    const example = await request(app).get('/analysis-schemas/paper-fetcher-analysis.v1/example').set('X-API-Key', API_KEY);
+    expect(example.status).toBe(200);
+    expect(example.body.meta).toEqual({ schemaVersion: 'paper-fetcher-analysis.v1', sampleKind: 'SIMULATED' });
+    expect(example.body.data.analysis.argumentation.analysis_payload.schema_version).toBe(1);
+
+    const missing = await request(app).get('/analysis-schemas/paper-fetcher-analysis.v9').set('X-API-Key', API_KEY);
+    expect(missing.status).toBe(404);
+    expect(missing.body.error.code).toBe('ANALYSIS_SCHEMA_NOT_FOUND');
+    const invalid = await request(app).get('/analysis-schemas/bad%20version').set('X-API-Key', API_KEY);
+    expect(invalid.status).toBe(400);
+  });
+
+  it('passes a validated schemaVersion filter to analysis run listing', async () => {
+    const response = await request(app).get('/works/work-1/analysis-runs?schemaVersion=paper-fetcher-analysis.v1&limit=5').set('X-API-Key', API_KEY);
+    expect(response.status).toBe(200);
+    expect(mocks.getAnalysisRuns).toHaveBeenCalledWith('work-1', expect.objectContaining({ clientId: 'partner-test' }), 5, { schemaVersion: 'paper-fetcher-analysis.v1' });
+
+    const invalid = await request(app).get('/works/work-1/analysis-runs?schemaVersion=a%20b').set('X-API-Key', API_KEY);
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error.code).toBe('INVALID_SCHEMA_VERSION');
+  });
+
   it('serves analysis manifests and delegates typed artifact retrieval', async () => {
     const response = await request(app).get('/works/work-1/analysis-runs/run-1/artifacts/analysis-json').set('X-API-Key', API_KEY);
     expect(response.status).toBe(200);

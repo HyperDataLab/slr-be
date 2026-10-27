@@ -1,57 +1,12 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
-import paperFetcherAnalysisSchema from '../paper-analysis/paper-fetcher-analysis.schema.json' with { type: 'json' };
 import { requireRepositoryApiKey, requireRepositoryScope, repositoryRateLimit, type RepositoryApiRequest } from './repository-api.auth.js';
-import { analysisArtifactTypeSchema, artifactKindSchema, artifactListQuerySchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
+import { analysisArtifactTypeSchema, analysisSchemaVersionSchema, artifactKindSchema, artifactListQuerySchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
+import { getAnalysisSchema, listAnalysisSchemas } from '../paper-analysis/analysis-schema-registry.js';
 import { repositoryApiService } from './repository-api.service.js';
 
 const router = Router();
 router.use(requireRepositoryApiKey, repositoryRateLimit);
-
-const paperFetcherAnalysisExample = {
-  analysis: {
-    doi: '10.0000/example',
-    status: 'completed',
-    provider: null,
-    model: null,
-    draft: {
-      summary: 'Example summary.', objective: 'Example objective.', methodology: 'Example methodology.',
-      population_or_data: 'Example population or data.', intervention_or_topic: 'Example topic.',
-      outcomes: 'Example outcomes.', key_findings: 'Example findings.', limitations: 'Example limitations.',
-      conclusion: 'Example conclusion.', review_relevance: 'Example review relevance.',
-    },
-    argumentation: {
-      analysis_payload: { schema_version: '1' },
-      graph: { nodes: [], edges: [] },
-      propositions: [], relations: [], sections: [], validation: {}, reviews: [],
-    },
-  },
-};
-
-const analysisSchemaVersions = [{
-  schemaVersion: 'paper-fetcher-analysis.v1',
-  source: 'SLR_PAPER_FETCHER',
-  schemaUrl: '/api/public/v1/repository/analysis-schemas/paper-fetcher-analysis.v1',
-  exampleUrl: '/api/public/v1/repository/analysis-schemas/paper-fetcher-analysis.v1/example',
-}];
-
-router.get('/analysis-schemas', requireRepositoryScope('analysis:read'), (_req, res) => {
-  return res.status(200).json({
-    isSuccess: true,
-    data: { items: analysisSchemaVersions, defaultSchemaVersion: 'paper-fetcher-analysis.v1' },
-    errors: null,
-  });
-});
-
-router.get('/analysis-schemas/:schemaVersion', requireRepositoryScope('analysis:read'), (req, res, next) => {
-  if (req.params.schemaVersion !== 'paper-fetcher-analysis.v1') return next(new NotFoundError('Analysis schema not found', 'ANALYSIS_SCHEMA_NOT_FOUND'));
-  return res.status(200).json({ isSuccess: true, data: paperFetcherAnalysisSchema, errors: null });
-});
-
-router.get('/analysis-schemas/:schemaVersion/example', requireRepositoryScope('analysis:read'), (req, res, next) => {
-  if (req.params.schemaVersion !== 'paper-fetcher-analysis.v1') return next(new NotFoundError('Analysis schema example not found', 'ANALYSIS_SCHEMA_NOT_FOUND'));
-  return res.status(200).json({ isSuccess: true, data: paperFetcherAnalysisExample, errors: null });
-});
 
 router.get('/taxonomy', requireRepositoryScope('repository:read'), async (req, res, next) => {
   try {
@@ -176,12 +131,42 @@ router.get('/works/:workId/artifacts/:artifactId/download', requireRepositorySco
   } catch (error) { return next(error); }
 });
 
+router.get('/analysis-schemas', requireRepositoryScope('analysis:read'), (_req, res, next) => {
+  try {
+    const items = listAnalysisSchemas().map((entry) => ({
+      schemaVersion: entry.schemaVersion,
+      source: 'SLR_PAPER_FETCHER',
+      payloadSchemaVersions: entry.payloadSchemaVersions,
+      description: entry.description,
+      sampleKind: entry.sampleKind,
+      ...analysisSchemaLinks(entry.schemaVersion),
+    }));
+    return res.status(200).json({ isSuccess: true, data: { items, defaultSchemaVersion: items[0]?.schemaVersion ?? null }, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/analysis-schemas/:schemaVersion', requireRepositoryScope('analysis:read'), (req, res, next) => {
+  try {
+    const entry = lookupAnalysisSchema(req.params.schemaVersion);
+    return res.status(200).json({ isSuccess: true, data: entry.schema, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/analysis-schemas/:schemaVersion/example', requireRepositoryScope('analysis:read'), (req, res, next) => {
+  try {
+    const entry = lookupAnalysisSchema(req.params.schemaVersion);
+    return res.status(200).json({ isSuccess: true, data: entry.sample, meta: { schemaVersion: entry.schemaVersion, sampleKind: entry.sampleKind }, errors: null });
+  } catch (error) { return next(error); }
+});
+
 router.get('/works/:workId/analysis-runs', requireRepositoryScope('analysis:read'), async (req, res, next) => {
   try {
     const limitResult = req.query.limit === undefined ? 50 : Number(req.query.limit);
     if (!Number.isInteger(limitResult) || limitResult < 1 || limitResult > 100) throw new BadRequestError('limit must be between 1 and 100', 'INVALID_LIMIT');
+    const schemaVersion = req.query.schemaVersion === undefined ? undefined : analysisSchemaVersionSchema.safeParse(req.query.schemaVersion);
+    if (schemaVersion && !schemaVersion.success) throw new BadRequestError('schemaVersion is invalid', 'INVALID_SCHEMA_VERSION');
     const client = (req as RepositoryApiRequest).repositoryApiClient!;
-    const data = await repositoryApiService.getAnalysisRuns(req.params.workId, client, limitResult);
+    const data = await repositoryApiService.getAnalysisRuns(req.params.workId, client, limitResult, { schemaVersion: schemaVersion?.data });
     return res.status(200).json({ isSuccess: true, data, errors: null });
   } catch (error) { return next(error); }
 });
@@ -204,6 +189,19 @@ router.get('/works/:workId/analysis-runs/:runId/artifacts/:artifactType', requir
     return pipeArtifact(file, res, next);
   } catch (error) { return next(error); }
 });
+
+function analysisSchemaLinks(schemaVersion: string) {
+  const base = `/api/public/v1/repository/analysis-schemas/${encodeURIComponent(schemaVersion)}`;
+  return { schemaUrl: base, exampleUrl: `${base}/example` };
+}
+
+function lookupAnalysisSchema(schemaVersion: string) {
+  const parsed = analysisSchemaVersionSchema.safeParse(schemaVersion);
+  if (!parsed.success) throw new BadRequestError('schemaVersion is invalid', 'INVALID_SCHEMA_VERSION');
+  const entry = getAnalysisSchema(parsed.data);
+  if (!entry) throw new NotFoundError('Analysis schema version not found', 'ANALYSIS_SCHEMA_NOT_FOUND');
+  return entry;
+}
 
 function artifactManifest(workId: string, artifact: { artifactId: string; kind: string; version: number; checksum: string | null; contentType: string; sizeBytes: number | null; status: string; sourceArtifactId: string | null; processingRunId: string | null; createdAt: string; updatedAt: string }) {
   return {

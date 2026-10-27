@@ -48,7 +48,8 @@ export const artifactListQuerySchema = z.object({
 }).strict();
 
 export const metadataFormatSchema = z.enum(['json', 'ris', 'bibtex']);
-export const analysisArtifactTypeSchema = z.enum(['analysis-json', 'fulltext-markdown', 'source-pdf']);
+export const analysisSchemaVersionSchema = z.string().trim().regex(/^[A-Za-z0-9._-]{1,64}$/);
+export const analysisArtifactTypeSchema =z.enum(['analysis-json', 'fulltext-markdown', 'source-pdf']);
 
 export type WorkSearchQuery = z.infer<typeof workSearchQuerySchema>;
 export type TaxonomyQuery = z.infer<typeof taxonomyQuerySchema>;
