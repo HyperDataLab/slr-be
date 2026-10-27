@@ -5,7 +5,8 @@ import { cloudinary, deleteFromCloudinary, uploadToCloudinary } from '../../conf
 import { env } from '../../config/env.js';
 import { createLogger } from '../../config/logger.js';
 import { AppError, BadRequestError } from '../../shared/errors/app-error.js';
-import { paperPdfPublicIdFor, projectPapersFolder } from './paper-storage-paths.js';
+import { paperPdfPublicIdFor, paperStagingPdfPublicId, projectPapersFolder, researchWorkFolder } from './paper-storage-paths.js';
+import { createHash, randomUUID } from 'node:crypto';
 import { renderPaperMarkdown } from './paper-markdown.js';
 
 const logger = createLogger('PAPER_ASSETS');
@@ -21,6 +22,10 @@ export interface PaperAsset {
   publicId: string;
   url: string;
   fileName: string;
+  artifactId?: string;
+  deliveryType?: string;
+  checksum?: string;
+  sizeBytes?: number;
 }
 
 const metadataCache = new Map<string, { expiresAt: number; value: Promise<PaperBibliography> }>();
@@ -123,24 +128,36 @@ export function parsePaperMetadata(markdown: string): PaperBibliography {
   };
 }
 
-function asset(result: UploadApiResponse, fileName: string): PaperAsset {
-  return { publicId: result.public_id, url: result.secure_url, fileName };
+function asset(result: UploadApiResponse, fileName: string, content?: Buffer, deliveryType?: string): PaperAsset {
+  const type = deliveryType || (result as UploadApiResponse & { type?: string }).type || 'upload';
+  return {
+    publicId: result.public_id,
+    url: type === 'authenticated'
+      ? paperArtifactDeliveryUrl({ publicId: result.public_id, deliveryType: type, fileName })
+      : result.secure_url,
+    fileName, artifactId: fileName.replace(/\.[^.]+$/, ''), deliveryType: type,
+    ...(content ? { checksum: createHash('sha256').update(content).digest('hex'), sizeBytes: content.byteLength } : {}),
+  };
 }
 
 export async function uploadPaperMetadata(
   projectId: string,
   baseName: string,
   metadata: PaperBibliography,
+  workId?: string,
+  storageLocation?: string,
 ): Promise<PaperAsset> {
-  const fileName = `${baseName}.md`;
-  const result = await uploadToCloudinary(Buffer.from(serializePaperMetadata(metadata), 'utf8'), {
-    folder: projectPapersFolder(projectId),
+  const fileName = workId ? `${randomUUID()}.md` : `${baseName}.md`;
+  const content = Buffer.from(serializePaperMetadata(metadata), 'utf8');
+  const result = await uploadToCloudinary(content, {
+    folder: workId ? researchWorkFolder(workId, 'metadata', storageLocation) : projectPapersFolder(projectId),
     public_id: fileName,
     resource_type: 'raw',
+    ...(workId ? { type: 'authenticated' as const } : {}),
     overwrite: false,
   });
   metadataCache.set(result.public_id, { expiresAt: Date.now() + CACHE_TTL_MS, value: Promise.resolve(metadata) });
-  return asset(result, fileName);
+  return asset(result, fileName, content, workId ? 'authenticated' : undefined);
 }
 
 /** Publish an immutable full-text asset; the paper pointer changes only after processing succeeds. */
@@ -150,13 +167,15 @@ export async function uploadProcessedPaperMarkdown(
   markdown: string,
   metadata: PaperBibliography,
 ): Promise<PaperAsset> {
-  const result = await uploadToCloudinary(Buffer.from(markdown, 'utf8'), {
+  const content = Buffer.from(markdown, 'utf8');
+  const result = await uploadToCloudinary(content, {
     public_id: publicId,
     resource_type: 'raw',
+    type: 'authenticated',
     overwrite: false,
   });
   metadataCache.set(result.public_id, { expiresAt: Date.now() + CACHE_TTL_MS, value: Promise.resolve(metadata) });
-  return asset(result, fileName);
+  return asset(result, fileName, content, 'authenticated');
 }
 
 export function paperPdfPublicId(projectId: string, baseName: string): string {
@@ -164,8 +183,19 @@ export function paperPdfPublicId(projectId: string, baseName: string): string {
 }
 
 /** Delivery URL computed server-side from a public id; never from client input. */
-export function paperPdfDeliveryUrl(publicId: string): string {
+export function paperPdfDeliveryUrl(publicId: string, deliveryType = 'upload'): string {
+  if (deliveryType === 'authenticated') {
+    return paperArtifactDeliveryUrl({ publicId, deliveryType, fileName: publicId.split('/').pop() || 'paper.pdf' });
+  }
   return cloudinary.url(publicId, { resource_type: 'raw', secure: true });
+}
+
+export function paperArtifactDeliveryUrl(file: Pick<PaperAsset, 'publicId' | 'deliveryType' | 'fileName'>): string {
+  if (file.deliveryType !== 'authenticated') return paperPdfDeliveryUrl(file.publicId);
+  const format = file.fileName.split('.').pop() || 'bin';
+  return cloudinary.utils.private_download_url(file.publicId, format, {
+    resource_type: 'raw', type: 'authenticated', expires_at: Math.floor(Date.now() / 1000) + 300,
+  });
 }
 
 /**
@@ -176,14 +206,17 @@ export async function verifyPaperPdfAsset(
   projectId: string,
   baseName: string,
   publicId: string,
-): Promise<{ publicId: string; url: string; bytes: number }> {
-  if (!baseName || /[\\/]/.test(baseName) || publicId !== paperPdfPublicId(projectId, baseName)) {
+): Promise<{ publicId: string; url: string; bytes: number; deliveryType: string }> {
+  const isProjectLegacy = publicId === paperPdfPublicId(projectId, baseName);
+  const isStaged = publicId === paperStagingPdfPublicId(projectId, baseName);
+  if (!baseName || /[\\/]/.test(baseName) || (!isProjectLegacy && !isStaged)) {
     throw new BadRequestError('The uploaded asset does not match the expected upload target', 'INVALID_ASSET');
   }
-  const url = paperPdfDeliveryUrl(publicId);
+  const deliveryType = isStaged ? 'authenticated' : 'upload';
+  const url = paperPdfDeliveryUrl(publicId, deliveryType);
   if (!env.CLOUDINARY_CLOUD_NAME || !env.CLOUDINARY_API_KEY || !env.CLOUDINARY_API_SECRET) {
     logger.warn({ publicId }, 'Cloudinary is not configured; skipping upload verification');
-    return { publicId, url, bytes: 0 };
+    return { publicId, url, bytes: 0, deliveryType };
   }
   let response;
   try {
@@ -202,7 +235,7 @@ export async function verifyPaperPdfAsset(
   if (bytes > env.PDF_PROCESSING_MAX_BYTES) {
     throw new BadRequestError('The uploaded PDF exceeds the size limit', 'INVALID_ASSET');
   }
-  return { publicId, url, bytes };
+  return { publicId, url, bytes, deliveryType };
 }
 
 export async function uploadPaperPair(
@@ -210,17 +243,20 @@ export async function uploadPaperPair(
   baseName: string,
   pdfBuffer: Buffer,
   metadata: PaperBibliography,
+  workId?: string,
+  storageLocation?: string,
 ): Promise<{ pdf: PaperAsset; markdown: PaperAsset }> {
-  const pdfName = `${baseName}.pdf`;
+  const pdfName = workId ? `${randomUUID()}.pdf` : `${baseName}.pdf`;
   const pdfResult = await uploadToCloudinary(pdfBuffer, {
-    folder: projectPapersFolder(projectId),
+    folder: workId ? researchWorkFolder(workId, 'originals', storageLocation) : projectPapersFolder(projectId),
     public_id: pdfName,
     resource_type: 'raw',
+    ...(workId ? { type: 'authenticated' as const } : {}),
     overwrite: false,
   });
-  const pdf = asset(pdfResult, pdfName);
+  const pdf = asset(pdfResult, pdfName, pdfBuffer, workId ? 'authenticated' : undefined);
   try {
-    const markdown = await uploadPaperMetadata(projectId, baseName, metadata);
+    const markdown = await uploadPaperMetadata(projectId, baseName, metadata, workId, storageLocation);
     return { pdf, markdown };
   } catch (error) {
     await removePaperAsset(pdf);
@@ -250,11 +286,13 @@ async function loadPaperMetadata(file: PaperAsset): Promise<PaperBibliography> {
       if (match) version = Number(match[1]);
     } catch { /* Older records may contain a non-URL placeholder. */ }
   }
-  const url = cloudinary.url(file.publicId, {
+  const url = file.deliveryType === 'authenticated'
+    ? paperArtifactDeliveryUrl(file)
+    : cloudinary.url(file.publicId, {
     resource_type: 'raw',
     secure: true,
     ...(version ? { version } : {}),
-  });
+    });
   const value = axios.get<string>(url, {
     responseType: 'text',
     timeout: 20000,
@@ -282,17 +320,17 @@ export async function hydratePaper<T extends object>(paper: T): Promise<T & Pape
   // after inline writes cannot surface stale inline values.
   const hasInline = typeof record.title === 'string' && record.title.trim() && Array.isArray(record.authors);
   if (hasInline && (env.PAPER_BIBLIOGRAPHY_INLINE || !record.metadataFile)) {
-    return paper as T & PaperBibliography;
+    return addSignedArtifactUrls(paper as T & PaperBibliography);
   }
   const file = (paper as T & { metadataFile?: PaperAsset }).metadataFile;
-  if (!file) return paper as T & PaperBibliography;
+  if (!file) return addSignedArtifactUrls(paper as T & PaperBibliography);
   try {
     const metadata = await loadPaperMetadata(file);
-    return { ...paper, ...metadata };
+    return addSignedArtifactUrls({ ...paper, ...metadata } as T & PaperBibliography);
   } catch (error) {
     logger.warn({ err: error, publicId: file.publicId }, 'Paper metadata asset unavailable; using Firestore fallback');
     const fallbackTitle = record.title || record.pdfFileName || record.pdf?.fileName || 'Metadata unavailable';
-    return {
+    return addSignedArtifactUrls({
       ...paper,
       title: fallbackTitle,
       normalizedTitle: record.normalizedTitle || '',
@@ -303,8 +341,19 @@ export async function hydratePaper<T extends object>(paper: T): Promise<T & Pape
       year: record.year,
       journal: record.journal || '',
       source: record.source || 'MANUAL',
-    } as T & PaperBibliography;
+    } as T & PaperBibliography);
   }
+}
+
+function addSignedArtifactUrls<T extends object>(paper: T): T {
+  const record = paper as T & { pdf?: { storagePath?: string; url?: string; fileName?: string; deliveryType?: string }; pdfUrl?: string; metadataFile?: PaperAsset };
+  const pdf = record.pdf?.storagePath && record.pdf.deliveryType === 'authenticated'
+    ? { ...record.pdf, url: paperArtifactDeliveryUrl({ publicId: record.pdf.storagePath, fileName: record.pdf.fileName || 'paper.pdf', deliveryType: 'authenticated' }) }
+    : record.pdf;
+  const metadataFile = record.metadataFile?.deliveryType === 'authenticated'
+    ? { ...record.metadataFile, url: paperArtifactDeliveryUrl(record.metadataFile) }
+    : record.metadataFile;
+  return { ...paper, ...(pdf ? { pdf, pdfUrl: pdf.url || record.pdfUrl } : {}), ...(metadataFile ? { metadataFile } : {}) };
 }
 
 export async function hydratePapers<T extends object>(papers: T[]): Promise<Array<T & PaperBibliography>> {

@@ -4,7 +4,6 @@ import { FieldValue, type Transaction } from 'firebase-admin/firestore';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { db } from '../../config/firebase.js';
-import { cloudinary } from '../../config/cloudinary.js';
 import {
   agentTaskRef,
   getScopedTask,
@@ -21,7 +20,8 @@ import {
   validateExtractionValues,
 } from './extraction.workflow.shared.js';
 import { buildExtractionCitation, isExtractionDocumentData } from './extraction.persistence.js';
-import { projectPapersPrefix } from '../papers/paper-storage-paths.js';
+import { isWorkRepositoryPublicId, projectPapersPrefix } from '../papers/paper-storage-paths.js';
+import { paperArtifactDeliveryUrl } from '../papers/paper-assets.js';
 import { ExtractionWorkflowService } from './extraction.workflow.service.js';
 import type {
   ExtractionConsensusAnalysis,
@@ -408,10 +408,19 @@ async function loadFullText(projectId: string, paperId: string) {
     ? String(extractionData(paper.metadataFile).publicId)
     : '';
   const prefix = projectPapersPrefix(projectId);
-  if (!assetId || !assetId.startsWith(prefix)) throw new ConflictError('Full-text Markdown is unavailable', 'FULLTEXT_UNAVAILABLE');
+  const workId = typeof paper.workId === 'string' ? paper.workId : undefined;
+  if (!assetId || (!assetId.startsWith(prefix) && !isWorkRepositoryPublicId(workId, assetId))) {
+    throw new ConflictError('Full-text Markdown is unavailable', 'FULLTEXT_UNAVAILABLE');
+  }
+  const metadataAsset = extractionData(paper.metadataFile);
+  const url = paperArtifactDeliveryUrl({
+    publicId: assetId,
+    deliveryType: typeof metadataAsset.deliveryType === 'string' ? metadataAsset.deliveryType : 'upload',
+    fileName: typeof metadataAsset.fileName === 'string' ? metadataAsset.fileName : 'fulltext.md',
+  });
   let response;
   try {
-    response = await axios.get<string>(cloudinary.url(assetId, { resource_type: 'raw', secure: true }), {
+    response = await axios.get<string>(url, {
       responseType: 'text', timeout: 20000, maxContentLength: 20 * 1024 * 1024,
     });
   } catch {

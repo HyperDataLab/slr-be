@@ -7,6 +7,7 @@ import { tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.servic
 import { db } from '../../config/firebase.js';
 import { NotFoundError } from '../../shared/errors/app-error.js';
 import type { Paper } from './papers.types.js';
+import { paperArtifactDeliveryUrl } from './paper-assets.js';
 
 export class PapersController {
   private papersService = new PapersService();
@@ -117,7 +118,10 @@ export class PapersController {
           message: 'Full-text Markdown is unavailable; retry extraction for this PDF',
         });
       }
-      return res.redirect(303, paper.metadataFile.url);
+      const markdownUrl = paper.metadataFile.deliveryType === 'authenticated'
+        ? paperArtifactDeliveryUrl(paper.metadataFile)
+        : paper.metadataFile.url;
+      return res.redirect(303, markdownUrl);
     } catch (error) {
       return next(error);
     }

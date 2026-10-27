@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { uploadToCloudinary } from '../../config/cloudinary.js';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
@@ -9,11 +10,13 @@ import { GrobidService } from '../grobid/grobid.service.js';
 import { assertPdfBuffer } from '../grobid/pdf-validation.js';
 import { parseTei, type TeiDocument } from '../grobid/tei-parser.js';
 import {
-  bibliographyPatch, hydratePaper, paperBibliography, removePaperAsset, uploadProcessedPaperMarkdown,
+  bibliographyPatch, hydratePaper, paperBibliography, uploadProcessedPaperMarkdown,
   type PaperAsset, type PaperBibliography,
 } from '../papers/paper-assets.js';
 import { buildFullTextInfo, renderPaperMarkdown } from '../papers/paper-markdown.js';
 import type { Paper } from '../papers/papers.types.js';
+import { researchRepository } from '../research-repository/research-repository.service.js';
+import { researchWorkProcessingFolder } from '../papers/paper-storage-paths.js';
 import { downloadPaperPdf, PDF_DOWNLOAD_TIMEOUT_MS } from './pdf-download.js';
 import {
   PDF_JOBS_COLLECTION,
@@ -289,29 +292,57 @@ export class PdfProcessingWorker {
       const hydrated = await hydratePaper(paper);
       const current = paperBibliography(hydrated);
 
-      const pdfBuffer = await downloadPaperPdf(job.pdfPublicId);
+      const pdfBuffer = await downloadPaperPdf(job.pdfPublicId, paper.pdf.deliveryType);
       assertPdfBuffer(pdfBuffer);
       const tei = await this.grobid.processFulltext(pdfBuffer);
       const doc = parseTei(tei);
 
       const merged = mergeBibliography(current, doc, Boolean(paper.pdf?.provisionalTitle));
+      const resolved = await researchRepository.resolveOrCreateWork({
+        metadata: { title: merged.title, normalizedTitle: merged.normalizedTitle, abstract: merged.abstract, authors: merged.authors, doi: merged.doi, normalizedDoi: merged.normalizedDoi, publicationYear: merged.year, venue: merged.journal },
+        identifier: { doi: merged.normalizedDoi },
+        source: { provider: 'GROBID', externalId: job.id, originalMetadata: doc, priority: 80 },
+        projectId: job.projectId,
+        internalIdentity: `${job.projectId}:${job.paperId}`,
+      });
       const info = buildFullTextInfo(doc);
       const markdown = renderPaperMarkdown(merged, doc, info);
 
-      const { folder, baseName } = splitPublicId(job.pdfPublicId);
+      const { baseName } = splitPublicId(job.pdfPublicId);
       const existing: PaperAsset = paper.metadataFile ?? {
-        publicId: `${folder ? `${folder}/` : ''}${baseName}.md`,
+        publicId: `${baseName}.md`,
         url: '',
         fileName: `${baseName}.md`,
       };
-      // Publish to a new asset so an expired worker cannot overwrite the current Markdown.
-      const outputPublicId = `${folder ? `${folder}/` : ''}${baseName}__fulltext_${job.claimToken}.md`;
+      // Each processing attempt has an immutable Work-first namespace.
+      const processingRunId = `${job.id}_${job.claimToken}`;
+      const storageLocation = await researchRepository.getStorageLocation(resolved.workId);
+      const folder = researchWorkProcessingFolder(resolved.workId, processingRunId, storageLocation);
+      const outputPublicId = `${folder}/fulltext.md`;
       const metadataFile = await uploadProcessedPaperMarkdown(outputPublicId, existing.fileName, markdown, merged);
+      const teiUpload = await uploadToCloudinary(Buffer.from(tei, 'utf8'), {
+        folder, public_id: 'fulltext.tei', resource_type: 'raw', type: 'authenticated', overwrite: false,
+      });
+      const pdfArtifact = (await researchRepository.listArtifactsForProject(resolved.workId, job.projectId))
+        .find((artifact) => artifact.publicId === job.pdfPublicId);
+      await researchRepository.registerArtifact({
+        workId: resolved.workId, kind: 'FULLTEXT_MARKDOWN', artifactId: `fulltext_${job.claimToken}`,
+        publicId: metadataFile.publicId, contentType: 'text/markdown', sourceArtifactId: pdfArtifact?.artifactId || null,
+        processingRunId, checksum: metadataFile.checksum, sizeBytes: Buffer.byteLength(markdown), projectId: job.projectId,
+        deliveryType: metadataFile.deliveryType,
+      });
+      await researchRepository.registerArtifact({
+        workId: resolved.workId, kind: 'GROBID_TEI', artifactId: `tei_${job.claimToken}`,
+        publicId: teiUpload.public_id, contentType: 'application/tei+xml', sourceArtifactId: pdfArtifact?.artifactId || null,
+        processingRunId, checksum: createHash('sha256').update(tei).digest('hex'), sizeBytes: Buffer.byteLength(tei), projectId: job.projectId,
+        deliveryType: 'authenticated',
+      });
       let updated = false;
       try {
         const inlinePatch = this.inlineBibliographyPatch(doc);
         updated = await this.updatePaperIfCurrent(job, (currentPaper) => ({
           ...inlinePatch(currentPaper),
+          workId: resolved.workId,
           metadataFile,
           'pdf.processingStatus': 'COMPLETED',
           'pdf.grobidExtracted': true,
@@ -320,9 +351,8 @@ export class PdfProcessingWorker {
           'pdf.provisionalTitle': false,
         }));
       } finally {
-        if (!updated) await removePaperAsset(metadataFile);
+        // Keep published output immutable; reconciliation can mark unreferenced attempts.
       }
-      if (updated) await removePaperAsset(existing);
       await this.updateJob(job, {
         status: 'COMPLETED',
         finishedAt: isoNow(),

@@ -7,9 +7,9 @@ export const PDF_DOWNLOAD_TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 3;
 
 /** Downloads a stored paper PDF. Failures are `PdfProcessingError`s the caller can retry or report. */
-export async function downloadPaperPdf(publicId: string): Promise<Buffer> {
+export async function downloadPaperPdf(publicId: string, deliveryType = 'upload'): Promise<Buffer> {
   try {
-    const response = await axios.get<ArrayBuffer>(paperPdfDeliveryUrl(publicId), {
+    const response = await axios.get<ArrayBuffer>(paperPdfDeliveryUrl(publicId, deliveryType), {
       responseType: 'arraybuffer',
       timeout: PDF_DOWNLOAD_TIMEOUT_MS,
       maxContentLength: env.PDF_PROCESSING_MAX_BYTES,

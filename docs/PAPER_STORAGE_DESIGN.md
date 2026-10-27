@@ -1,5 +1,7 @@
 # Thiết kế lưu trữ paper: Firestore + Cloudinary
 
+> **Superseded 2026-10-26:** Phần quyết định Phase 2 bên dưới là lịch sử của mô hình project-first. Research Repository V2 đã được chọn và bắt đầu triển khai theo trạng thái expand/dual-read; thiết kế và trạng thái hiện tại nằm trong [RESEARCH_REPOSITORY_V2.md](./RESEARCH_REPOSITORY_V2.md). Không dùng các dòng cũ “researchWorks không được chọn” làm quyết định hiện hành.
+
 Trạng thái: **Phase 1 đã triển khai (sau cờ, mặc định tắt)**. Phase 2 chỉ là đề xuất. Chưa commit, chưa migrate dữ liệu thật.
 
 ## 1. Hiện trạng (đã xác nhận từ code, nhánh `refactor/store-data` = `dev`)

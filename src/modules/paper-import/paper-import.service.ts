@@ -10,6 +10,7 @@ import { parseBibTex, parseRis, type ParsedPaper } from './paper-parser.util.js'
 import { assertUploadablePdf } from '../grobid/pdf-validation.js';
 import { hydratePapers, verifyPaperPdfAsset } from '../papers/paper-assets.js';
 import { tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.service.js';
+import { downloadPaperPdf } from '../pdf-processing/pdf-download.js';
 import type { PdfProcessingTicket } from '../pdf-processing/pdf-processing.types.js';
 import { SearchService } from '../search/search.service.js';
 
@@ -29,12 +30,18 @@ export interface CrossrefDate {
 }
 
 export interface CrossrefWork {
+  openAlexId?: string;
   DOI?: string;
   title?: string[];
   author?: CrossrefAuthor[];
   abstract?: string;
   publisher?: string;
   'container-title'?: string[];
+  ISSN?: string[];
+  volume?: string;
+  issue?: string;
+  page?: string;
+  classification?: { primaryTopicId?: string; topicIds: string[]; subfieldIds: string[]; fieldIds: string[]; domainIds: string[]; taxonomyVersion?: string };
   type?: string;
   URL?: string;
   score?: number;
@@ -47,6 +54,7 @@ export interface CrossrefWork {
 }
 
 interface OpenAlexWork {
+  id?: string;
   display_name?: string;
   title?: string;
   doi?: string;
@@ -58,6 +66,13 @@ interface OpenAlexWork {
       display_name?: string;
     };
   };
+  primary_topic?: {
+    id?: string;
+    domain?: { id?: string };
+    field?: { id?: string };
+    subfield?: { id?: string };
+  };
+  topics?: Array<{ id?: string; domain?: { id?: string }; field?: { id?: string }; subfield?: { id?: string } }>;
   authorships?: Array<{
     author?: {
       display_name?: string;
@@ -168,6 +183,7 @@ export function mapOpenAlexWorkToCrossrefWork(work: OpenAlexWork, fallbackDoi: s
   const dateParts = work.publication_date?.split('-').map(Number).filter(Number.isFinite);
 
   return {
+    openAlexId: work.id,
     DOI: normalizedDoi,
     title: work.display_name || work.title ? [work.display_name || work.title || ''] : [],
     abstract: reconstructOpenAlexAbstract(work.abstract_inverted_index),
@@ -179,6 +195,13 @@ export function mapOpenAlexWorkToCrossrefWork(work: OpenAlexWork, fallbackDoi: s
     'container-title': work.primary_location?.source?.display_name
       ? [work.primary_location.source.display_name]
       : undefined,
+    classification: {
+      primaryTopicId: work.primary_topic?.id,
+      topicIds: [...new Set([work.primary_topic?.id, ...(work.topics || []).map((topic) => topic.id)].filter((id): id is string => Boolean(id)))],
+      subfieldIds: [...new Set([work.primary_topic?.subfield?.id, ...(work.topics || []).map((topic) => topic.subfield?.id)].filter((id): id is string => Boolean(id)))],
+      fieldIds: [...new Set([work.primary_topic?.field?.id, ...(work.topics || []).map((topic) => topic.field?.id)].filter((id): id is string => Boolean(id)))],
+      domainIds: [...new Set([work.primary_topic?.domain?.id, ...(work.topics || []).map((topic) => topic.domain?.id)].filter((id): id is string => Boolean(id)))],
+    },
     type: work.type,
     published: dateParts?.length ? { 'date-parts': [dateParts] } : work.publication_year ? { 'date-parts': [[work.publication_year]] } : undefined,
   };
@@ -194,6 +217,7 @@ export function mapCrossrefWorkToPaper(work: CrossrefWork, searchSourceId?: stri
 
   return {
     title,
+    openAlexId: work.openAlexId,
     abstract: stripMarkup(work.abstract),
     authors: (work.author || []).map((author) => ({
       name: authorName(author),
@@ -202,6 +226,11 @@ export function mapCrossrefWorkToPaper(work: CrossrefWork, searchSourceId?: stri
     doi,
     year: getYear(work),
     journal: work['container-title']?.find(Boolean) || work.publisher || '',
+    journalIssn: work.ISSN?.[0],
+    volume: work.volume,
+    issue: work.issue,
+    pages: work.page,
+    classification: work.classification,
     source: 'CROSSREF',
     sourceId: searchSourceId,
   };
@@ -378,11 +407,18 @@ export class PaperImportService {
       authors?: Array<{ name: string }>;
       year?: number;
       journal?: string;
+      journalIssn?: string;
+      volume?: string;
+      issue?: string;
+      pages?: string;
+      classification?: { primaryTopicId?: string; topicIds?: string[]; subfieldIds?: string[]; fieldIds?: string[]; domainIds?: string[]; taxonomyVersion?: string };
     },
     searchSourceId?: string,
     importBatchId?: string,
   ): Promise<PaperImportResult> {
     const verified = await verifyPaperPdfAsset(projectId, asset.baseName, asset.publicId);
+    const pdfBuffer = await downloadPaperPdf(verified.publicId, verified.deliveryType);
+    assertUploadablePdf(pdfBuffer);
     const metadata = metadataOverride;
     const hasTitle = Boolean(metadata?.title?.trim());
     const title = metadata?.title?.trim() || asset.fileName.replace(/\.pdf$/i, '').trim();
@@ -399,19 +435,16 @@ export class PaperImportService {
         authors: metadata?.authors,
         year: metadata?.year,
         journal: metadata?.journal,
+        journalIssn: metadata?.journalIssn,
+        volume: metadata?.volume,
+        issue: metadata?.issue,
+        pages: metadata?.pages,
+        classification: metadata?.classification,
         source: 'PDF',
         sourceId: searchSourceId,
         importBatchId,
       },
-      undefined,
-      {
-        publicId: verified.publicId,
-        secureUrl: verified.url,
-        originalName: asset.fileName,
-        sizeBytes: verified.bytes || asset.sizeBytes,
-        baseName: asset.baseName,
-        provisionalTitle: !hasTitle,
-      },
+      { buffer: pdfBuffer, originalName: asset.fileName, size: pdfBuffer.byteLength, provisionalTitle: !hasTitle },
     );
     const processing = await tryEnqueuePdfProcessing(projectId, paper.id, paper.pdf?.storagePath);
 

@@ -76,6 +76,7 @@ export interface UploadSignatureResult {
   cloudName: string;
   folder: string;
   publicId: string;
+  type?: 'authenticated';
   uploadUrl: string;
 }
 
@@ -86,6 +87,7 @@ export function createUploadSignature(options: {
   folder: string;
   publicId: string;
   resourceType?: 'raw' | 'image' | 'auto';
+  deliveryType?: 'authenticated';
 }): UploadSignatureResult {
   if (!env.CLOUDINARY_API_SECRET || !env.CLOUDINARY_API_KEY || !env.CLOUDINARY_CLOUD_NAME) {
     throw new Error('Cloudinary credentials missing in environment variables');
@@ -96,6 +98,7 @@ export function createUploadSignature(options: {
     folder: options.folder,
     public_id: options.publicId,
     timestamp,
+    ...(options.deliveryType ? { type: options.deliveryType } : {}),
   };
 
   const signature = cloudinary.utils.api_sign_request(paramsToSign, env.CLOUDINARY_API_SECRET);
@@ -109,6 +112,7 @@ export function createUploadSignature(options: {
     cloudName: env.CLOUDINARY_CLOUD_NAME,
     folder: options.folder,
     publicId: options.publicId,
+    ...(options.deliveryType ? { type: options.deliveryType } : {}),
     uploadUrl,
   };
 }

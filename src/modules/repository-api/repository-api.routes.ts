@@ -1,0 +1,239 @@
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import { BadRequestError } from '../../shared/errors/app-error.js';
+import { requireRepositoryApiKey, requireRepositoryScope, repositoryRateLimit, type RepositoryApiRequest } from './repository-api.auth.js';
+import { analysisArtifactTypeSchema, artifactKindSchema, artifactListQuerySchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
+import { repositoryApiService } from './repository-api.service.js';
+
+const router = Router();
+router.use(requireRepositoryApiKey, repositoryRateLimit);
+
+router.get('/taxonomy', requireRepositoryScope('repository:read'), async (req, res, next) => {
+  try {
+    const parsed = taxonomyQuerySchema.safeParse(req.query);
+    if (!parsed.success) throw new BadRequestError('Invalid taxonomy query', 'INVALID_TAXONOMY_QUERY');
+    const data = await repositoryApiService.listTaxonomy(parsed.data);
+    return res.status(200).json({ isSuccess: true, data, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/taxonomy/:level/:taxonId', requireRepositoryScope('repository:read'), async (req, res, next) => {
+  try {
+    const level = taxonomyLevelSchema.safeParse(req.params.level);
+    if (!level.success) throw new BadRequestError('Unsupported taxonomy level', 'INVALID_TAXONOMY_LEVEL');
+    const data = await repositoryApiService.getTaxonomyNode(level.data, req.params.taxonId);
+    return res.status(200).json({ isSuccess: true, data, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/taxonomy/:level/:taxonId/children', requireRepositoryScope('repository:read'), async (req, res, next) => {
+  try {
+    const level = taxonomyLevelSchema.safeParse(req.params.level);
+    if (!level.success) throw new BadRequestError('Unsupported taxonomy level', 'INVALID_TAXONOMY_LEVEL');
+    const childLevel = ({ domain: 'field', field: 'subfield', subfield: 'topic', topic: null } as const)[level.data];
+    if (!childLevel) return res.status(200).json({ isSuccess: true, data: { items: [], nextCursor: null, taxonomyVersion: null, synchronizedAt: null }, errors: null });
+    const parsed = taxonomyQuerySchema.safeParse({ ...req.query, level: childLevel, parentId: req.params.taxonId });
+    if (!parsed.success) throw new BadRequestError('Invalid taxonomy query', 'INVALID_TAXONOMY_QUERY');
+    const data = await repositoryApiService.listTaxonomy(parsed.data);
+    return res.status(200).json({ isSuccess: true, data, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/works', requireRepositoryScope('repository:read'), async (req, res, next) => {
+  try {
+    const parsed = workSearchQuerySchema.safeParse(req.query);
+    if (!parsed.success) throw new BadRequestError('Invalid Work search query', 'INVALID_REPOSITORY_QUERY');
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const data = await repositoryApiService.searchWorks(parsed.data, client);
+    return res.status(200).json({ isSuccess: true, data, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/works/:workId', requireRepositoryScope('repository:read'), async (req, res, next) => {
+  try {
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const work = await repositoryApiService.getWork(req.params.workId, client);
+    const data = {
+      workId: req.params.workId,
+      metadata: work.canonicalMetadata,
+      identifiers: work.identifiers,
+      classification: work.classification,
+      availability: work.contentAvailability,
+      metadataProvenance: work.metadataProvenance,
+      createdAt: work.createdAt,
+      updatedAt: work.updatedAt,
+      links: {
+        metadata: `/api/public/v1/repository/works/${encodeURIComponent(req.params.workId)}/metadata`,
+        artifacts: `/api/public/v1/repository/works/${encodeURIComponent(req.params.workId)}/artifacts`,
+        analyses: `/api/public/v1/repository/works/${encodeURIComponent(req.params.workId)}/analysis-runs`,
+      },
+    };
+    return res.status(200).json({ isSuccess: true, data, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/works/:workId/metadata', requireRepositoryScope('repository:read'), async (req, res, next) => {
+  try {
+    const format = metadataFormatSchema.safeParse(req.query.format || 'json');
+    if (!format.success) throw new BadRequestError('Metadata format must be json, ris, or bibtex', 'INVALID_METADATA_FORMAT');
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const work = await repositoryApiService.getWork(req.params.workId, client);
+    const data = {
+      workId: req.params.workId,
+      schemaVersion: work.schemaVersion,
+      metadata: work.canonicalMetadata,
+      identifiers: work.identifiers,
+      classification: work.classification,
+      provenance: work.metadataProvenance,
+    };
+    if (format.data === 'json') {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeHeaderFileName(req.params.workId)}.json"`);
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.status(200).send(JSON.stringify(data, null, 2));
+    }
+    const output = format.data === 'ris' ? toRis(data) : toBibtex(data);
+    const extension = format.data === 'ris' ? 'ris' : 'bib';
+    res.setHeader('Content-Type', format.data === 'ris' ? 'application/x-research-info-systems; charset=utf-8' : 'application/x-bibtex; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeHeaderFileName(req.params.workId)}.${extension}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.status(200).send(output);
+  } catch (error) { return next(error); }
+});
+
+router.get('/works/:workId/artifacts', requireRepositoryScope('repository:read'), async (req, res, next) => {
+  try {
+    const parsed = artifactListQuerySchema.safeParse(req.query);
+    if (!parsed.success) throw new BadRequestError('Invalid artifact query', 'INVALID_ARTIFACT_QUERY');
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const artifacts = await repositoryApiService.getWorkArtifacts(req.params.workId, client, parsed.data.kind, parsed.data.limit);
+    return res.status(200).json({
+      isSuccess: true,
+      data: artifacts.map((artifact) => artifactManifest(req.params.workId, artifact)),
+      errors: null,
+    });
+  } catch (error) { return next(error); }
+});
+
+router.get('/works/:workId/artifacts/:artifactId', requireRepositoryScope('repository:read'), async (req, res, next) => {
+  try {
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const { artifact } = await repositoryApiService.getWorkArtifact(req.params.workId, req.params.artifactId, client);
+    return res.status(200).json({ isSuccess: true, data: artifactManifest(req.params.workId, artifact), errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/works/:workId/artifacts/:artifactId/download', requireRepositoryScope('repository:read'), requireRepositoryScope('artifacts:download'), async (req, res, next) => {
+  try {
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const file = await repositoryApiService.downloadWorkArtifact(req.params.workId, req.params.artifactId, client);
+    return pipeArtifact(file, res, next);
+  } catch (error) { return next(error); }
+});
+
+router.get('/works/:workId/analysis-runs', requireRepositoryScope('analysis:read'), async (req, res, next) => {
+  try {
+    const limitResult = req.query.limit === undefined ? 50 : Number(req.query.limit);
+    if (!Number.isInteger(limitResult) || limitResult < 1 || limitResult > 100) throw new BadRequestError('limit must be between 1 and 100', 'INVALID_LIMIT');
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const data = await repositoryApiService.getAnalysisRuns(req.params.workId, client, limitResult);
+    return res.status(200).json({ isSuccess: true, data, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/works/:workId/analysis-runs/:runId', requireRepositoryScope('analysis:read'), async (req, res, next) => {
+  try {
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const data = await repositoryApiService.getAnalysisRun(req.params.workId, req.params.runId, client);
+    return res.status(200).json({ isSuccess: true, data, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/works/:workId/analysis-runs/:runId/artifacts/:artifactType', requireRepositoryScope('analysis:read'), requireRepositoryScope('artifacts:download'), async (req, res, next) => {
+  try {
+    const artifactType = analysisArtifactTypeSchema.safeParse(req.params.artifactType);
+    if (!artifactType.success) throw new BadRequestError('Unsupported analysis artifact type', 'INVALID_ARTIFACT_TYPE');
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const artifact = await repositoryApiService.getAnalysisRunArtifact(req.params.workId, req.params.runId, artifactType.data, client);
+    const file = await repositoryApiService.downloadWorkArtifact(req.params.workId, artifact.artifactId, client);
+    return pipeArtifact(file, res, next);
+  } catch (error) { return next(error); }
+});
+
+function artifactManifest(workId: string, artifact: { artifactId: string; kind: string; version: number; checksum: string | null; contentType: string; sizeBytes: number | null; status: string; sourceArtifactId: string | null; processingRunId: string | null; createdAt: string; updatedAt: string }) {
+  return {
+    artifactId: artifact.artifactId,
+    workId,
+    kind: artifact.kind,
+    version: artifact.version,
+    checksum: artifact.checksum,
+    contentType: artifact.contentType,
+    sizeBytes: artifact.sizeBytes,
+    status: artifact.status,
+    sourceArtifactId: artifact.sourceArtifactId,
+    processingRunId: artifact.processingRunId,
+    createdAt: artifact.createdAt,
+    updatedAt: artifact.updatedAt,
+    downloadUrl: `/api/public/v1/repository/works/${encodeURIComponent(workId)}/artifacts/${encodeURIComponent(artifact.artifactId)}/download`,
+  };
+}
+
+function pipeArtifact(file: Awaited<ReturnType<typeof repositoryApiService.downloadWorkArtifact>>, res: Response, next: NextFunction) {
+  res.setHeader('Content-Type', file.contentType);
+  res.setHeader('Content-Disposition', `attachment; filename="${safeHeaderFileName(file.fileName)}"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (file.contentLength !== undefined) res.setHeader('Content-Length', String(file.contentLength));
+  file.stream.on('error', (error) => {
+    if (res.headersSent) res.destroy(error as Error);
+    else next(error);
+  });
+  file.stream.pipe(res);
+  return undefined;
+}
+
+function safeHeaderFileName(value: string): string {
+  return value.replace(/[\r\n"\\/]/g, '_').slice(0, 180) || 'artifact.bin';
+}
+
+function risEscape(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim();
+}
+
+function toRis(input: { workId: string; metadata: Record<string, unknown> }): string {
+  const metadata = input.metadata;
+  const authors = Array.isArray(metadata.authors) ? metadata.authors : [];
+  const lines = [`TY  - ${metadata.publicationType === 'journal-article' ? 'JOUR' : 'GEN'}`, `TI  - ${risEscape(String(metadata.title || ''))}`];
+  for (const author of authors) {
+    const name = typeof author === 'string' ? author : author && typeof author === 'object' ? String((author as { name?: unknown }).name || '') : '';
+    if (name) lines.push(`AU  - ${risEscape(name)}`);
+  }
+  if (metadata.abstract) lines.push(`AB  - ${risEscape(String(metadata.abstract))}`);
+  if (metadata.publicationYear) lines.push(`PY  - ${metadata.publicationYear}`);
+  if (metadata.journal || metadata.venue) lines.push(`JO  - ${risEscape(String(metadata.journal || metadata.venue))}`);
+  if (metadata.doi || metadata.normalizedDoi) lines.push(`DO  - ${risEscape(String(metadata.doi || metadata.normalizedDoi))}`);
+  if (Array.isArray(metadata.keywords)) for (const keyword of metadata.keywords) lines.push(`KW  - ${risEscape(String(keyword))}`);
+  lines.push(`ID  - ${risEscape(input.workId)}`, 'ER  -');
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+function bibtexEscape(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').replace(/([\\{}])/g, '\\$1').trim();
+}
+
+function toBibtex(input: { workId: string; metadata: Record<string, unknown> }): string {
+  const metadata = input.metadata;
+  const authors = Array.isArray(metadata.authors) ? metadata.authors.map((author) => typeof author === 'string' ? author : String((author as { name?: unknown }).name || '')).filter(Boolean) : [];
+  const doi = String(metadata.doi || metadata.normalizedDoi || '');
+  const keySource = doi || input.workId;
+  const key = keySource.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(-40) || 'work';
+  const fields: Array<[string, unknown]> = [
+    ['title', metadata.title], ['author', authors.join(' and ')], ['abstract', metadata.abstract],
+    ['year', metadata.publicationYear], ['journal', metadata.journal || metadata.venue],
+    ['volume', metadata.volume], ['number', metadata.issue], ['pages', metadata.pages],
+    ['publisher', metadata.publisher], ['doi', doi],
+  ];
+  const output = fields.filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([name, value]) => `  ${name} = {${bibtexEscape(String(value))}}`).join(',\n');
+  return `@article{${key},\n${output}\n}\n`;
+}
+
+export default router;

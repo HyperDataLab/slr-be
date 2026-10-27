@@ -10,6 +10,20 @@ const mocks = vi.hoisted(() => ({
   enqueue: vi.fn(),
   processHeader: vi.fn(),
   processFulltext: vi.fn(),
+  resolveWork: vi.fn(),
+  registerArtifact: vi.fn(),
+  getStorageLocation: vi.fn(),
+  findReadyArtifactByChecksum: vi.fn(),
+  downloadPdf: vi.fn(),
+}));
+
+vi.mock('../src/modules/research-repository/research-repository.service.js', () => ({
+  researchRepository: {
+    resolveOrCreateWork: mocks.resolveWork,
+    registerArtifact: mocks.registerArtifact,
+    getStorageLocation: mocks.getStorageLocation,
+    findReadyArtifactByChecksum: mocks.findReadyArtifactByChecksum,
+  },
 }));
 
 vi.mock('../src/config/firebase.js', () => ({
@@ -38,7 +52,10 @@ vi.mock('../src/config/firebase.js', () => ({
 }));
 
 vi.mock('../src/config/cloudinary.js', () => ({
-  cloudinary: { url: (id: string) => `https://res.cloudinary.com/test/raw/upload/${id}` },
+  cloudinary: {
+    url: (id: string) => `https://res.cloudinary.com/test/raw/upload/${id}`,
+    utils: { private_download_url: (id: string) => `https://private.example/${id}` },
+  },
   uploadToCloudinary: mocks.upload,
   deleteFromCloudinary: mocks.destroy,
   createUploadSignature: vi.fn().mockImplementation((opts: any) => ({
@@ -48,6 +65,7 @@ vi.mock('../src/config/cloudinary.js', () => ({
     cloudName: 'mock-cloud',
     folder: opts.folder,
     publicId: opts.publicId,
+    type: opts.deliveryType,
     uploadUrl: 'https://api.cloudinary.com/v1_1/mock-cloud/raw/upload',
   })),
 }));
@@ -67,6 +85,7 @@ vi.mock('../src/modules/papers/paper-assets.js', async (importOriginal) => ({
 vi.mock('../src/modules/pdf-processing/pdf-processing.service.js', () => ({
   tryEnqueuePdfProcessing: mocks.enqueue,
 }));
+vi.mock('../src/modules/pdf-processing/pdf-download.js', () => ({ downloadPaperPdf: mocks.downloadPdf }));
 
 import publicPaperImportRoutes from '../src/modules/paper-import/public-paper-import.routes.js';
 import { env } from '../src/config/env.js';
@@ -87,16 +106,22 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.set.mockResolvedValue(undefined);
+    mocks.resolveWork.mockResolvedValue({ workId: 'work-test', created: true });
+    mocks.registerArtifact.mockResolvedValue('artifact-test');
+    mocks.getStorageLocation.mockResolvedValue('j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test');
+    mocks.findReadyArtifactByChecksum.mockResolvedValue(null);
+    mocks.downloadPdf.mockResolvedValue(Buffer.from('%PDF-1.4 direct upload'));
     mocks.destroy.mockResolvedValue({ result: 'ok' });
     mocks.verify.mockImplementation(async (_projectId: string, _baseName: string, publicId: string) => ({
       publicId,
       url: `https://res.cloudinary.com/test/raw/upload/${publicId}`,
       bytes: 2048,
+      deliveryType: publicId.includes('/repository/staging/') ? 'authenticated' : 'upload',
     }));
     mocks.enqueue.mockResolvedValue({ jobId: 'proj__paper', status: 'PENDING' });
     mocks.upload
-      .mockResolvedValueOnce({ public_id: 'slr-system/projects/proj-test/papers/[proj-test][test][20261009].pdf', secure_url: 'https://res.cloudinary.com/test.pdf' })
-      .mockResolvedValueOnce({ public_id: 'slr-system/projects/proj-test/papers/[proj-test][test][20261009].md', secure_url: 'https://res.cloudinary.com/test.md' });
+      .mockResolvedValueOnce({ public_id: 'slr-system/repository/j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test/originals/file.pdf', secure_url: 'https://res.cloudinary.com/test.pdf' })
+      .mockResolvedValueOnce({ public_id: 'slr-system/repository/j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test/metadata/file.md', secure_url: 'https://res.cloudinary.com/test.md' });
 
     app = express();
     app.use(express.json());
@@ -187,12 +212,12 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
     const pdfUploadOptions = mocks.upload.mock.calls[0][1];
     const mdUploadOptions = mocks.upload.mock.calls[1][1];
 
-    expect(pdfUploadOptions.folder).toBe('slr-system/projects/proj-test/papers');
-    expect(mdUploadOptions.folder).toBe('slr-system/projects/proj-test/papers');
-
-    // Matches [id project][name file][date up].*
-    expect(pdfUploadOptions.public_id).toMatch(/^\[proj-test\]\[Machine_Learning_2026\]\[\d+T\d+Z\]\.pdf$/);
-    expect(mdUploadOptions.public_id).toMatch(/^\[proj-test\]\[Machine_Learning_2026\]\[\d+T\d+Z\]\.md$/);
+    expect(pdfUploadOptions.folder).toBe('slr-system/repository/j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test/originals');
+    expect(mdUploadOptions.folder).toBe('slr-system/repository/j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test/metadata');
+    expect(pdfUploadOptions.type).toBe('authenticated');
+    expect(mdUploadOptions.type).toBe('authenticated');
+    expect(pdfUploadOptions.public_id).toMatch(/^[0-9a-f-]{36}\.pdf$/);
+    expect(mdUploadOptions.public_id).toMatch(/^[0-9a-f-]{36}\.md$/);
   });
 
   it('generates direct upload signature with /upload-signature', async () => {
@@ -207,13 +232,19 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
     expect(res.status).toBe(200);
     expect(res.body.isSuccess).toBe(true);
     expect(res.body.data.signature).toBe('mock-signature-12345');
-    expect(res.body.data.folder).toBe('slr-system/projects/proj-1/papers');
+    expect(res.body.data.folder).toBe('slr-system/repository/staging/proj-1');
+    expect(res.body.data.type).toBe('authenticated');
     expect(res.body.data.uploadUrl).toBe('https://api.cloudinary.com/v1_1/mock-cloud/raw/upload');
   });
 
   it('finalizes direct upload, verifies the asset and queues background processing', async () => {
-    mocks.upload.mockResolvedValueOnce({
-      public_id: 'slr-system/projects/proj-1/papers/[proj-1][test][20261009].md',
+    mocks.upload
+      .mockResolvedValueOnce({
+      public_id: 'slr-system/repository/j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test/originals/file.pdf',
+      secure_url: 'https://res.cloudinary.com/test.pdf',
+    })
+      .mockResolvedValueOnce({
+      public_id: 'slr-system/repository/j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test/metadata/file.md',
       secure_url: 'https://res.cloudinary.com/test.md',
     });
     const publicId = 'slr-system/projects/proj-1/papers/[proj-1][Deep_Learning][20261009].pdf';
@@ -244,10 +275,10 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
     expect(res.body.data.fullTextMarkdownUrl).toBe('/api/projects/proj-1/papers/paper-pub-1/fulltext-markdown');
 
     expect(mocks.verify).toHaveBeenCalledWith('proj-1', '[proj-1][Deep_Learning][20261009]', publicId);
-    expect(mocks.enqueue).toHaveBeenCalledWith('proj-1', 'paper-pub-1', publicId);
+    expect(mocks.enqueue).toHaveBeenCalledWith('proj-1', 'paper-pub-1', expect.stringContaining('/repository/j/'));
     // The client supplied URL is never stored; the server computed one is.
     const stored = mocks.set.mock.calls[0][0];
-    expect(stored.pdf.url).toBe(`https://res.cloudinary.com/test/raw/upload/${publicId}`);
+    expect(stored.pdf.url).toContain('https://private.example/');
     expect(stored.pdf.processingStatus).toBe('PENDING');
     expect(stored.pdfUrl).not.toContain('evil.example');
     expect(mocks.processHeader).not.toHaveBeenCalled();
@@ -256,10 +287,9 @@ describe('Public Paper Import API (/api/public/papers/upload-pdf)', () => {
 
   it('marks the title provisional when finalize has no metadata title', async () => {
     mocks.upload.mockReset();
-    mocks.upload.mockResolvedValueOnce({
-      public_id: 'slr-system/projects/proj-1/papers/[proj-1][test][20261009].md',
-      secure_url: 'https://res.cloudinary.com/test.md',
-    });
+    mocks.upload
+      .mockResolvedValueOnce({ public_id: 'slr-system/repository/j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test/originals/file.pdf', secure_url: 'https://res.cloudinary.com/test.pdf' })
+      .mockResolvedValueOnce({ public_id: 'slr-system/repository/j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test/metadata/file.md', secure_url: 'https://res.cloudinary.com/test.md' });
     const res = await request(app)
       .post('/api/public/papers/finalize-upload')
       .set('X-API-Key', TEST_API_KEY)

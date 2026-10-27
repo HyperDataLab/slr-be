@@ -3,15 +3,14 @@ import axios from 'axios';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { db } from '../../config/firebase.js';
-import { cloudinary } from '../../config/cloudinary.js';
 import { env } from '../../config/env.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireGlobalAdmin } from '../../middleware/global-admin.middleware.js';
 import { normalizeProjectRole, requireProjectRole } from '../../middleware/role.middleware.js';
 import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from '../../shared/errors/app-error.js';
 import type { AuthenticatedRequest } from '../../shared/types/common.types.js';
-import { hydratePaper } from '../papers/paper-assets.js';
-import { projectPapersPrefix } from '../papers/paper-storage-paths.js';
+import { hydratePaper, paperArtifactDeliveryUrl } from '../papers/paper-assets.js';
+import { isWorkRepositoryPublicId, projectPapersPrefix } from '../papers/paper-storage-paths.js';
 import type { Paper } from '../papers/papers.types.js';
 import type { Query } from 'firebase-admin/firestore';
 import { loadExtractionPaperContext } from '../data-extraction/extraction.workflow.shared.js';
@@ -417,7 +416,8 @@ function hasCompletedFullText(paper: Partial<Paper>, projectId: string): boolean
   const assetPrefix = projectPapersPrefix(projectId);
   return paper.pdf?.processingStatus === 'COMPLETED'
     && paper.pdf.fullText?.status === 'COMPLETED'
-    && Boolean(paper.metadataFile?.publicId?.startsWith(assetPrefix));
+    && Boolean(paper.metadataFile?.publicId?.startsWith(assetPrefix)
+      || isWorkRepositoryPublicId(paper.workId, paper.metadataFile?.publicId));
 }
 
 async function getAgent(id: string): Promise<Agent> {
@@ -1398,9 +1398,15 @@ externalAgentRoutes.get('/tasks/:taskId/markdown', wrap(async (req: AgentRequest
   if (!hasCompletedFullText(paper, task.projectId) || !metadataPublicId) {
     throw new ConflictError('Full-text Markdown is unavailable', 'FULLTEXT_UNAVAILABLE');
   }
-  const prefix = projectPapersPrefix(task.projectId);
-  if (!metadataPublicId.startsWith(prefix)) throw new ConflictError('Invalid paper asset', 'FULLTEXT_UNAVAILABLE');
-  const url = cloudinary.url(metadataPublicId, { resource_type: 'raw', secure: true });
+  const legacyPrefix = projectPapersPrefix(task.projectId);
+  if (!metadataPublicId.startsWith(legacyPrefix) && !isWorkRepositoryPublicId(paper.workId, metadataPublicId)) {
+    throw new ConflictError('Invalid paper asset', 'FULLTEXT_UNAVAILABLE');
+  }
+  const url = paperArtifactDeliveryUrl({
+    publicId: metadataPublicId,
+    deliveryType: paper.metadataFile?.deliveryType || 'upload',
+    fileName: paper.metadataFile?.fileName || 'fulltext.md',
+  });
   let response;
   try {
     response = await axios.get<string>(url, { responseType: 'text', timeout: 20000, maxContentLength: 20 * 1024 * 1024 });

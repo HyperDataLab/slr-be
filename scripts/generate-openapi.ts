@@ -45,6 +45,7 @@ const tagForPath = (routePath: string) => {
   if (under('/data-extraction')) return 'Data Extraction';
   if (under('/quality-assessment')) return 'Quality Assessment';
   if (under('/synthesis')) return 'Synthesis';
+  if (under('/public/v1/repository')) return 'Research Repository';
   if (under('/papers') || under('/paper-fulltext') || under('/candidate-papers') || under('/public/papers') || under('/upload')) return 'Papers & Full Text';
   if (under('/works') || under('/search-sources') || under('/master-sources') || under('/admin/master-sources') || under('/sources') || under('/filter-settings') || under('/filter-metadata')) return 'Literature Search';
   if (under('/reviews') || under('/exclusion-reason-libraries')) return 'Screening & Review';

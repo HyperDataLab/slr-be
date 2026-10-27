@@ -10910,6 +10910,514 @@
         }
       }
     },
+    "/public/projects/{projectId}/analysis-runs": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "POST /public/projects/{projectId}/analysis-runs",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/projects/{projectId}/papers/{paperId}/analysis-runs": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "POST /public/projects/{projectId}/papers/{paperId}/analysis-runs",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /public/projects/{projectId}/papers/{paperId}/analysis-runs",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/projects/{projectId}/papers/{paperId}/analysis-runs/{runId}": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /public/projects/{projectId}/papers/{paperId}/analysis-runs/{runId}",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/projects/{projectId}/papers/{paperId}/analysis-runs/{runId}/artifacts/{artifactType}": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /public/projects/{projectId}/papers/{paperId}/analysis-runs/{runId}/artifacts/{artifactType}",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/v1/repository/taxonomy": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /public/v1/repository/taxonomy",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/v1/repository/taxonomy/{level}/{taxonId}": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /public/v1/repository/taxonomy/{level}/{taxonId}",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/v1/repository/taxonomy/{level}/{taxonId}/children": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /public/v1/repository/taxonomy/{level}/{taxonId}/children",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/v1/repository/works": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /public/v1/repository/works",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/v1/repository/works/{workId}": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /public/v1/repository/works/{workId}",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/v1/repository/works/{workId}/analysis-runs": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /public/v1/repository/works/{workId}/analysis-runs",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/v1/repository/works/{workId}/analysis-runs/{runId}": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /public/v1/repository/works/{workId}/analysis-runs/{runId}",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/v1/repository/works/{workId}/analysis-runs/{runId}/artifacts/{artifactType}": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /public/v1/repository/works/{workId}/analysis-runs/{runId}/artifacts/{artifactType}",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/v1/repository/works/{workId}/artifacts": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /public/v1/repository/works/{workId}/artifacts",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/v1/repository/works/{workId}/artifacts/{artifactId}": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /public/v1/repository/works/{workId}/artifacts/{artifactId}",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/v1/repository/works/{workId}/artifacts/{artifactId}/download": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /public/v1/repository/works/{workId}/artifacts/{artifactId}/download",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/public/v1/repository/works/{workId}/metadata": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /public/v1/repository/works/{workId}/metadata",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/quality-assessment/{processId}": {
       "get": {
         "tags": [

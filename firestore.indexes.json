@@ -1,6 +1,69 @@
 {
   "indexes": [
     {
+      "collectionGroup": "researchWorks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "classification.domainIds", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "researchWorks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "classification.fieldIds", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "researchWorks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "classification.subfieldIds", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "researchWorks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "classification.topicIds", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "researchTaxonomyFields",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "parentOpenAlexId", "order": "ASCENDING" },
+        { "fieldPath": "id", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "researchTaxonomySubfields",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "parentOpenAlexId", "order": "ASCENDING" },
+        { "fieldPath": "id", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "researchTaxonomyTopics",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "parentOpenAlexId", "order": "ASCENDING" },
+        { "fieldPath": "id", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "analysisRuns",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "workId", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "projects",
       "queryScope": "COLLECTION",
       "fields": [

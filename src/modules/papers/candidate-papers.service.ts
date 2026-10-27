@@ -1,5 +1,5 @@
 import { db } from '../../config/firebase.js';
-import { hydratePaper, hydratePapers, paperAssetBaseName, paperBibliography, paperRecord, removePaperAsset, uploadPaperMetadata } from './paper-assets.js';
+import { hydratePaper, hydratePapers, paperAssetBaseName, paperBibliography, paperRecord, uploadPaperMetadata } from './paper-assets.js';
 import { findPaperById } from './paper-lookup.js';
 import { isPaperPoolVisible } from './papers.service.js';
 import { Paper } from './papers.types.js';
@@ -18,6 +18,7 @@ import { parseTei } from '../grobid/tei-parser.js';
 import { downloadPaperPdf } from '../pdf-processing/pdf-download.js';
 import { buildCandidates, countDuplicateCandidates, normalizeDoi, normalizeTitle } from './candidate-references.js';
 import { mapCrossrefWorkToPaper, PaperImportService } from '../paper-import/paper-import.service.js';
+import { researchRepository } from '../research-repository/research-repository.service.js';
 
 /** Candidates are read by any member of the project and changed by its owner or lecturers. */
 const requireMember = (projectId: string, user: AuthenticatedUser) => resolveProjectRole(projectId, user);
@@ -371,7 +372,17 @@ export class CandidatePapersService {
             createdAt: now,
             updatedAt: now,
           };
-          paper.metadataFile = await uploadPaperMetadata(projectId, paperAssetBaseName(projectId, candData.title), paperBibliography(paper));
+          const work = await researchRepository.resolveOrCreateWork({
+            metadata: { title: paper.title, normalizedTitle: paper.normalizedTitle, abstract: paper.abstract, authors: paper.authors, doi: paper.doi, normalizedDoi: paper.normalizedDoi, publicationYear: paper.year, venue: paper.journal },
+            identifier: { doi: paper.normalizedDoi },
+            source: { provider: paper.source, externalId: candData.originPaperId, originalMetadata: candData },
+            projectId,
+            internalIdentity: `${projectId}:${paper.id}`,
+          });
+          paper.workId = work.workId;
+          const storageLocation = await researchRepository.getStorageLocation(work.workId);
+          paper.metadataFile = await uploadPaperMetadata(projectId, paperAssetBaseName(projectId, candData.title), paperBibliography(paper), paper.workId, storageLocation);
+          await researchRepository.registerArtifact({ workId: paper.workId, kind: 'METADATA_SNAPSHOT', artifactId: paper.metadataFile.artifactId, publicId: paper.metadataFile.publicId, contentType: 'text/markdown', checksum: paper.metadataFile.checksum, sizeBytes: paper.metadataFile.sizeBytes, deliveryType: paper.metadataFile.deliveryType, projectId });
           uploadedMetadata.push(paper.metadataFile);
           batch.set(newPaperRef, { ...paperRecord(paper), originPaperId: candData.originPaperId });
         }
@@ -379,7 +390,6 @@ export class CandidatePapersService {
 
       await batch.commit();
     } catch (error) {
-      await Promise.all(uploadedMetadata.map(removePaperAsset));
       throw error;
     }
 

@@ -15,7 +15,10 @@ export interface PaperAuthor {
 }
 
 export interface PaperPdfMetadata {
+  /** Canonical reference to researchWorks/{workId}/artifacts/{artifactId}. */
+  artifactId?: string;
   storagePath: string;
+  deliveryType?: string;
   fileName: string;
   sizeBytes: number;
   uploadedAt: string;
@@ -33,6 +36,8 @@ export interface PaperPdfMetadata {
 export interface Paper {
   id: string;
   projectId: string;
+  /** Canonical repository identity; review state remains project-scoped. */
+  workId?: string;
   title: string;
   normalizedTitle: string;
   abstract?: string;

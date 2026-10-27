@@ -1,0 +1,52 @@
+import { z } from 'zod';
+
+export const taxonomyLevelSchema = z.enum(['domain', 'field', 'subfield', 'topic']);
+export const artifactKindSchema = z.enum([
+  'SOURCE_PDF', 'METADATA_SNAPSHOT', 'GROBID_TEI', 'FULLTEXT_MARKDOWN', 'STRUCTURED_SECTIONS',
+  'REFERENCES', 'TABLES', 'FIGURES', 'PAPER_ANALYSIS_JSON', 'FETCHER_FULLTEXT_MARKDOWN',
+]);
+
+const openAlexId = z.string().trim().min(1).max(200).optional();
+const booleanQuery = z.enum(['true', 'false']).transform((value) => value === 'true').optional();
+
+export const workSearchQuerySchema = z.object({
+  domainId: openAlexId,
+  fieldId: openAlexId,
+  subfieldId: openAlexId,
+  topicId: openAlexId,
+  q: z.string().trim().min(1).max(200).optional(),
+  doi: z.string().trim().min(1).max(300).optional(),
+  openAlexId: z.string().trim().min(1).max(200).optional(),
+  journal: z.string().trim().min(1).max(300).optional(),
+  language: z.string().trim().min(1).max(30).optional(),
+  publicationType: z.string().trim().min(1).max(100).optional(),
+  yearFrom: z.coerce.number().int().min(1000).max(3000).optional(),
+  yearTo: z.coerce.number().int().min(1000).max(3000).optional(),
+  hasPdf: booleanQuery,
+  hasFullText: booleanQuery,
+  hasAnalysis: booleanQuery,
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  cursor: z.string().max(512).optional(),
+}).strict().superRefine((query, context) => {
+  if (query.yearFrom !== undefined && query.yearTo !== undefined && query.yearFrom > query.yearTo) {
+    context.addIssue({ code: 'custom', path: ['yearFrom'], message: 'yearFrom must be less than or equal to yearTo' });
+  }
+});
+
+export const taxonomyQuerySchema = z.object({
+  level: taxonomyLevelSchema,
+  parentId: z.string().trim().min(1).max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().max(200).optional(),
+}).strict();
+
+export const artifactListQuerySchema = z.object({
+  kind: artifactKindSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+}).strict();
+
+export const metadataFormatSchema = z.enum(['json', 'ris', 'bibtex']);
+export const analysisArtifactTypeSchema = z.enum(['analysis-json', 'fulltext-markdown', 'source-pdf']);
+
+export type WorkSearchQuery = z.infer<typeof workSearchQuerySchema>;
+export type TaxonomyQuery = z.infer<typeof taxonomyQuerySchema>;

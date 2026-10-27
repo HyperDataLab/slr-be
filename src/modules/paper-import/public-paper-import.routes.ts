@@ -6,7 +6,7 @@ import { PaperImportService } from './paper-import.service.js';
 import { db } from '../../config/firebase.js';
 import { createUploadSignature } from '../../config/cloudinary.js';
 import { paperAssetBaseName } from '../papers/paper-assets.js';
-import { projectPapersFolder } from '../papers/paper-storage-paths.js';
+import { paperUploadStagingFolder } from '../papers/paper-storage-paths.js';
 
 const router = Router();
 const paperImportService = new PaperImportService();
@@ -69,12 +69,13 @@ router.post(
       const uploadTime = new Date();
       const baseName = paperAssetBaseName(projectId, fileName, uploadTime);
       const pdfName = `${baseName}.pdf`;
-      const folder = projectPapersFolder(projectId);
+      const folder = paperUploadStagingFolder(projectId);
 
       const signatureData = createUploadSignature({
         folder,
         publicId: pdfName,
         resourceType: 'raw',
+        deliveryType: 'authenticated',
       });
 
       return res.status(200).json({
@@ -129,6 +130,20 @@ router.post(
           authors,
           year: typeof rawMetadata.year === 'number' ? rawMetadata.year : undefined,
           journal: typeof rawMetadata.journal === 'string' ? rawMetadata.journal.trim() : undefined,
+          journalIssn: typeof rawMetadata.journalIssn === 'string' ? rawMetadata.journalIssn.trim() : undefined,
+          volume: typeof rawMetadata.volume === 'string' ? rawMetadata.volume.trim() : undefined,
+          issue: typeof rawMetadata.issue === 'string' ? rawMetadata.issue.trim() : undefined,
+          pages: typeof rawMetadata.pages === 'string' ? rawMetadata.pages.trim() : undefined,
+          classification: rawMetadata.classification && typeof rawMetadata.classification === 'object'
+            ? {
+                primaryTopicId: typeof rawMetadata.classification.primaryTopicId === 'string' ? rawMetadata.classification.primaryTopicId : undefined,
+                topicIds: Array.isArray(rawMetadata.classification.topicIds) ? rawMetadata.classification.topicIds.filter((id: unknown): id is string => typeof id === 'string') : [],
+                subfieldIds: Array.isArray(rawMetadata.classification.subfieldIds) ? rawMetadata.classification.subfieldIds.filter((id: unknown): id is string => typeof id === 'string') : [],
+                fieldIds: Array.isArray(rawMetadata.classification.fieldIds) ? rawMetadata.classification.fieldIds.filter((id: unknown): id is string => typeof id === 'string') : [],
+                domainIds: Array.isArray(rawMetadata.classification.domainIds) ? rawMetadata.classification.domainIds.filter((id: unknown): id is string => typeof id === 'string') : [],
+                taxonomyVersion: typeof rawMetadata.classification.taxonomyVersion === 'string' ? rawMetadata.classification.taxonomyVersion : undefined,
+              }
+            : undefined,
         };
       }
 

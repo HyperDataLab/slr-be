@@ -10,6 +10,19 @@ const mocks = vi.hoisted(() => ({
   fulltext: vi.fn(),
   alive: vi.fn(),
   axiosGet: vi.fn(),
+  resolveWork: vi.fn(),
+  registerArtifact: vi.fn(),
+  listArtifacts: vi.fn(),
+  getStorageLocation: vi.fn(),
+}));
+
+vi.mock('../src/modules/research-repository/research-repository.service.js', () => ({
+  researchRepository: {
+    resolveOrCreateWork: mocks.resolveWork,
+    registerArtifact: mocks.registerArtifact,
+    listArtifactsForProject: mocks.listArtifacts,
+    getStorageLocation: mocks.getStorageLocation,
+  },
 }));
 
 const DELETE = vi.hoisted(() => Symbol('delete'));
@@ -67,7 +80,10 @@ vi.mock('../src/config/firebase.js', () => {
 });
 
 vi.mock('../src/config/cloudinary.js', () => ({
-  cloudinary: { url: (publicId: string) => `https://res.cloudinary.com/test/raw/upload/${publicId}` },
+  cloudinary: {
+    url: (publicId: string) => `https://res.cloudinary.com/test/raw/upload/${publicId}`,
+    utils: { private_download_url: (publicId: string) => `https://res.cloudinary.com/test/raw/authenticated/${publicId}?sig=x` },
+  },
   uploadToCloudinary: mocks.upload,
   deleteFromCloudinary: mocks.remove,
 }));
@@ -160,12 +176,17 @@ describe('PdfProcessingWorker', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.resolveWork.mockResolvedValue({ workId: 'work-test', created: true });
+    mocks.registerArtifact.mockResolvedValue('artifact-test');
+    mocks.listArtifacts.mockResolvedValue([]);
+    mocks.getStorageLocation.mockResolvedValue('j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test');
     mocks.alive.mockResolvedValue(true);
     counter += 1;
     worker = new PdfProcessingWorker();
     mocks.upload.mockImplementation(async (_buffer: Buffer, options: { public_id: string }) => ({
       public_id: options.public_id,
       secure_url: `https://res.cloudinary.com/new/${options.public_id}`,
+      type: 'authenticated',
     }));
     // The metadata md is read back by hydratePaper; the pdf is downloaded as bytes.
     // Unique ids per test avoid the in-process metadata cache.
@@ -186,12 +207,13 @@ describe('PdfProcessingWorker', () => {
     expect(mocks.fulltext).toHaveBeenCalledTimes(1);
 
     // The new asset is published before the paper pointer is changed.
-    expect(mocks.upload).toHaveBeenCalledTimes(1);
+    expect(mocks.upload).toHaveBeenCalledTimes(2);
     const [buffer, options] = mocks.upload.mock.calls[0];
     expect(options).toMatchObject({ resource_type: 'raw', overwrite: false });
-    expect(options.public_id.startsWith(`${mdId.slice(0, -3)}__fulltext_`)).toBe(true);
+    expect(options.public_id).toContain('/repository/j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test/processing/');
     expect(options.public_id.endsWith('.md')).toBe(true);
     expect(options.folder).toBeUndefined();
+    expect(options.type).toBe('authenticated');
     const markdown = (buffer as Buffer).toString('utf8');
     const merged = parsePaperMetadata(markdown);
     expect(merged.title).toBe('Automating Systematic Literature Reviews with Machine Learning');
@@ -211,7 +233,7 @@ describe('PdfProcessingWorker', () => {
       fullText: { status: 'COMPLETED', provider: 'GROBID', endpoint: 'processFulltextDocument' },
     });
     expect(paper.metadataFile.publicId).toBe(options.public_id);
-    expect(mocks.remove).toHaveBeenCalledWith(mdId, { resource_type: 'raw' });
+    expect(mocks.remove).not.toHaveBeenCalled();
     // Bibliography never lands in Firestore
     for (const field of ['title', 'abstract', 'authors', 'doi', 'year', 'journal']) {
       expect(paper).not.toHaveProperty(field);
@@ -373,7 +395,8 @@ describe('PdfProcessingWorker', () => {
     await processing;
 
     const outputPublicId = mocks.upload.mock.calls[0][1].public_id;
-    expect(mocks.remove).toHaveBeenCalledWith(outputPublicId, { resource_type: 'raw' });
+    expect(outputPublicId).toContain('/repository/j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test/processing/');
+    expect(mocks.remove).not.toHaveBeenCalled();
     expect(mocks.store.get(paperPath)!.metadataFile.publicId).toBe(mdId);
     expect(mocks.store.get(paperPath)!.pdf.processingStatus).toBe('PENDING');
     expect(mocks.store.get(jobPath)!.status).toBe('PENDING');

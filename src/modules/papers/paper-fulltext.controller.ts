@@ -4,7 +4,7 @@ import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js
 import { PapersService } from './papers.service.js';
 import { createUploadSignature } from '../../config/cloudinary.js';
 import { paperAssetBaseName, verifyPaperPdfAsset } from './paper-assets.js';
-import { projectPapersFolder } from './paper-storage-paths.js';
+import { paperStagingPdfPublicId, paperUploadStagingFolder } from './paper-storage-paths.js';
 import { db } from '../../config/firebase.js';
 import { assertUploadablePdf } from '../grobid/pdf-validation.js';
 import { retryPdfProcessing, tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.service.js';
@@ -70,12 +70,13 @@ export class PaperFulltextController {
       const uploadTime = new Date();
       const baseName = paperAssetBaseName(projectId, fileName, uploadTime);
       const pdfName = baseName + '.pdf';
-      const folder = projectPapersFolder(projectId);
+      const folder = paperUploadStagingFolder(projectId);
 
       const signatureData = createUploadSignature({
         folder,
         publicId: pdfName,
         resourceType: 'raw',
+        deliveryType: 'authenticated',
       });
 
       return res.status(200).json({
@@ -85,7 +86,7 @@ export class PaperFulltextController {
           ...signatureData,
           baseName,
           fileName,
-          expectedPublicId: folder + '/' + pdfName,
+          expectedPublicId: paperStagingPdfPublicId(projectId, baseName),
         },
         message: 'Direct upload signature generated successfully',
       });
@@ -122,6 +123,7 @@ export class PaperFulltextController {
           originalName: fileName,
           sizeBytes: verified.bytes || sizeBytes,
           baseName,
+          deliveryType: verified.deliveryType,
         },
       );
       const ticket = await tryEnqueuePdfProcessing(projectId, paperId, paper.pdf?.storagePath);

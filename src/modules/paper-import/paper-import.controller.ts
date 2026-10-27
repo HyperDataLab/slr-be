@@ -3,8 +3,8 @@ import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { PaperImportService } from './paper-import.service.js';
 import { BadRequestError } from '../../shared/errors/app-error.js';
 import { createUploadSignature } from '../../config/cloudinary.js';
-import { paperAssetBaseName, paperPdfPublicId } from '../papers/paper-assets.js';
-import { projectPapersFolder } from '../papers/paper-storage-paths.js';
+import { paperAssetBaseName } from '../papers/paper-assets.js';
+import { paperStagingPdfPublicId, paperUploadStagingFolder } from '../papers/paper-storage-paths.js';
 
 export class PaperImportController {
   private paperImportService = new PaperImportService();
@@ -17,9 +17,9 @@ export class PaperImportController {
         throw new BadRequestError('A PDF file name is required', 'INVALID_FILE_TYPE');
       }
       const baseName = paperAssetBaseName(projectId, fileName);
-      const publicId = paperPdfPublicId(projectId, baseName);
-      const folder = projectPapersFolder(projectId);
-      const signature = createUploadSignature({ folder, publicId: `${baseName}.pdf`, resourceType: 'raw' });
+      const publicId = paperStagingPdfPublicId(projectId, baseName);
+      const folder = paperUploadStagingFolder(projectId);
+      const signature = createUploadSignature({ folder, publicId: `${baseName}.pdf`, resourceType: 'raw', deliveryType: 'authenticated' });
       res.status(200).json({
         success: true,
         isSuccess: true,

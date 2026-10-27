@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://slr-system.local/schemas/paper-fetcher-analysis.v1.json",
+  "title": "SLR Paper Fetcher analysis response",
+  "description": "Envelope returned by GET /api/analysis/draft/{doi:path}. Nested payload fields are intentionally open so Fetcher additions are preserved.",
+  "type": "object",
+  "required": ["analysis"],
+  "properties": {
+    "analysis": {
+      "type": "object",
+      "required": ["doi", "draft", "argumentation"],
+      "properties": {
+        "doi": { "type": "string", "minLength": 1 },
+        "status": { "type": "string" },
+        "provider": { "type": ["string", "null"] },
+        "model": { "type": ["string", "null"] },
+        "draft": {
+          "type": "object",
+          "required": ["summary", "objective", "methodology", "population_or_data", "intervention_or_topic", "outcomes", "key_findings", "limitations", "conclusion", "review_relevance"],
+          "properties": {
+            "summary": { "type": "string" },
+            "objective": { "type": "string" },
+            "methodology": { "type": "string" },
+            "population_or_data": { "type": "string" },
+            "intervention_or_topic": { "type": "string" },
+            "outcomes": { "type": "string" },
+            "key_findings": { "type": "string" },
+            "limitations": { "type": "string" },
+            "conclusion": { "type": "string" },
+            "review_relevance": { "type": "string" }
+          }
+        },
+        "argumentation": {
+          "type": "object",
+          "required": ["analysis_payload", "graph", "propositions", "relations", "sections"],
+          "properties": {
+            "analysis_payload": { "type": "object", "required": ["schema_version"] },
+            "graph": {
+              "type": "object",
+              "required": ["nodes", "edges"],
+              "properties": { "nodes": { "type": "array" }, "edges": { "type": "array" } }
+            },
+            "propositions": { "type": "array" },
+            "relations": { "type": "array" },
+            "sections": { "type": "array" },
+            "validation": { "type": "object" },
+            "reviews": { "type": "array" }
+          }
+        }
+      }
+    }
+  }
+}
