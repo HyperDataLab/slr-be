@@ -32,7 +32,8 @@ function parse<T>(schema: ZodType<T, any, any>, value: unknown, code: string): T
   return result.data;
 }
 
-const send = (data: unknown) => ({ success: true, data, message: '' });
+// `isSuccess` is the flag the frontend envelope checks; `success` is kept for existing callers.
+const send = (data: unknown) => ({ success: true, isSuccess: true, data, message: '' });
 
 /** SLR artifacts A1-A10, mounted at `/projects/:projectId/synthesis/artifacts`. */
 export function createSlrArtifactsRouter(options: SlrArtifactsRouteOptions = {}) {

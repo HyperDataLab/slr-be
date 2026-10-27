@@ -52,6 +52,12 @@ describe('SLR artifact routes', () => {
     expect(service.generateRun).toHaveBeenCalledWith('p1', 'user_fx', { a3Mode: 'deterministic', contextGroupBy: 'outcome', sparseThreshold: 1 });
   });
 
+  it('wraps responses in the envelope the frontend reads', async () => {
+    const { app } = buildApp('REVIEWER');
+    const response = await request(app).get(`${base}/runs`).expect(200);
+    expect(response.body).toMatchObject({ success: true, isSuccess: true, data: [] });
+  });
+
   it('rejects unknown options, roles and dimensions', async () => {
     const { app, service } = buildApp('OWNER');
     await request(app).post(`${base}/runs`).send({ a3Mode: 'magic' }).expect(400);
