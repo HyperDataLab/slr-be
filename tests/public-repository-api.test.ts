@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import request from 'supertest';
 import express from 'express';
 import { Readable } from 'node:stream';
@@ -7,17 +8,45 @@ const mocks = vi.hoisted(() => ({
   listTaxonomy: vi.fn(), getTaxonomyNode: vi.fn(), searchWorks: vi.fn(), getWork: vi.fn(),
   getWorkArtifacts: vi.fn(), getWorkArtifact: vi.fn(), downloadWorkArtifact: vi.fn(),
   getAnalysisRuns: vi.fn(), getAnalysisRun: vi.fn(), getAnalysisRunArtifact: vi.fn(),
+  apiClients: new Map<string, any>(),
 }));
 
+vi.mock('../src/config/firebase.js', () => ({
+  db: {
+    collection: (name: string) => ({
+      where: (_field: string, _operator: string, hash: string) => ({
+        limit: (_count: number) => ({
+          get: async () => {
+            const client = name === 'repositoryApiClients' ? mocks.apiClients.get(hash) : undefined;
+            return {
+              docs: client
+                ? [{ id: client.clientId, get: (field: string) => client[field], data: () => client }]
+                : [],
+            };
+          },
+        }),
+      }),
+    }),
+  },
+}));
 vi.mock('../src/modules/repository-api/repository-api.service.js', () => ({
   repositoryApiService: mocks,
 }));
 
 import repositoryRoutes from '../src/modules/repository-api/repository-api.routes.js';
-import { env } from '../src/config/env.js';
 import { errorHandler } from '../src/middleware/error.middleware.js';
 
 const API_KEY = 'repository-test-key-123456';
+const seedApiClient = (scopes: string[]) => {
+  const apiKeyHash = createHash('sha256').update(API_KEY).digest('hex');
+  mocks.apiClients.set(apiKeyHash, {
+    clientId: 'partner-test',
+    apiKeyHash,
+    scopes,
+    allowedProjectIds: [],
+    isActive: true,
+  });
+};
 const work = {
   schemaVersion: 2,
   canonicalMetadata: { title: 'Federated Learning', normalizedTitle: 'federated learning', authors: [], keywords: [] },
@@ -42,10 +71,8 @@ describe('Public Research Repository API', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    (env as any).PUBLIC_REPOSITORY_API_KEYS_JSON = JSON.stringify([{
-      clientId: 'partner-test', apiKey: API_KEY,
-      scopes: ['repository:read', 'analysis:read', 'artifacts:download'], allowedProjectIds: [],
-    }]);
+    mocks.apiClients.clear();
+    seedApiClient(['repository:read', 'analysis:read', 'artifacts:download']);
     mocks.listTaxonomy.mockResolvedValue({ items: [], nextCursor: null, taxonomyVersion: 'v1', synchronizedAt: null });
     mocks.getTaxonomyNode.mockResolvedValue({ id: 'https://openalex.org/D1' });
     mocks.searchWorks.mockResolvedValue({ items: [], page: { limit: 25, nextCursor: null, scanLimitReached: false } });
@@ -64,9 +91,7 @@ describe('Public Research Repository API', () => {
     const missing = await request(app).get('/works');
     expect(missing.status).toBe(401);
 
-    (env as any).PUBLIC_REPOSITORY_API_KEYS_JSON = JSON.stringify([{
-      clientId: 'metadata-only', apiKey: API_KEY, scopes: ['repository:read'],
-    }]);
+    seedApiClient(['repository:read']);
     const forbidden = await request(app).get('/works/work-1/analysis-runs').set('X-API-Key', API_KEY);
     expect(forbidden.status).toBe(403);
     expect(mocks.getAnalysisRuns).not.toHaveBeenCalled();

@@ -64,7 +64,10 @@ vi.mock('../src/config/firebase.js', () => {
 vi.mock('../src/middleware/auth.middleware.js', () => ({
   requireAuth: (req: any, _res: any, next: any) => { req.user = { uid: req.headers['x-test-uid'] || 'admin-1', roles: req.headers['x-test-role'] === 'REVIEWER' ? ['REVIEWER'] : ['ADMIN'] }; next(); },
 }));
-vi.mock('../src/modules/papers/paper-assets.js', () => ({ hydratePaper: async (paper: unknown) => paper }));
+vi.mock('../src/modules/papers/paper-assets.js', () => ({
+  hydratePaper: async (paper: unknown) => paper,
+  paperArtifactDeliveryUrl: ({ publicId }: { publicId: string }) => 'https://cloudinary.test/raw/authenticated/' + publicId,
+}));
 vi.mock('../src/config/cloudinary.js', () => ({ cloudinary: { url: (id: string) => `https://res.cloudinary.com/test/raw/upload/${id}` } }));
 
 import { adminAgentRoutes, externalAgentRoutes, projectAgentRoutes, reviewerAgentRoutes } from '../src/modules/agent-access/agent-access.routes.js';

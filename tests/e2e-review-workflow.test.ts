@@ -12,7 +12,10 @@ import request from 'supertest';
  */
 const cloudinary = vi.hoisted(() => ({ files: new Map<string, Buffer>() }));
 vi.mock('../src/config/cloudinary.js', () => ({
-  cloudinary: { url: (publicId: string) => `https://cloudinary.test/raw/upload/${publicId}` },
+  cloudinary: {
+    url: (publicId: string) => 'https://cloudinary.test/raw/upload/' + publicId,
+    utils: { private_download_url: (publicId: string, format: string) => 'https://cloudinary.test/raw/authenticated/' + publicId + '.' + format },
+  },
   uploadToCloudinary: async (buffer: Buffer, options: { folder?: string; public_id?: string }) => {
     const publicId = [options.folder, options.public_id].filter(Boolean).join('/');
     cloudinary.files.set(publicId, buffer);
