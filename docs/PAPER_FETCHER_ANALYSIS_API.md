@@ -8,7 +8,7 @@ The attached `argumentation` record contains the Fetcher run ID, prompt versions
 
 The compatibility schema is `src/modules/paper-analysis/paper-fetcher-analysis.schema.json`. Runtime Zod validation enforces the observed envelope and required graph/payload fields while permitting additive nested properties.
 
-Schema versions are registered in `analysis-schema-registry.ts` (schema + simulated sample per version) and served read-only at `/api/public/v1/repository/schemas/analysis`. A run's `schemaVersion` is derived from `analysis_payload.schema_version` when the run is created (`1` → `paper-fetcher-analysis.v1`). A payload with an unregistered version is still accepted and stored unchanged; the run is flagged `schemaSupport: "UNKNOWN"`. Reads re-derive the version from `provenance.sourceSchemaVersion`, so runs stored earlier need no migration.
+Schema versions are registered in `analysis-schema-registry.ts` (schema + simulated sample per version) and served read-only at `/api/public/v1/repository/analysis-schemas`. A run's `schemaVersion` is derived from `analysis_payload.schema_version` when the run is created (`1` → `paper-fetcher-analysis.v1`). A payload with an unregistered version is still accepted and stored unchanged; the run is flagged `schemaSupport: "UNKNOWN"`. Reads re-derive the version from `provenance.sourceSchemaVersion`, so runs stored earlier need no migration.
 
 ## Routes
 

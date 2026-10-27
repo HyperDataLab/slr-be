@@ -58,6 +58,9 @@ Ghép từng path với base path ở mục 1.
 | GET | /taxonomy/:level/:taxonId | repository:read | Đọc một node taxonomy. |
 | GET | /taxonomy/:level/:taxonId/children | repository:read | Liệt kê node con. Topic trả mảng rỗng. |
 | GET | /works | repository:read | Tìm Work mà client có quyền đọc. |
+| GET | /analysis-schemas | analysis:read | Liệt kê schema analysis được hỗ trợ. |
+| GET | /analysis-schemas/:schemaVersion | analysis:read | Lấy JSON Schema theo version. |
+| GET | /analysis-schemas/:schemaVersion/example | analysis:read | Lấy JSON mẫu tổng hợp, không chứa dữ liệu thật. |
 | GET | /works/:workId | repository:read | Metadata canonical, identifiers, classification, availability và links. |
 | GET | /works/:workId/metadata | repository:read | Export JSON, RIS hoặc BibTeX. |
 | GET | /works/:workId/artifacts | repository:read | Liệt kê artifact READY. |
@@ -66,9 +69,6 @@ Ghép từng path với base path ở mục 1.
 | GET | /works/:workId/analysis-runs | analysis:read | Liệt kê analysis runs READY có artifact được phép đọc. |
 | GET | /works/:workId/analysis-runs/:runId | analysis:read | Đọc run manifest và provenance. |
 | GET | /works/:workId/analysis-runs/:runId/artifacts/:artifactType | analysis:read + artifacts:download | Tải output theo vai trò trong run. |
-| GET | /schemas/analysis | analysis:read | Liệt kê các schema version của analysis JSON. |
-| GET | /schemas/analysis/:schemaVersion | analysis:read | JSON Schema (Draft 2020-12) của một version. |
-| GET | /schemas/analysis/:schemaVersion/sample | analysis:read | JSON mẫu của một version. |
 
 Mọi public endpoint đều cần X-API-Key. Các path này chỉ có GET.
 
@@ -85,12 +85,17 @@ Query strict: field không được hỗ trợ hoặc giá trị không hợp l�
 | doi | 1–300 ký tự | DOI được chuẩn hóa trước khi so khớp. |
 | openAlexId | 1–200 ký tự | OpenAlex Work ID hợp lệ. |
 | journal | 1–300 ký tự | Chuỗi con trong journal/venue, không phân biệt hoa thường. |
+| journalIssn | 4–20 ký tự | So khớp chính xác ISSN sau chuẩn hóa dấu câu/khoảng trắng và chữ X; chỉ tìm Work có trường ISSN. |
 | language | 1–30 ký tự | So khớp chính xác, không phân biệt hoa thường. |
 | publicationType | 1–100 ký tự | So khớp chính xác, không phân biệt hoa thường. |
 | yearFrom, yearTo | số nguyên 1000–3000 | Khoảng năm bao gồm hai đầu; yearFrom phải <= yearTo. |
 | hasPdf, hasFullText, hasAnalysis | true hoặc false | Lọc theo availability. hasAnalysis nghĩa là có analysis JSON READY mà caller được phép đọc. |
 | limit | số nguyên 1–100; mặc định 25 | Kích thước trang. |
 | cursor | tối đa 512 ký tự | Giá trị page.nextCursor của trang trước. |
+
+Các filter gửi cùng request được áp dụng theo điều kiện AND. `journal` là tìm chuỗi con không phân biệt hoa thường trong tên journal/venue; `journalIssn` là định danh chính xác sau khi bỏ gạch nối và khoảng trắng, và chấp nhận ký tự kiểm tra `X`. Work thiếu ISSN không khớp filter `journalIssn`. Nếu gửi cả hai filter, Work phải khớp ISSN và đồng thời khớp chuỗi tên journal. `journalIssn` là tham số tùy chọn; bỏ filter này không ảnh hưởng các truy vấn `/works` thông thường.
+
+Module hiện không có endpoint journal catalog riêng. Khi chưa biết ISSN, client có thể tìm theo `journal`, tiếp tục các trang bằng `nextCursor`, rồi tự tổng hợp tên journal/ISSN từ metadata trả về. Tên journal có thể trùng hoặc có alias, vì vậy kết quả đó không tương đương với nhận diện chắc chắn bằng ISSN.
 
 Ví dụ:
 
@@ -119,7 +124,8 @@ Response rút gọn:
         "authors": [{ "name": "Nguyen A" }],
         "doi": "10.1234/example",
         "publicationYear": 2024,
-        "journal": "Example Journal"
+        "journal": "Example Journal",
+        "journalIssn": "1234-567X"
       },
       "identifiers": { "doi": "10.1234/example", "openAlexId": "https://openalex.org/W123456789", "external": {}, "aliases": [] },
       "classification": { "topicIds": [], "subfieldIds": [], "fieldIds": [], "domainIds": [] },
@@ -144,6 +150,7 @@ Metadata tùy record; đừng giả định mọi bài đều có abstract, DOI,
 
 - Khi nextCursor khác null, gửi lại cùng filter và cursor đó. Có thể thay limit.
 - Cursor gắn với filter; nếu đổi filter, API trả INVALID_CURSOR.
+- Cursor hiện không hết hạn theo thời gian nhưng không tạo snapshot dữ liệu. Work được thêm/xóa/sửa trong khi phân trang có thể ảnh hưởng các trang sau; consumer nên deduplicate bằng workId và hòa giải theo updatedAt.
 - Kết quả đi theo document ID Firestore, không xếp hạng theo mức độ liên quan.
 - Mỗi request quét tối đa 1.000 candidate. scanLimitReached=true báo đã chạm ngân sách quét; dùng nextCursor để tiếp tục.
 - q là tìm bibliographic substring, không phải full-text search hoặc search engine có ranking.
@@ -241,7 +248,7 @@ X-API-Key: <repository-api-key>
 
 kind tùy chọn; limit là số nguyên 1–100, mặc định 50. data là mảng manifest, hiện không có cursor. Service chỉ xét tối đa 500 artifact mới nhất theo createdAt trước khi lọc READY/kind/quyền, vì vậy danh sách không phải lịch sử vô hạn.
 
-Manifest gồm artifactId, workId, kind, version, checksum, contentType, sizeBytes, status, sourceArtifactId, processingRunId, createdAt, updatedAt và downloadUrl. Không trả Cloudinary public_id, URL storage hoặc secret.
+Manifest gồm artifactId, workId, kind, version, checksum, checksumAlgorithm, contentType, sizeBytes, status, sourceArtifactId, processingRunId, createdAt, updatedAt và downloadUrl. checksumAlgorithm là SHA-256 nếu checksum có giá trị, ngược lại null. Không trả Cloudinary public_id, URL storage hoặc secret.
 
 ### Manifest cụ thể — GET /works/:workId/artifacts/:artifactId
 
@@ -282,12 +289,12 @@ reviewStatus là review status của analysis run; không phải screening decis
 
 | schemaSupport | Ý nghĩa |
 |---|---|
-| `SUPPORTED` | Có trong danh sách `GET /schemas/analysis`; có JSON Schema và sample. |
+| `SUPPORTED` | Có trong danh sách `GET /analysis-schemas`; có JSON Schema và sample. |
 | `UNKNOWN` | Version chưa đăng ký. Run vẫn được nhận và trả về nguyên vẹn, `schemaVersion` có dạng `paper-fetcher-analysis.v<payload version>`. Client nên tự kiểm tra trước khi parse. |
 
 Hiện chỉ có `paper-fetcher-analysis.v1` (payload `schema_version` = `1`). Các trường bắt buộc: `analysis.doi`, `analysis.draft` (10 trường chuỗi), `analysis.argumentation.{analysis_payload.schema_version, graph.{nodes,edges}, propositions, relations, sections}`. Phần argumentation (hình dạng từng phần tử của `graph`, `propositions`, `relations`, `sections`, `evidence_ledger`, `claim_register`, `arguments`, `quality_assessments`) **chủ ý để mở** và do Paper Fetcher quản lý; có thể thêm trường mà không đổi version. Các trường có thể thiếu hoặc `null`: `status`, `provider`, `model`, `id`, `prompt_versions`, `validation`, `reviews`, `graph.version`.
 
-`GET /schemas/analysis/:schemaVersion/sample` trả `sampleKind`. Hiện là `SIMULATED`: sample dựng theo tài liệu và test fixture, chưa phải payload thật của Paper Fetcher, và hình dạng bên trong các mảng argumentation chỉ mang tính minh họa.
+`GET /analysis-schemas/:schemaVersion/example` trả `meta.sampleKind` (danh sách `/analysis-schemas` cũng có `sampleKind` và `payloadSchemaVersions` cho từng version). Hiện là `SIMULATED`: sample dựng theo tài liệu và test fixture, chưa phải payload thật của Paper Fetcher, và hình dạng bên trong các mảng argumentation chỉ mang tính minh họa.
 
 #### Chọn run
 
@@ -319,9 +326,21 @@ curl -L 'https://<slr-api-host>/api/public/v1/repository/works/work_abc123/analy
 
 Cần cả analysis:read và artifacts:download. Run không có artifact tương ứng trả ARTIFACT_NOT_FOUND. JSON giữ schema đã lưu; kiểm tra schemaVersion trước khi parse.
 
+### Lấy JSON Schema và ví dụ an toàn
+
+~~~text
+GET /api/public/v1/repository/analysis-schemas
+GET /api/public/v1/repository/analysis-schemas/paper-fetcher-analysis.v1
+GET /api/public/v1/repository/analysis-schemas/paper-fetcher-analysis.v1/example
+~~~
+
+Các endpoint này cần `analysis:read`. Hiện chỉ có version `paper-fetcher-analysis.v1`. Schema định nghĩa envelope và trường bắt buộc; các đối tượng argumentation lồng nhau được để mở để tương thích với phần mở rộng của nguồn. Endpoint example trả dữ liệu tổng hợp, không phải output của một bài/run thật.
+
+Run hiện được lưu với `source: SLR_PAPER_FETCHER` và `reviewStatus: NEEDS_HUMAN_REVIEW`. Đây là analysis draft cần con người duyệt, không phải output đã được phê duyệt. Danh sách run chỉ trả `READY`, có artifact mà client đọc được, sắp xếp mới nhất trước; chọn run mới nhất có `artifacts.analysisJson` và lưu `runId`, `schemaVersion`, `provenance`.
+
 ## 9. Rate limit, lỗi và cách xử lý
 
-Rate limit hiện tại là 120 request/phút theo cặp client và IP. Bộ đếm nằm trong memory của từng backend process; nhiều instance có thể có quota riêng. Khi gặp 429 RATE_LIMITED, backoff tối thiểu một phút hoặc dùng exponential backoff có jitter.
+Rate limit hiện tại là 120 request/phút theo cặp client và IP. Bộ đếm nằm trong memory của từng backend process; nhiều instance có thể có quota riêng. HTTP 429 RATE_LIMITED trả header `Retry-After` (giây còn lại trong cửa sổ). Tôn trọng header này hoặc dùng exponential backoff có jitter.
 
 | HTTP | Code | Nguyên nhân / cách xử lý |
 |---:|---|---|
@@ -333,17 +352,25 @@ Rate limit hiện tại là 120 request/phút theo cặp client và IP. Bộ đ�
 | 400 | INVALID_LIMIT | Analysis limit phải là số nguyên 1–100. |
 | 400 | INVALID_ARTIFACT_TYPE | Chỉ nhận analysis-json, fulltext-markdown, source-pdf. |
 | 400 | INVALID_SCHEMA_VERSION | `schemaVersion` sai định dạng (chỉ chữ, số, `.`, `_`, `-`, tối đa 64 ký tự). |
-| 404 | ANALYSIS_SCHEMA_NOT_FOUND | Schema version chưa đăng ký trong `/schemas/analysis`. |
+| 404 | ANALYSIS_SCHEMA_NOT_FOUND | Schema version chưa đăng ký trong `/analysis-schemas`. |
 | 401 | UNAUTHORIZED | Key thiếu/sai, client inactive hoặc key cũ đã rotate. |
 | 403 | REPOSITORY_SCOPE_DENIED | Client thiếu scope cần thiết. |
 | 404 | WORK_NOT_FOUND | Work không có hoặc client không được xem. |
 | 404 | TAXONOMY_NODE_NOT_FOUND | Node không có trong taxonomy snapshot. |
 | 404 | ARTIFACT_NOT_FOUND | Artifact không có, chưa READY hoặc bị giới hạn quyền. |
 | 404 | ANALYSIS_RUN_NOT_FOUND | Run không có, chưa READY hoặc không có artifact client đọc được. |
-| 429 | RATE_LIMITED | Vượt giới hạn request; backoff. |
+| 429 | RATE_LIMITED | Vượt giới hạn request; đọc header Retry-After trước khi gọi lại. |
 | 500 | INTERNAL_SERVER_ERROR | Lỗi server bất ngờ; retry có giới hạn và báo vận hành nếu tái diễn. |
 
 Dùng HTTPS, lưu key trong secret manager, không log header. Cấp scope/project tối thiểu. Bản quyền và điều kiện chia sẻ PDF/full text/analysis do đơn vị quản lý kho và chính sách dữ liệu quyết định. API không tìm PDF thay thế nếu Work không có PDF trong repository.
+
+### Các giới hạn chưa được biểu diễn bằng API
+
+- Metadata có `journalIssn` nhưng chưa có OpenAlex journal/source ID hoặc endpoint danh mục journal. `journalIssn` là filter chính xác; `journal` vẫn là tìm chuỗi con. Work thiếu ISSN chỉ tìm được theo tên và có thể trùng tên/viết tắt.
+- Schema analysis v1 được phục vụ nhưng payload argumentation bên trong được để mở; API chưa định nghĩa ý nghĩa đầy đủ của từng rhetorical label, metric, offset hay source reference.
+- Checksum SHA-256 xác minh nội dung tại thời điểm tải. API không cam kết artifact ID/version bất biến hoặc thời hạn lưu trữ; registry có thể cập nhật record cùng ID. Đối tác nên lưu manifest, checksum và bản sao được phép sử dụng.
+- Quyền truy cập API là quyền kỹ thuật, không phải license. API không trả chính sách bản quyền, gửi nội dung cho model/provider, trích dẫn/xuất, retention hoặc thông báo thu hồi quyền; cần xác nhận riêng với đơn vị quản lý kho.
+- Cursor không hết hạn nhưng không khóa snapshot; thay đổi dữ liệu giữa các trang có thể ảnh hưởng kết quả. Run và artifact list chưa có cursor; artifact list xét tối đa 500 artifact mới nhất. Download có timeout upstream 60 giây, chưa có giới hạn dung lượng riêng của API.
 
 ## 10. Luồng client mẫu
 

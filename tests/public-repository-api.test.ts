@@ -125,32 +125,34 @@ describe('Public Research Repository API', () => {
   });
 
   it('lists analysis schema versions with links, scoped to analysis:read', async () => {
-    const response = await request(app).get('/schemas/analysis').set('X-API-Key', API_KEY);
+    const response = await request(app).get('/analysis-schemas').set('X-API-Key', API_KEY);
     expect(response.status).toBe(200);
+    expect(response.body.data.defaultSchemaVersion).toBe('paper-fetcher-analysis.v1');
     expect(response.body.data.items[0]).toMatchObject({
-      schemaVersion: 'paper-fetcher-analysis.v1', sampleKind: 'SIMULATED',
-      links: { schema: expect.stringContaining('/schemas/analysis/paper-fetcher-analysis.v1'), sample: expect.stringContaining('/sample') },
+      schemaVersion: 'paper-fetcher-analysis.v1', sampleKind: 'SIMULATED', payloadSchemaVersions: ['1'],
+      schemaUrl: '/api/public/v1/repository/analysis-schemas/paper-fetcher-analysis.v1',
+      exampleUrl: '/api/public/v1/repository/analysis-schemas/paper-fetcher-analysis.v1/example',
     });
 
     seedApiClient(['repository:read']);
-    const forbidden = await request(app).get('/schemas/analysis').set('X-API-Key', API_KEY);
+    const forbidden = await request(app).get('/analysis-schemas').set('X-API-Key', API_KEY);
     expect(forbidden.status).toBe(403);
   });
 
-  it('serves the JSON Schema and sample for a version, and 404s for an unknown one', async () => {
-    const schema = await request(app).get('/schemas/analysis/paper-fetcher-analysis.v1').set('X-API-Key', API_KEY);
+  it('serves the JSON Schema and example for a version, and 404s for an unknown one', async () => {
+    const schema = await request(app).get('/analysis-schemas/paper-fetcher-analysis.v1').set('X-API-Key', API_KEY);
     expect(schema.status).toBe(200);
-    expect(schema.body.data.jsonSchema.$schema).toContain('json-schema.org');
+    expect(schema.body.data.$schema).toContain('json-schema.org');
 
-    const sample = await request(app).get('/schemas/analysis/paper-fetcher-analysis.v1/sample').set('X-API-Key', API_KEY);
-    expect(sample.status).toBe(200);
-    expect(sample.body.data.sampleKind).toBe('SIMULATED');
-    expect(sample.body.data.sample.analysis.argumentation.analysis_payload.schema_version).toBe(1);
+    const example = await request(app).get('/analysis-schemas/paper-fetcher-analysis.v1/example').set('X-API-Key', API_KEY);
+    expect(example.status).toBe(200);
+    expect(example.body.meta).toEqual({ schemaVersion: 'paper-fetcher-analysis.v1', sampleKind: 'SIMULATED' });
+    expect(example.body.data.analysis.argumentation.analysis_payload.schema_version).toBe(1);
 
-    const missing = await request(app).get('/schemas/analysis/paper-fetcher-analysis.v9').set('X-API-Key', API_KEY);
+    const missing = await request(app).get('/analysis-schemas/paper-fetcher-analysis.v9').set('X-API-Key', API_KEY);
     expect(missing.status).toBe(404);
     expect(missing.body.error.code).toBe('ANALYSIS_SCHEMA_NOT_FOUND');
-    const invalid = await request(app).get('/schemas/analysis/bad%20version').set('X-API-Key', API_KEY);
+    const invalid = await request(app).get('/analysis-schemas/bad%20version').set('X-API-Key', API_KEY);
     expect(invalid.status).toBe(400);
   });
 

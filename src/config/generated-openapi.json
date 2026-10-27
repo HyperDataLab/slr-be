@@ -11268,12 +11268,13 @@
         }
       }
     },
-    "/public/v1/repository/schemas/analysis": {
+    "/public/v1/repository/analysis-schemas": {
       "get": {
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/schemas/analysis",
+        "summary": "GET /analysis-schemas",
+        "description": "List analysis payload schema versions supported by the repository API. Requires analysis:read.",
         "security": [
           {
             "publicApiKey": []
@@ -11281,29 +11282,54 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
     },
-    "/public/v1/repository/schemas/analysis/{schemaVersion}": {
+    "/public/v1/repository/analysis-schemas/{schemaVersion}": {
       "get": {
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/schemas/analysis/{schemaVersion}",
+        "summary": "GET /analysis-schemas/{schemaVersion}",
+        "description": "Get the JSON Schema for one supported analysis version. Requires analysis:read.",
+        "parameters": [
+          {
+            "name": "schemaVersion",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11311,29 +11337,54 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
     },
-    "/public/v1/repository/schemas/analysis/{schemaVersion}/sample": {
+    "/public/v1/repository/analysis-schemas/{schemaVersion}/example": {
       "get": {
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/schemas/analysis/{schemaVersion}/sample",
+        "summary": "GET /analysis-schemas/{schemaVersion}/example",
+        "description": "Get a synthetic, non-sensitive example payload for one supported analysis version. Requires analysis:read.",
+        "parameters": [
+          {
+            "name": "schemaVersion",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11341,19 +11392,33 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
@@ -11363,7 +11428,53 @@
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/taxonomy",
+        "summary": "GET /taxonomy",
+        "description": "List the cached OpenAlex taxonomy. Requires repository:read.",
+        "parameters": [
+          {
+            "name": "level",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "domain",
+                "field",
+                "subfield",
+                "topic"
+              ]
+            }
+          },
+          {
+            "name": "parentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Optional OpenAlex parent ID or URL."
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "ID cursor returned as nextCursor; reuse with the same level and parent."
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11371,19 +11482,33 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
@@ -11393,7 +11518,26 @@
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/taxonomy/{level}/{taxonId}",
+        "summary": "GET /taxonomy/{level}/{taxonId}",
+        "description": "Get one cached taxonomy node. Requires repository:read.",
+        "parameters": [
+          {
+            "name": "level",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taxonId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11401,19 +11545,33 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
@@ -11423,7 +11581,46 @@
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/taxonomy/{level}/{taxonId}/children",
+        "summary": "GET /taxonomy/{level}/{taxonId}/children",
+        "description": "List direct children of a cached taxonomy node. Requires repository:read.",
+        "parameters": [
+          {
+            "name": "level",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taxonId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "ID cursor returned as nextCursor."
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11431,19 +11628,33 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
@@ -11453,7 +11664,171 @@
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/works",
+        "summary": "GET /works",
+        "description": "Search Works already stored in the repository. This endpoint does not search the public Internet. Requires repository:read.",
+        "parameters": [
+          {
+            "name": "domainId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "OpenAlex taxonomy ID or URL."
+            }
+          },
+          {
+            "name": "fieldId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "OpenAlex taxonomy ID or URL."
+            }
+          },
+          {
+            "name": "subfieldId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "OpenAlex taxonomy ID or URL."
+            }
+          },
+          {
+            "name": "topicId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "OpenAlex taxonomy ID or URL."
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Bibliographic substring search; not full-text search or ranked search."
+            }
+          },
+          {
+            "name": "doi",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "openAlexId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "OpenAlex Work ID or URL."
+            }
+          },
+          {
+            "name": "journal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Case-insensitive substring match against journal/venue name."
+            }
+          },
+          {
+            "name": "journalIssn",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Exact ISSN match after removing hyphens and whitespace; accepts 7 digits followed by a digit or X."
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "publicationType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "yearFrom",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 3000
+            }
+          },
+          {
+            "name": "yearTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 3000
+            }
+          },
+          {
+            "name": "hasPdf",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "hasFullText",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "hasAnalysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Opaque nextCursor from the previous page; tied to filters. Cursors do not expire and do not provide snapshot consistency."
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11461,19 +11836,33 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
@@ -11483,7 +11872,18 @@
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/works/{workId}",
+        "summary": "GET /works/{workId}",
+        "description": "Get canonical metadata, identifiers, classification, availability, and metadata provenance. Requires repository:read and resource access.",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11491,19 +11891,33 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
@@ -11513,7 +11927,30 @@
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/works/{workId}/analysis-runs",
+        "summary": "GET /works/{workId}/analysis-runs",
+        "description": "List recent READY analysis runs that have at least one readable artifact. Requires analysis:read and resource access.",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "description": "Recent READY runs only; there is no cursor."
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11521,19 +11958,33 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
@@ -11543,7 +11994,26 @@
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/works/{workId}/analysis-runs/{runId}",
+        "summary": "GET /works/{workId}/analysis-runs/{runId}",
+        "description": "Get one READY analysis run, review status, schema version, provenance, and readable artifact links. Requires analysis:read and resource access.",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11551,19 +12021,33 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
@@ -11573,7 +12057,34 @@
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/works/{workId}/analysis-runs/{runId}/artifacts/{artifactType}",
+        "summary": "GET /works/{workId}/analysis-runs/{runId}/artifacts/{artifactType}",
+        "description": "Download an analysis JSON, full-text Markdown, or source PDF attached to a readable run. Requires analysis:read, artifacts:download, and resource access.",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "artifactType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11581,19 +12092,33 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
@@ -11603,7 +12128,50 @@
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/works/{workId}/artifacts",
+        "summary": "GET /works/{workId}/artifacts",
+        "description": "List READY artifacts available to this client. Requires repository:read and resource access.",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "SOURCE_PDF",
+                "METADATA_SNAPSHOT",
+                "GROBID_TEI",
+                "FULLTEXT_MARKDOWN",
+                "STRUCTURED_SECTIONS",
+                "REFERENCES",
+                "TABLES",
+                "FIGURES",
+                "PAPER_ANALYSIS_JSON",
+                "FETCHER_FULLTEXT_MARKDOWN"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "description": "The service considers at most the 500 most recent artifact records before filtering."
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11611,19 +12179,33 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
@@ -11633,7 +12215,26 @@
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/works/{workId}/artifacts/{artifactId}",
+        "summary": "GET /works/{workId}/artifacts/{artifactId}",
+        "description": "Get an artifact manifest including version and checksum information. Requires repository:read and resource access.",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11641,19 +12242,33 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
@@ -11663,7 +12278,26 @@
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/works/{workId}/artifacts/{artifactId}/download",
+        "summary": "GET /works/{workId}/artifacts/{artifactId}/download",
+        "description": "Download an authorized artifact through the SLR API. Requires repository:read, artifacts:download, and resource access.",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11671,19 +12305,33 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }
@@ -11693,7 +12341,32 @@
         "tags": [
           "Research Repository"
         ],
-        "summary": "GET /public/v1/repository/works/{workId}/metadata",
+        "summary": "GET /works/{workId}/metadata",
+        "description": "Export canonical metadata as JSON, RIS, or BibTeX. Requires repository:read and resource access.",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "ris",
+                "bibtex"
+              ],
+              "default": "json"
+            }
+          }
+        ],
         "security": [
           {
             "publicApiKey": []
@@ -11701,19 +12374,33 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
           },
           "400": {
-            "description": "Bad request"
+            "description": "Invalid query, identifier, cursor, or format."
           },
           "401": {
-            "description": "Unauthorized"
+            "description": "Missing, invalid, inactive, or rotated API key."
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Required API scope is not granted."
           },
           "404": {
-            "description": "Not found"
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
           }
         }
       }

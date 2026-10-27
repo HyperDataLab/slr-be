@@ -131,30 +131,31 @@ router.get('/works/:workId/artifacts/:artifactId/download', requireRepositorySco
   } catch (error) { return next(error); }
 });
 
-router.get('/schemas/analysis', requireRepositoryScope('analysis:read'), (_req, res, next) => {
+router.get('/analysis-schemas', requireRepositoryScope('analysis:read'), (_req, res, next) => {
   try {
     const items = listAnalysisSchemas().map((entry) => ({
       schemaVersion: entry.schemaVersion,
+      source: 'SLR_PAPER_FETCHER',
       payloadSchemaVersions: entry.payloadSchemaVersions,
       description: entry.description,
       sampleKind: entry.sampleKind,
-      links: analysisSchemaLinks(entry.schemaVersion),
+      ...analysisSchemaLinks(entry.schemaVersion),
     }));
-    return res.status(200).json({ isSuccess: true, data: { items }, errors: null });
+    return res.status(200).json({ isSuccess: true, data: { items, defaultSchemaVersion: items[0]?.schemaVersion ?? null }, errors: null });
   } catch (error) { return next(error); }
 });
 
-router.get('/schemas/analysis/:schemaVersion', requireRepositoryScope('analysis:read'), (req, res, next) => {
+router.get('/analysis-schemas/:schemaVersion', requireRepositoryScope('analysis:read'), (req, res, next) => {
   try {
     const entry = lookupAnalysisSchema(req.params.schemaVersion);
-    return res.status(200).json({ isSuccess: true, data: { schemaVersion: entry.schemaVersion, jsonSchema: entry.schema }, errors: null });
+    return res.status(200).json({ isSuccess: true, data: entry.schema, errors: null });
   } catch (error) { return next(error); }
 });
 
-router.get('/schemas/analysis/:schemaVersion/sample', requireRepositoryScope('analysis:read'), (req, res, next) => {
+router.get('/analysis-schemas/:schemaVersion/example', requireRepositoryScope('analysis:read'), (req, res, next) => {
   try {
     const entry = lookupAnalysisSchema(req.params.schemaVersion);
-    return res.status(200).json({ isSuccess: true, data: { schemaVersion: entry.schemaVersion, sampleKind: entry.sampleKind, sample: entry.sample }, errors: null });
+    return res.status(200).json({ isSuccess: true, data: entry.sample, meta: { schemaVersion: entry.schemaVersion, sampleKind: entry.sampleKind }, errors: null });
   } catch (error) { return next(error); }
 });
 
@@ -190,8 +191,8 @@ router.get('/works/:workId/analysis-runs/:runId/artifacts/:artifactType', requir
 });
 
 function analysisSchemaLinks(schemaVersion: string) {
-  const base = `/api/public/v1/repository/schemas/analysis/${encodeURIComponent(schemaVersion)}`;
-  return { schema: base, sample: `${base}/sample` };
+  const base = `/api/public/v1/repository/analysis-schemas/${encodeURIComponent(schemaVersion)}`;
+  return { schemaUrl: base, exampleUrl: `${base}/example` };
 }
 
 function lookupAnalysisSchema(schemaVersion: string) {
@@ -209,6 +210,7 @@ function artifactManifest(workId: string, artifact: { artifactId: string; kind: 
     kind: artifact.kind,
     version: artifact.version,
     checksum: artifact.checksum,
+    checksumAlgorithm: artifact.checksum ? 'SHA-256' : null,
     contentType: artifact.contentType,
     sizeBytes: artifact.sizeBytes,
     status: artifact.status,

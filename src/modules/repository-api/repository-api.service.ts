@@ -49,6 +49,10 @@ function bibliographyText(metadata: CanonicalMetadata): string {
   ].filter(Boolean).join(' ').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
+function normalizeIssn(value: string): string {
+  return value.replace(/[^0-9x]/gi, '').toLowerCase();
+}
+
 function cursorFingerprint(query: WorkSearchQuery): string {
   const { cursor: _cursor, limit: _limit, ...filters } = query;
   return Buffer.from(JSON.stringify(filters)).toString('base64url');
@@ -248,6 +252,7 @@ export class RepositoryApiService {
       if (normalizeOpenAlexId(metadata.openAlexId || work.identifiers.openAlexId) !== requestedOpenAlexId) return false;
     }
     if (query.journal && !(metadata.journal || metadata.venue || '').toLowerCase().includes(query.journal.toLowerCase())) return false;
+    if (query.journalIssn && normalizeIssn(metadata.journalIssn || '') !== normalizeIssn(query.journalIssn)) return false;
     if (query.language && (metadata.language || '').toLowerCase() !== query.language.toLowerCase()) return false;
     if (query.publicationType && (metadata.publicationType || '').toLowerCase() !== query.publicationType.toLowerCase()) return false;
     if (query.yearFrom !== undefined && (metadata.publicationYear === undefined || metadata.publicationYear < query.yearFrom)) return false;
@@ -327,6 +332,7 @@ export class RepositoryApiService {
       contentType: artifact.contentType,
       sizeBytes: artifact.sizeBytes,
       checksum: artifact.checksum,
+      checksumAlgorithm: artifact.checksum ? 'SHA-256' : null,
       downloadUrl: `/api/public/v1/repository/works/${encodeURIComponent(artifact.workId)}/artifacts/${encodeURIComponent(artifact.artifactId)}/download`,
     };
   }

@@ -18,6 +18,8 @@ export const workSearchQuerySchema = z.object({
   doi: z.string().trim().min(1).max(300).optional(),
   openAlexId: z.string().trim().min(1).max(200).optional(),
   journal: z.string().trim().min(1).max(300).optional(),
+  journalIssn: z.string().trim().min(4).max(20)
+    .refine((value) => /^\d{7}[\dXx]$/.test(value.replace(/[-\s]/g, '')), 'ISSN must contain 8 characters').optional(),
   language: z.string().trim().min(1).max(30).optional(),
   publicationType: z.string().trim().min(1).max(100).optional(),
   yearFrom: z.coerce.number().int().min(1000).max(3000).optional(),
