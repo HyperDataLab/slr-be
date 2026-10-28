@@ -11423,6 +11423,161 @@
         }
       }
     },
+    "/public/v1/repository/artifact-schemas": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /artifact-schemas",
+        "description": "Read-only Research Repository API endpoint. Requires X-API-Key and the scope indicated for the operation.",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/public/v1/repository/artifact-schemas/{schemaVersion}": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /artifact-schemas/{schemaVersion}",
+        "description": "Read-only Research Repository API endpoint. Requires X-API-Key and the scope indicated for the operation.",
+        "parameters": [
+          {
+            "name": "schemaVersion",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/public/v1/repository/artifact-schemas/{schemaVersion}/example": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /artifact-schemas/{schemaVersion}/example",
+        "description": "Read-only Research Repository API endpoint. Requires X-API-Key and the scope indicated for the operation.",
+        "parameters": [
+          {
+            "name": "schemaVersion",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
     "/public/v1/repository/taxonomy": {
       "get": {
         "tags": [

@@ -91,6 +91,17 @@ export class GrobidService {
     }
   }
 
+  /** GROBID server version for provenance, or null when it cannot be read. Never throws. */
+  async getVersion(): Promise<string | null> {
+    try {
+      const response = await axios.get<{ version?: unknown }>(`${this.baseUrl}/api/version`, { timeout: 5000, validateStatus: () => true });
+      const version = response.status === 200 ? response.data?.version : undefined;
+      return typeof version === 'string' && version.trim() ? version.trim() : null;
+    } catch {
+      return null;
+    }
+  }
+
   async processHeader(pdfBuffer: Buffer): Promise<ParsedGrobidHeader | null> {
     try {
       const formData = new FormData();

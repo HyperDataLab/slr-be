@@ -43,12 +43,19 @@ function sanitize(value: string): string {
 
 const singleLine = (value: string): string => sanitize(value.replace(/[\r\n]+/g, ' ').trim());
 
-function renderSection(section: TeiSection, lines: string[]): void {
+/** The exact Markdown heading line renderSection emits, or undefined when the section has no title. */
+export function sectionHeadingLine(section: TeiSection): string | undefined {
   const title = [section.number, section.heading].filter(Boolean).join(' ');
-  if (title) {
-    lines.push(`${'#'.repeat(Math.min(6, 2 + section.level))} ${singleLine(title)}`, '');
-  }
-  for (const paragraph of section.paragraphs) lines.push(sanitize(paragraph), '');
+  return title ? `${'#'.repeat(Math.min(6, 2 + section.level))} ${singleLine(title)}` : undefined;
+}
+
+/** The exact Markdown line renderSection emits for one paragraph. */
+export const paragraphMarkdownLine = (paragraph: string): string => sanitize(paragraph);
+
+function renderSection(section: TeiSection, lines: string[]): void {
+  const heading = sectionHeadingLine(section);
+  if (heading) lines.push(heading, '');
+  for (const paragraph of section.paragraphs) lines.push(paragraphMarkdownLine(paragraph), '');
 }
 
 function figureLabel(figure: TeiFigure, index: number): string {

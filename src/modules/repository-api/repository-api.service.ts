@@ -8,6 +8,7 @@ import { paperArtifactDeliveryUrl } from '../papers/paper-assets.js';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 import { normalizeDoi, normalizeOpenAlexId } from '../research-repository/research-repository.service.js';
 import type { RepositoryApiClient } from './repository-api.auth.js';
+import { buildArtifactManifest } from './repository-api.manifest.js';
 import { canReadArtifact, canReadWork } from './repository-api.access.js';
 import type { TaxonomyQuery, WorkSearchQuery } from './repository-api.schemas.js';
 
@@ -324,17 +325,7 @@ export class RepositoryApiService {
   }
 
   private analysisArtifactSummary(artifact: ArtifactRecord | undefined) {
-    if (!artifact) return null;
-    return {
-      artifactId: artifact.artifactId,
-      kind: artifact.kind,
-      version: artifact.version,
-      contentType: artifact.contentType,
-      sizeBytes: artifact.sizeBytes,
-      checksum: artifact.checksum,
-      checksumAlgorithm: artifact.checksum ? 'SHA-256' : null,
-      downloadUrl: `/api/public/v1/repository/works/${encodeURIComponent(artifact.workId)}/artifacts/${encodeURIComponent(artifact.artifactId)}/download`,
-    };
+    return artifact ? buildArtifactManifest(artifact.workId, artifact) : null;
   }
 
   private safeFileBaseName(value: string): string {

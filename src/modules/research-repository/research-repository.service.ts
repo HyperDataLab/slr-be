@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
-import { canonicalMetadataSchema, type ArtifactKind, type ArtifactRecord, type CanonicalMetadata, type DocumentStructureRecord, type ResearchWorkRecord } from './repository.types.js';
+import { canonicalMetadataSchema, type ArtifactKind, type ArtifactProvenance, type ArtifactRecord, type CanonicalMetadata, type DocumentStructureRecord, type ResearchWorkRecord } from './repository.types.js';
 import { buildRepositoryStorageLocation } from './repository-storage-location.js';
 
 const nowIso = () => new Date().toISOString();
@@ -151,7 +151,7 @@ export class ResearchRepositoryService {
   async registerArtifact(input: {
     workId: string; kind: ArtifactKind; publicId: string; contentType: string; artifactId?: string; version?: number; checksum?: string | null;
     sizeBytes?: number | null; status?: ArtifactRecord['status']; sourceArtifactId?: string | null; processingRunId?: string | null;
-    projectId?: string; deliveryType?: string; resourceType?: 'raw' | 'image' | 'video';
+    projectId?: string; deliveryType?: string; resourceType?: 'raw' | 'image' | 'video'; provenance?: ArtifactProvenance;
   }): Promise<string> {
     const artifactId = input.artifactId || `artifact_${hash(`${input.workId}:${input.kind}:${input.publicId}`).slice(0, 40)}`;
     const workRef = this.firestore.collection('researchWorks').doc(input.workId);
@@ -170,6 +170,7 @@ export class ResearchRepositoryService {
         resourceType: input.resourceType || 'raw', deliveryType: input.deliveryType || 'upload', sizeBytes: input.sizeBytes ?? null,
         status: input.status || 'READY', sourceArtifactId: input.sourceArtifactId || null, processingRunId: input.processingRunId || null,
         schemaVersion: 2, accessPolicy: { visibility: existing.data()?.accessPolicy?.visibility === 'RESTRICTED' ? 'RESTRICTED' : 'SYSTEM_WIDE', allowedProjectIds }, createdAt: existing.data()?.createdAt || now, updatedAt: now,
+        ...(input.provenance ? { provenance: input.provenance } : {}),
       };
       tx.set(artifactRef, record, { merge: true });
       const patch: Record<string, unknown> = { updatedAt: now };

@@ -8,7 +8,7 @@ import { DeduplicationService } from '../deduplication/deduplication.service.js'
 import { PdfProcessingError } from '../grobid/grobid.errors.js';
 import { GrobidService } from '../grobid/grobid.service.js';
 import { assertPdfBuffer } from '../grobid/pdf-validation.js';
-import { parseTei, type TeiDocument } from '../grobid/tei-parser.js';
+import { parseTei, TEI_PARSER_VERSION, type TeiDocument } from '../grobid/tei-parser.js';
 import {
   bibliographyPatch, hydratePaper, paperBibliography, uploadProcessedPaperMarkdown,
   type PaperAsset, type PaperBibliography,
@@ -16,6 +16,8 @@ import {
 import { buildFullTextInfo, renderPaperMarkdown } from '../papers/paper-markdown.js';
 import type { Paper } from '../papers/papers.types.js';
 import { researchRepository } from '../research-repository/research-repository.service.js';
+import type { ArtifactProvenance } from '../research-repository/repository.types.js';
+import { buildStructuredSections } from '../structured-sections/structured-sections.builder.js';
 import { researchWorkProcessingFolder } from '../papers/paper-storage-paths.js';
 import { downloadPaperPdf, PDF_DOWNLOAD_TIMEOUT_MS } from './pdf-download.js';
 import {
@@ -49,6 +51,24 @@ function splitPublicId(publicId: string): { folder: string; baseName: string } {
   const slash = publicId.lastIndexOf('/');
   const file = slash >= 0 ? publicId.slice(slash + 1) : publicId;
   return { folder: slash >= 0 ? publicId.slice(0, slash) : '', baseName: file.replace(/\.pdf$/i, '') };
+}
+
+/**
+ * What is stored as the Work source's `originalMetadata`: the bibliographic header of the TEI only.
+ * The parsed body holds tables as string[][], which Firestore rejects (nested arrays), and whole paragraphs
+ * that can push the document past its size limit. The full text stays in the TEI and Markdown artifacts.
+ */
+export function teiSourceMetadata(doc: TeiDocument) {
+  return {
+    title: doc.title ?? null,
+    authors: doc.authors,
+    abstract: doc.abstract ?? null,
+    keywords: doc.keywords,
+    doi: doc.doi ?? null,
+    year: doc.year ?? null,
+    journal: doc.journal ?? null,
+    counts: { sections: doc.sections.length, backSections: doc.backSections.length, references: doc.references.length, figures: doc.figures.length },
+  };
 }
 
 /** Fill-only merge of GROBID metadata into the existing bibliography. */
@@ -256,6 +276,46 @@ export class PdfProcessingWorker {
     };
   }
 
+  /** Best-effort GROBID version for provenance; a failure here must never fail the job. */
+  private async grobidVersion(): Promise<string | null> {
+    try {
+      return await this.grobid.getVersion();
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Publishes the STRUCTURED_SECTIONS artifact next to the Markdown and TEI of the same run. It is derived
+   * data, so any failure is logged and the PDF job still completes; the backfill script can add it later.
+   */
+  private async publishStructuredSections(input: {
+    job: PdfProcessingJob; workId: string; folder: string; processingRunId: string; doc: TeiDocument; markdown: string;
+    teiArtifactId: string; markdownArtifactId: string;
+  }): Promise<void> {
+    try {
+      const sections = buildStructuredSections(input.doc, input.markdown, {
+        workId: input.workId, teiArtifactId: input.teiArtifactId, markdownArtifactId: input.markdownArtifactId,
+      });
+      const content = Buffer.from(JSON.stringify(sections), 'utf8');
+      const uploaded = await uploadToCloudinary(content, {
+        folder: input.folder, public_id: 'structured-sections', format: 'json', resource_type: 'raw', type: 'authenticated', overwrite: false,
+      });
+      await researchRepository.registerArtifact({
+        workId: input.workId, kind: 'STRUCTURED_SECTIONS', artifactId: `sections_${input.job.claimToken}`,
+        publicId: uploaded.public_id, contentType: 'application/json', sourceArtifactId: input.teiArtifactId,
+        processingRunId: input.processingRunId, checksum: createHash('sha256').update(content).digest('hex'), sizeBytes: content.byteLength,
+        projectId: input.job.projectId, deliveryType: 'authenticated',
+        provenance: {
+          producer: { type: 'SYSTEM_DERIVED', name: 'slr-tei-parser', version: TEI_PARSER_VERSION, model: null, promptVersions: null },
+          parserVersion: TEI_PARSER_VERSION,
+        },
+      });
+    } catch (error) {
+      logger.warn({ err: error, jobId: input.job.id, workId: input.workId }, 'Structured sections were not published');
+    }
+  }
+
   async processJob(jobId: string): Promise<void> {
     const claim = await this.claim(jobId);
     if (claim.kind === 'skipped') return;
@@ -301,7 +361,7 @@ export class PdfProcessingWorker {
       const resolved = await researchRepository.resolveOrCreateWork({
         metadata: { title: merged.title, normalizedTitle: merged.normalizedTitle, abstract: merged.abstract, authors: merged.authors, doi: merged.doi, normalizedDoi: merged.normalizedDoi, publicationYear: merged.year, venue: merged.journal },
         identifier: { doi: merged.normalizedDoi },
-        source: { provider: 'GROBID', externalId: job.id, originalMetadata: doc, priority: 80 },
+        source: { provider: 'GROBID', externalId: job.id, originalMetadata: teiSourceMetadata(doc), priority: 80 },
         projectId: job.projectId,
         internalIdentity: `${job.projectId}:${job.paperId}`,
       });
@@ -325,17 +385,27 @@ export class PdfProcessingWorker {
       });
       const pdfArtifact = (await researchRepository.listArtifactsForProject(resolved.workId, job.projectId))
         .find((artifact) => artifact.publicId === job.pdfPublicId);
+      const grobidVersion = await this.grobidVersion();
+      const grobidProvenance: ArtifactProvenance = {
+        producer: { type: 'GROBID', name: 'GROBID', version: grobidVersion, model: null, promptVersions: null },
+        parserVersion: TEI_PARSER_VERSION,
+      };
+      const markdownArtifactId = `fulltext_${job.claimToken}`;
+      const teiArtifactId = `tei_${job.claimToken}`;
       await researchRepository.registerArtifact({
-        workId: resolved.workId, kind: 'FULLTEXT_MARKDOWN', artifactId: `fulltext_${job.claimToken}`,
+        workId: resolved.workId, kind: 'FULLTEXT_MARKDOWN', artifactId: markdownArtifactId,
         publicId: metadataFile.publicId, contentType: 'text/markdown', sourceArtifactId: pdfArtifact?.artifactId || null,
         processingRunId, checksum: metadataFile.checksum, sizeBytes: Buffer.byteLength(markdown), projectId: job.projectId,
-        deliveryType: metadataFile.deliveryType,
+        deliveryType: metadataFile.deliveryType, provenance: grobidProvenance,
       });
       await researchRepository.registerArtifact({
-        workId: resolved.workId, kind: 'GROBID_TEI', artifactId: `tei_${job.claimToken}`,
+        workId: resolved.workId, kind: 'GROBID_TEI', artifactId: teiArtifactId,
         publicId: teiUpload.public_id, contentType: 'application/tei+xml', sourceArtifactId: pdfArtifact?.artifactId || null,
         processingRunId, checksum: createHash('sha256').update(tei).digest('hex'), sizeBytes: Buffer.byteLength(tei), projectId: job.projectId,
-        deliveryType: 'authenticated',
+        deliveryType: 'authenticated', provenance: grobidProvenance,
+      });
+      await this.publishStructuredSections({
+        job, workId: resolved.workId, folder, processingRunId, doc, markdown, teiArtifactId, markdownArtifactId,
       });
       let updated = false;
       try {

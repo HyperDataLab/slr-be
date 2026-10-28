@@ -48,6 +48,21 @@ export interface ResearchWorkRecord {
   updatedAt: string;
 }
 
+export type ArtifactProducerType = 'USER_UPLOAD' | 'GROBID' | 'PAPER_FETCHER' | 'SYSTEM_DERIVED' | 'UNKNOWN';
+
+/** Who or what produced an artifact. Recorded when the artifact is registered; absent on older artifacts. */
+export interface ArtifactProvenance {
+  producer: {
+    type: ArtifactProducerType;
+    name: string | null;
+    version: string | null;
+    provider?: string | null;
+    model: string | null;
+    promptVersions: Record<string, unknown> | null;
+  };
+  parserVersion: string | null;
+}
+
 export interface ArtifactRecord {
   artifactId: string;
   workId: string;
@@ -65,6 +80,7 @@ export interface ArtifactRecord {
   processingRunId: string | null;
   schemaVersion: number;
   accessPolicy: { visibility: 'SYSTEM_WIDE' | 'PROJECT_SCOPED' | 'RESTRICTED'; allowedProjectIds: string[] };
+  provenance?: ArtifactProvenance;
   createdAt: string;
   updatedAt: string;
 }
