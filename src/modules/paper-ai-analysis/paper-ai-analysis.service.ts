@@ -12,17 +12,26 @@ import { validateA3Schema } from '../slr-artifacts/slr-artifacts.a3.validation.j
 import { locateEvidence } from './paper-ai-analysis.evidence.js';
 import { buildCrossPaperRelationAif, type CrossPaperEvidenceReference, validateAifEdgeSemantics } from './paper-ai-analysis.aif.js';
 import {
+  CrossPaperRelationReviewInputSchema,
   CrossPaperRelationOutputSchema,
+  PaperAnalysisReviewInputSchema,
+  PaperAifEdgeReviewInputSchema,
+  PaperEvidenceReviewInputSchema,
   PAPER_AI_ANALYSIS_COLLECTION,
   PAPER_AI_ANALYSIS_SCHEMA_VERSION,
   PaperAiModelOutputSchema,
   type CrossPaperAnalysisResult,
   type CrossPaperRelation,
+  type EvidenceHumanReview,
   type LocatedAiComponent,
   type LocatedAiEvidence,
+  type PaperAnalysisReviewInput,
+  type PaperAifEdgeReviewInput,
   type PaperAiAnalysisListItem,
   type PaperAiAnalysisResult,
   type PaperAiContentLevel,
+  type PaperEvidenceReviewInput,
+  type CrossPaperRelationReviewInput,
 } from './paper-ai-analysis.types.js';
 import { paperSourceRevision } from './paper-ai-analysis.queue.js';
 
@@ -39,6 +48,102 @@ const analysisRef = (projectId: string, paperId: string) => paperRef(projectId, 
 const crossAnalysisRef = (projectId: string) => projectRef(projectId).collection('paperAiCrossAnalyses').doc('current');
 const isRecord = (value: unknown): value is Data => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const asText = (value: unknown) => typeof value === 'string' ? value : '';
+
+function evidenceEntries(result: PaperAiAnalysisResult): Array<{ path: string; evidence: LocatedAiEvidence }> {
+  const entries: Array<{ path: string; evidence: LocatedAiEvidence }> = [];
+  for (const [section, value] of Object.entries(result.imrad)) {
+    value.evidence.forEach((evidence, index) => entries.push({ path: `imrad.${section}.evidence[${index}]`, evidence }));
+  }
+  result.toulmin_arguments.forEach((argument, argumentIndex) => {
+    const add = (component: string, evidence: LocatedAiEvidence[]) => evidence.forEach((item, index) => entries.push({
+      path: `arguments[${argumentIndex}].${component}.evidence[${index}]`, evidence: item,
+    }));
+    add('claim', argument.claim.evidence);
+    argument.grounds.forEach((ground, groundIndex) => add(`grounds[${groundIndex}]`, ground.evidence));
+    if (argument.warrant) add('warrant', argument.warrant.evidence);
+    if (argument.backing) add('backing', argument.backing.evidence);
+    if (argument.rebuttal) add('rebuttal', argument.rebuttal.evidence);
+  });
+  return entries;
+}
+
+function pathValue(root: unknown, path: string): unknown {
+  const parts = path.match(/[A-Za-z_]+|\d+/g) ?? [];
+  let current: unknown = root;
+  for (const part of parts) {
+    if (Array.isArray(current) && /^\d+$/.test(part)) current = current[Number(part)];
+    else if (isRecord(current)) current = current[part];
+    else return undefined;
+  }
+  return current;
+}
+
+function edgeReview(edge: unknown): Data | null {
+  if (!isRecord(edge) || !isRecord(edge.extensions) || !isRecord(edge.extensions.human_review)) return null;
+  return edge.extensions.human_review;
+}
+
+function applyPaperReviewSummary(result: PaperAiAnalysisResult, review: Partial<NonNullable<PaperAiAnalysisResult['human_review']>> & { decision?: NonNullable<PaperAiAnalysisResult['human_review']>['decision'] } = {}) {
+  const evidence = evidenceEntries(result);
+  const evidenceReviewedCount = evidence.filter(({ evidence: item }) => ['VERIFIED', 'CORRECTED', 'REJECTED'].includes(item.human_review?.decision ?? '')).length;
+  const edgeCount = result.aif_graph.edges.length;
+  const edgeReviewedCount = result.aif_graph.edges.filter((edge) => ['VERIFIED', 'REJECTED'].includes(asText(edgeReview(edge)?.decision))).length;
+  result.human_review = {
+    ...(result.human_review ?? {}),
+    ...review,
+    decision: review.decision ?? result.human_review?.decision ?? 'UNREVIEWED',
+    evidence_reviewed_count: evidenceReviewedCount,
+    evidence_count: evidence.length,
+    edge_reviewed_count: edgeReviewedCount,
+    edge_count: edgeCount,
+  };
+  return result.human_review;
+}
+
+function relationId(relation: Pick<CrossPaperRelation, 'source_paper_id' | 'source_node_id' | 'target_paper_id' | 'target_node_id' | 'relation'>): string {
+  return createHash('sha256').update([
+    relation.source_paper_id, relation.source_node_id, relation.target_paper_id, relation.target_node_id, relation.relation,
+  ].join(':')).digest('hex').slice(0, 32);
+}
+
+function applyCrossPaperReviewSummary(result: CrossPaperAnalysisResult) {
+  const claimNodes = result.aif_graph.nodes.filter((node) => isRecord(node) && node.type === 'I');
+  const nodes: Array<Record<string, unknown>> = [...claimNodes];
+  const edges: Array<Record<string, unknown>> = [];
+  let schemeNumber = 0;
+  for (const relation of result.relations) {
+    const id = relation.relation_id || relationId(relation);
+    relation.relation_id = id;
+    const humanReview = relation.human_review;
+    relation.effective_relation = humanReview?.corrected_relation ?? relation.relation;
+    relation.effective_rationale = humanReview?.corrected_rationale ?? relation.rationale;
+    if (humanReview?.decision === 'REJECTED') continue;
+    const graph = buildCrossPaperRelationAif({
+      relation: relation.effective_relation,
+      sourceNodeId: relation.source_node_id,
+      targetNodeId: relation.target_node_id,
+      schemeNodeId: `S${++schemeNumber}`,
+      firstEdgeNumber: edges.length + 1,
+      rationale: relation.effective_rationale,
+      sourceEvidence: relation.source_evidence ?? [],
+      targetEvidence: relation.target_evidence ?? [],
+    });
+    const schemeExtensions: Data = { ...graph.scheme.extensions, relation_id: id };
+    if (humanReview) schemeExtensions.human_review = humanReview;
+    graph.scheme.extensions = schemeExtensions as typeof graph.scheme.extensions;
+    nodes.push(graph.scheme);
+    edges.push(...graph.edges.map((edge) => ({
+      ...edge,
+      extensions: { relation_id: id, ...(humanReview ? { human_review: humanReview } : {}) },
+    })));
+  }
+  result.aif_graph = { ...result.aif_graph, nodes, edges };
+  result.human_review = {
+    reviewed_count: result.relations.filter((relation) => relation.human_review?.decision).length,
+    relation_count: result.relations.length,
+  };
+  return result;
+}
 
 interface PaperSource {
   paper: Paper;
@@ -135,8 +240,16 @@ function locateComponent(component: { text: string; evidence: Array<{ text: stri
   return { text: component.text, evidence: component.evidence.map((item) => locateEvidence(item, sourceText)) };
 }
 
+function hasHumanAcceptedQuote(item: LocatedAiEvidence): boolean {
+  return item.quote_is_exact || item.human_review?.decision === 'VERIFIED' || item.human_review?.decision === 'CORRECTED';
+}
+
+function effectiveEvidenceQuote(item: LocatedAiEvidence): string {
+  return item.human_review?.decision === 'CORRECTED' ? item.human_review.corrected_quote ?? item.quote : item.quote;
+}
+
 function provenanceFor(component: LocatedAiComponent, paperId: string, sourceAssetId: string | null) {
-  const evidence = component.evidence.filter((item) => item.quote_is_exact).map((item) => ({
+  const evidence = component.evidence.filter(hasHumanAcceptedQuote).map((item) => ({
     source_type: 'paper',
     study_id: paperId,
     ...(sourceAssetId ? { document_id: sourceAssetId } : {}),
@@ -146,7 +259,7 @@ function provenanceFor(component: LocatedAiComponent, paperId: string, sourceAss
       ...(item.source_location.char_start !== undefined ? { char_start: item.source_location.char_start } : {}),
       ...(item.source_location.char_end !== undefined ? { char_end: item.source_location.char_end } : {}),
     },
-    source_quote: item.quote,
+    source_quote: effectiveEvidenceQuote(item),
   }));
   return [{ source_type: 'model' }, ...evidence];
 }
@@ -176,7 +289,7 @@ export function buildPaperAifGraph(
   const nextInformation = () => `I${++informationId}`;
   const nextScheme = () => `S${++schemeId}`;
   const connect = (source: string, target: string, role: string) => edges.push({ edge_id: `E${edges.length + 1}`, source, target, role });
-  const hasSourceEvidence = (component: LocatedAiComponent) => component.evidence.some((item) => item.quote_is_exact);
+  const hasSourceEvidence = (component: LocatedAiComponent) => component.evidence.some(hasHumanAcceptedQuote);
 
   for (const argument of args) {
     const claimId = nextInformation();
@@ -262,6 +375,11 @@ export class PaperAiAnalysisService {
         analysis_updated_at: typeof summary.updatedAt === 'string' ? summary.updatedAt : null,
         error: error ? { code: asText(error.code), message: asText(error.message) } : null,
         argument_count: Number(summary.argumentCount || 0),
+        human_review_status: (typeof summary.humanReviewStatus === 'string' ? summary.humanReviewStatus : (summary.status === 'COMPLETED' ? 'UNREVIEWED' : undefined)) as PaperAiAnalysisListItem['human_review_status'],
+        evidence_reviewed_count: Number(summary.evidenceReviewedCount || 0),
+        evidence_count: Number(summary.evidenceCount || 0),
+        edge_reviewed_count: Number(summary.edgeReviewedCount || 0),
+        edge_count: Number(summary.edgeCount || 0),
       };
     }).sort((left, right) => left.title.localeCompare(right.title));
   }
@@ -274,15 +392,146 @@ export class PaperAiAnalysisService {
       analysisRef(projectId, paperId).get(),
     ]);
     const data = (analysis.data() ?? {}) as Data;
+    const result = isRecord(data.result) ? data.result as unknown as PaperAiAnalysisResult : null;
+    if (result) applyPaperReviewSummary(result);
     return {
       paper_id: paperId,
       title: paper.title || 'Untitled paper',
       status: String(data.status || 'NOT_STARTED'),
       source_revision: typeof data.sourceRevision === 'string' ? data.sourceRevision : null,
       updated_at: typeof data.updatedAt === 'string' ? data.updatedAt : null,
+      pdf_url: paper.pdfUrl ?? null,
       error: isRecord(data.error) ? data.error : null,
-      result: isRecord(data.result) ? data.result as unknown as PaperAiAnalysisResult : null,
+      result,
     };
+  }
+
+  async reviewPaperEvidence(projectId: string, paperId: string, userId: string, input: PaperEvidenceReviewInput) {
+    const ref = analysisRef(projectId, paperId);
+    const sourceRef = paperRef(projectId, paperId);
+    const crossRef = crossAnalysisRef(projectId);
+    const now = new Date().toISOString();
+    return db.runTransaction(async (transaction) => {
+      const [analysisSnapshot, paperSnapshot, crossSnapshot] = await Promise.all([
+        transaction.get(ref), transaction.get(sourceRef),
+        input.decision === 'CORRECTED' || input.decision === 'REJECTED' ? transaction.get(crossRef) : Promise.resolve(null),
+      ]);
+      const result = this.requireCurrentPaperResult(analysisSnapshot, paperSnapshot, input.analysis_id);
+      const nextResult = structuredClone(result);
+      const evidence = pathValue(nextResult, input.evidence_path);
+      if (!isRecord(evidence) || typeof evidence.quote !== 'string') {
+        throw new NotFoundError('The source quotation no longer exists in this analysis', 'PAPER_AI_EVIDENCE_NOT_FOUND');
+      }
+      const previous = isRecord(evidence.human_review) ? evidence.human_review : {};
+      const humanReview: EvidenceHumanReview = {
+        ...previous,
+        decision: input.decision,
+        reviewed_by: userId,
+        reviewed_at: now,
+        ...(input.note ? { note: input.note } : {}),
+        ...(input.decision === 'CORRECTED' && input.corrected_quote ? { corrected_quote: input.corrected_quote } : {}),
+        ...(input.source_location ? { source_location: input.source_location } : {}),
+      };
+      evidence.human_review = humanReview;
+      // Quote decisions change which source spans support the generated AIF graph.
+      // Rebuild it from the preserved AI structure so corrected/rejected evidence
+      // cannot silently leave stale provenance or previously approved edges.
+      nextResult.aif_graph = buildPaperAifGraph(
+        paperId, nextResult.paper_title, nextResult.source.source_revision,
+        nextResult.source.source_asset_id, nextResult.toulmin_arguments, nextResult.limitations,
+      );
+      const currentReview = applyPaperReviewSummary(nextResult, {
+        decision: 'IN_REVIEW', reviewed_by: userId, reviewed_at: now,
+      });
+      transaction.set(ref, { result: nextResult, updatedAt: now }, { merge: true });
+      transaction.set(sourceRef, { aiPaperAnalysis: {
+        humanReviewStatus: currentReview.decision,
+        evidenceReviewedCount: currentReview.evidence_reviewed_count,
+        evidenceCount: currentReview.evidence_count,
+        edgeReviewedCount: currentReview.edge_reviewed_count,
+        edgeCount: currentReview.edge_count,
+      } }, { merge: true });
+      if (input.decision === 'CORRECTED' || input.decision === 'REJECTED') {
+        if (crossSnapshot?.exists) transaction.set(crossRef, { status: 'STALE', updatedAt: now }, { merge: true });
+      }
+      return nextResult;
+    });
+  }
+
+  async reviewPaperAifEdge(projectId: string, paperId: string, userId: string, input: PaperAifEdgeReviewInput) {
+    const ref = analysisRef(projectId, paperId);
+    const sourceRef = paperRef(projectId, paperId);
+    const now = new Date().toISOString();
+    return db.runTransaction(async (transaction) => {
+      const [analysisSnapshot, paperSnapshot] = await Promise.all([transaction.get(ref), transaction.get(sourceRef)]);
+      const result = this.requireCurrentPaperResult(analysisSnapshot, paperSnapshot, input.analysis_id);
+      const nextResult = structuredClone(result);
+      const edge = nextResult.aif_graph.edges.find((candidate) => candidate.edge_id === input.edge_id);
+      if (!edge) throw new NotFoundError('AIF edge not found in this analysis', 'PAPER_AI_EDGE_NOT_FOUND');
+      edge.extensions = {
+        ...(isRecord(edge.extensions) ? edge.extensions : {}),
+        human_review: { decision: input.decision, reviewed_by: userId, reviewed_at: now, ...(input.note ? { note: input.note } : {}) },
+      };
+      const currentReview = applyPaperReviewSummary(nextResult, {
+        decision: 'IN_REVIEW', reviewed_by: userId, reviewed_at: now,
+      });
+      transaction.set(ref, { result: nextResult, updatedAt: now }, { merge: true });
+      transaction.set(sourceRef, { aiPaperAnalysis: {
+        humanReviewStatus: currentReview.decision,
+        evidenceReviewedCount: currentReview.evidence_reviewed_count,
+        evidenceCount: currentReview.evidence_count,
+        edgeReviewedCount: currentReview.edge_reviewed_count,
+        edgeCount: currentReview.edge_count,
+      } }, { merge: true });
+      return nextResult;
+    });
+  }
+
+  async reviewPaperAnalysis(projectId: string, paperId: string, userId: string, input: PaperAnalysisReviewInput) {
+    const ref = analysisRef(projectId, paperId);
+    const sourceRef = paperRef(projectId, paperId);
+    const now = new Date().toISOString();
+    return db.runTransaction(async (transaction) => {
+      const [analysisSnapshot, paperSnapshot] = await Promise.all([transaction.get(ref), transaction.get(sourceRef)]);
+      const result = this.requireCurrentPaperResult(analysisSnapshot, paperSnapshot, input.analysis_id);
+      const nextResult = structuredClone(result);
+      const summary = applyPaperReviewSummary(nextResult);
+      const allEvidenceAccepted = evidenceEntries(nextResult).every(({ evidence }) => ['VERIFIED', 'CORRECTED'].includes(evidence.human_review?.decision ?? ''));
+      const allEdgesAccepted = nextResult.aif_graph.edges.every((edge) => asText(edgeReview(edge)?.decision) === 'VERIFIED');
+      if (input.decision === 'VERIFIED' && (!allEvidenceAccepted || !allEdgesAccepted)) {
+        throw new ConflictError('Verify or correct every quotation and verify every AIF edge before marking the analysis verified', 'PAPER_AI_REVIEW_INCOMPLETE');
+      }
+      if (input.decision === 'VERIFIED' && summary.evidence_reviewed_count !== summary.evidence_count) {
+        throw new ConflictError('Every source quotation needs an individual review before verifying the analysis', 'PAPER_AI_REVIEW_INCOMPLETE');
+      }
+      nextResult.human_review = {
+        ...summary,
+        decision: input.decision,
+        reviewed_by: userId,
+        reviewed_at: now,
+        ...(input.note ? { note: input.note } : {}),
+      };
+      transaction.set(ref, { result: nextResult, updatedAt: now }, { merge: true });
+      transaction.set(sourceRef, { aiPaperAnalysis: {
+        humanReviewStatus: input.decision,
+        evidenceReviewedCount: summary.evidence_reviewed_count,
+        evidenceCount: summary.evidence_count,
+        edgeReviewedCount: summary.edge_reviewed_count,
+        edgeCount: summary.edge_count,
+      } }, { merge: true });
+      return nextResult;
+    });
+  }
+
+  private requireCurrentPaperResult(analysisSnapshot: FirebaseFirestore.DocumentSnapshot, paperSnapshot: FirebaseFirestore.DocumentSnapshot, analysisId: string): PaperAiAnalysisResult {
+    if (!paperSnapshot.exists) throw new NotFoundError('Paper not found', 'PAPER_NOT_FOUND');
+    const data = (analysisSnapshot.data() ?? {}) as Data;
+    const result = isRecord(data.result) ? data.result as unknown as PaperAiAnalysisResult : null;
+    if (data.status !== 'COMPLETED' || !result) throw new ConflictError('A completed paper analysis is required before review', 'PAPER_AI_ANALYSIS_NOT_READY');
+    if (result.source.analyzed_at !== analysisId || result.source.source_revision !== paperSourceRevision(paperSnapshot.data() ?? {})) {
+      throw new ConflictError('The paper analysis changed; reload it before saving a review', 'PAPER_AI_ANALYSIS_STALE');
+    }
+    return result;
   }
 
   async generatePaper(projectId: string, paperId: string): Promise<PaperAiAnalysisResult> {
@@ -300,6 +549,15 @@ export class PaperAiAnalysisService {
       }
       if (error instanceof LlmError && error.code === 'AI_INVALID_OUTPUT') {
         throw new AppError('AI paper analysis response was not valid JSON', 502, 'PAPER_AI_INVALID_JSON');
+      }
+      logger.warn({
+        provider: env.AI_PROVIDER,
+        model: this.llm.model,
+        errorCode: error instanceof LlmError ? error.code : 'UNEXPECTED_PROVIDER_ERROR',
+        providerStatus: error instanceof LlmError ? error.status : undefined,
+      }, 'AI paper analysis provider request failed');
+      if (error instanceof LlmError && error.status === 429) {
+        throw unavailable('The AI provider rate limit was reached; retry after its quota window resets', 'PAPER_AI_RATE_LIMITED');
       }
       throw unavailable('AI paper analysis provider is temporarily unavailable', 'PAPER_AI_PROVIDER_FAILED');
     }
@@ -358,7 +616,7 @@ export class PaperAiAnalysisService {
     }
     quoteIssues.push(...validateAifEdgeSemantics(aifGraph.nodes, aifGraph.edges));
 
-    return {
+    const result: PaperAiAnalysisResult = {
       schema_version: PAPER_AI_ANALYSIS_SCHEMA_VERSION,
       project_id: projectId,
       paper_id: paperId,
@@ -387,6 +645,8 @@ export class PaperAiAnalysisService {
         issues: quoteIssues,
       },
     };
+    applyPaperReviewSummary(result, { decision: 'UNREVIEWED' });
+    return result;
   }
 
   async getCrossPaperAnalysis(projectId: string) {
@@ -398,7 +658,40 @@ export class PaperAiAnalysisService {
       status = 'STALE';
       await snapshot.ref.update({ status, updatedAt: new Date().toISOString(), generationLeaseUntilMs: MAX_INACTIVE_LEASE });
     }
-    return { status, result: isRecord(data.result) ? data.result as unknown as CrossPaperAnalysisResult : null, error: isRecord(data.error) ? data.error : null };
+    const result = isRecord(data.result) ? applyCrossPaperReviewSummary(data.result as unknown as CrossPaperAnalysisResult) : null;
+    return { status, result, error: isRecord(data.error) ? data.error : null };
+  }
+
+  async reviewCrossPaperRelation(projectId: string, relationKey: string, userId: string, input: CrossPaperRelationReviewInput) {
+    const ref = crossAnalysisRef(projectId);
+    const now = new Date().toISOString();
+    return db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      if (!snapshot.exists || snapshot.get('status') !== 'COMPLETED' || !isRecord(snapshot.get('result'))) {
+        throw new ConflictError('A completed cross-paper analysis is required before reviewing its relations', 'CROSS_PAPER_ANALYSIS_NOT_READY');
+      }
+      const data = snapshot.data() as Data;
+      const result = structuredClone(data.result as unknown as CrossPaperAnalysisResult);
+      if (result.generated_at !== input.generated_at) {
+        throw new ConflictError('The cross-paper graph changed; reload it before saving a review', 'CROSS_PAPER_ANALYSIS_STALE');
+      }
+      const relation = result.relations.find((item) => (item.relation_id || relationId(item)) === relationKey);
+      if (!relation) throw new NotFoundError('Cross-paper relation not found', 'CROSS_PAPER_RELATION_NOT_FOUND');
+      relation.relation_id = relationKey;
+      const previous = relation.human_review ?? {};
+      relation.human_review = {
+        ...previous,
+        decision: input.decision,
+        reviewed_by: userId,
+        reviewed_at: now,
+        ...(input.note ? { note: input.note } : {}),
+        ...(input.decision === 'CORRECTED' && input.corrected_relation ? { corrected_relation: input.corrected_relation } : {}),
+        ...(input.decision === 'CORRECTED' && input.corrected_rationale ? { corrected_rationale: input.corrected_rationale } : {}),
+      };
+      applyCrossPaperReviewSummary(result);
+      transaction.set(ref, { result, updatedAt: now }, { merge: true });
+      return result;
+    });
   }
 
   async generateCrossPaperAnalysis(projectId: string): Promise<CrossPaperAnalysisResult> {
@@ -440,12 +733,13 @@ export class PaperAiAnalysisService {
 
         const evidence: CrossPaperEvidenceReference[] = [];
         const addEvidence = (component: string, items: LocatedAiEvidence[]) => items.forEach((item, index) => {
-          if (!item.quote_is_exact) return;
+          if (item.human_review?.decision === 'REJECTED') return;
+          if (!item.quote_is_exact && !['VERIFIED', 'CORRECTED'].includes(item.human_review?.decision ?? '')) return;
           evidence.push({
             evidence_id: `${paper.id}:${argumentId}:${component}:${index + 1}`,
             component,
             section: item.section,
-            quote: item.quote,
+            quote: item.human_review?.decision === 'CORRECTED' ? item.human_review.corrected_quote ?? item.quote : item.quote,
           });
         });
         addEvidence('claim', argument.claim.evidence);
@@ -524,7 +818,7 @@ export class PaperAiAnalysisService {
       const pairKey = `${source.newNodeId}:${target.newNodeId}:${relation.relation}`;
       if (seen.has(pairKey)) continue;
       seen.add(pairKey);
-      relations.push({
+      const relationEntry: CrossPaperRelation = {
         source_paper_id: source.paperId,
         source_paper_title: source.title,
         source_node_id: source.newNodeId,
@@ -535,7 +829,9 @@ export class PaperAiAnalysisService {
         rationale: relation.rationale,
         source_evidence: sourceEvidence,
         target_evidence: targetEvidence,
-      });
+      };
+      relationEntry.relation_id = relationId(relationEntry);
+      relations.push(relationEntry);
       const relationGraph = buildCrossPaperRelationAif({
         relation: relation.relation,
         sourceNodeId: source.newNodeId,
@@ -593,6 +889,7 @@ export class PaperAiAnalysisService {
         ],
       },
     };
+    applyCrossPaperReviewSummary(result);
     const persisted = await db.runTransaction(async (transaction) => {
       const current = await transaction.get(crossRef);
       if (!current.exists || current.get('generationId') !== generationId || current.get('status') !== 'PROCESSING') return false;

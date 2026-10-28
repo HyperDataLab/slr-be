@@ -9,6 +9,85 @@ export const PAPER_AI_ANALYSIS_STATUSES = [
 export type PaperAiAnalysisStatus = (typeof PAPER_AI_ANALYSIS_STATUSES)[number];
 export type PaperAiContentLevel = 'FULL_TEXT' | 'PARTIAL_FULL_TEXT' | 'ABSTRACT';
 
+export const PaperEvidenceReviewInputSchema = z.object({
+  analysis_id: z.string().trim().min(1).max(120),
+  evidence_path: z.string().trim().min(1).max(200).regex(
+    /^(?:imrad\.(?:introduction|methods|results|discussion)\.evidence\[\d+\]|arguments\[\d+\]\.(?:claim|warrant|backing|rebuttal|grounds\[\d+\])\.evidence\[\d+\])$/,
+  ),
+  decision: z.enum(['VERIFIED', 'CORRECTED', 'REJECTED']),
+  corrected_quote: z.string().trim().max(5000).optional(),
+  source_location: z.string().trim().max(160).optional(),
+  note: z.string().trim().max(2000).optional(),
+}).superRefine((value, context) => {
+  if (value.decision === 'CORRECTED' && !value.corrected_quote) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['corrected_quote'], message: 'A corrected quotation is required.' });
+  }
+  if (value.decision === 'REJECTED' && !value.note) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['note'], message: 'Explain why this quotation was rejected.' });
+  }
+});
+
+export const PaperAnalysisReviewInputSchema = z.object({
+  analysis_id: z.string().trim().min(1).max(120),
+  decision: z.enum(['VERIFIED', 'CHANGES_REQUESTED']),
+  note: z.string().trim().max(2000).optional(),
+}).superRefine((value, context) => {
+  if (value.decision === 'CHANGES_REQUESTED' && !value.note) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['note'], message: 'Explain what needs to change.' });
+  }
+});
+
+export const PaperAifEdgeReviewInputSchema = z.object({
+  analysis_id: z.string().trim().min(1).max(120),
+  edge_id: z.string().trim().min(1).max(120),
+  decision: z.enum(['VERIFIED', 'REJECTED']),
+  note: z.string().trim().max(2000).optional(),
+}).superRefine((value, context) => {
+  if (value.decision === 'REJECTED' && !value.note) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['note'], message: 'Explain why this AIF edge was rejected.' });
+  }
+});
+
+export const CrossPaperRelationReviewInputSchema = z.object({
+  generated_at: z.string().trim().min(1).max(120),
+  decision: z.enum(['VERIFIED', 'CORRECTED', 'REJECTED']),
+  corrected_relation: z.enum(['supports', 'contradicts', 'qualifies']).optional(),
+  corrected_rationale: z.string().trim().max(3000).optional(),
+  note: z.string().trim().max(2000).optional(),
+}).superRefine((value, context) => {
+  if (value.decision === 'CORRECTED' && (!value.corrected_relation || !value.corrected_rationale)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['corrected_rationale'], message: 'Choose a corrected relation and explain it.' });
+  }
+  if (value.decision === 'REJECTED' && !value.note) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['note'], message: 'Explain why this relation was rejected.' });
+  }
+});
+
+export type PaperEvidenceReviewInput = z.infer<typeof PaperEvidenceReviewInputSchema>;
+export type PaperAnalysisReviewInput = z.infer<typeof PaperAnalysisReviewInputSchema>;
+export type PaperAifEdgeReviewInput = z.infer<typeof PaperAifEdgeReviewInputSchema>;
+export type CrossPaperRelationReviewInput = z.infer<typeof CrossPaperRelationReviewInputSchema>;
+
+export interface HumanReviewRecord {
+  reviewed_by?: string;
+  reviewed_at?: string;
+  note?: string;
+}
+
+export interface PaperAnalysisHumanReview extends HumanReviewRecord {
+  decision: 'UNREVIEWED' | 'IN_REVIEW' | 'VERIFIED' | 'CHANGES_REQUESTED';
+  evidence_reviewed_count: number;
+  evidence_count: number;
+  edge_reviewed_count: number;
+  edge_count: number;
+}
+
+export interface EvidenceHumanReview extends HumanReviewRecord {
+  decision: 'VERIFIED' | 'CORRECTED' | 'REJECTED';
+  corrected_quote?: string;
+  source_location?: string;
+}
+
 export const AiEvidenceSchema = z.object({
   text: z.string().trim().min(1),
   quote: z.string().trim().min(1),
@@ -75,6 +154,7 @@ export interface LocatedAiEvidence {
     char_start?: number;
     char_end?: number;
   };
+  human_review?: EvidenceHumanReview;
 }
 
 export interface LocatedAiComponent {
@@ -122,6 +202,7 @@ export interface PaperAiAnalysisResult {
     extensions: Record<string, unknown>;
   };
   limitations: string[];
+  human_review?: PaperAnalysisHumanReview;
   validation: {
     status: 'VALID' | 'NEEDS_REVIEW';
     issues: Array<{ code: string; message: string; path?: string }>;
@@ -139,9 +220,15 @@ export interface PaperAiAnalysisListItem {
   analysis_updated_at: string | null;
   error: { code: string; message: string } | null;
   argument_count: number;
+  human_review_status?: PaperAnalysisHumanReview['decision'];
+  evidence_reviewed_count?: number;
+  evidence_count?: number;
+  edge_reviewed_count?: number;
+  edge_count?: number;
 }
 
 export interface CrossPaperRelation {
+  relation_id?: string;
   source_paper_id: string;
   source_paper_title: string;
   source_node_id: string;
@@ -152,6 +239,13 @@ export interface CrossPaperRelation {
   rationale: string;
   source_evidence?: Array<{ evidence_id: string; component: string; section: string | null; quote: string }>;
   target_evidence?: Array<{ evidence_id: string; component: string; section: string | null; quote: string }>;
+  human_review?: HumanReviewRecord & {
+    decision: 'VERIFIED' | 'CORRECTED' | 'REJECTED';
+    corrected_relation?: 'supports' | 'contradicts' | 'qualifies';
+    corrected_rationale?: string;
+  };
+  effective_relation?: 'supports' | 'contradicts' | 'qualifies';
+  effective_rationale?: string;
 }
 
 export interface CrossPaperAnalysisResult {
@@ -163,6 +257,7 @@ export interface CrossPaperAnalysisResult {
   analyzed_paper_count: number;
   project_paper_count: number;
   relations: CrossPaperRelation[];
+  human_review?: { reviewed_count: number; relation_count: number };
   aif_graph: PaperAiAnalysisResult['aif_graph'];
   limitations: string[];
   validation: { status: 'VALID' | 'NEEDS_REVIEW'; issues: Array<{ code: string; message: string }> };
