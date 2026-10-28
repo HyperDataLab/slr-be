@@ -1,0 +1,163 @@
+import { randomUUID } from 'node:crypto';
+import { db } from '../../config/firebase.js';
+import { env } from '../../config/env.js';
+import { createLogger } from '../../config/logger.js';
+import { AppError } from '../../shared/errors/app-error.js';
+import { enqueuePaperAiAnalysis, paperSourceRevision } from './paper-ai-analysis.queue.js';
+import { PaperAiAnalysisService, MAX_INACTIVE_LEASE } from './paper-ai-analysis.service.js';
+import { PAPER_AI_ANALYSIS_COLLECTION } from './paper-ai-analysis.types.js';
+
+const logger = createLogger('PAPER_AI_ANALYSIS_WORKER');
+const POLL_INTERVAL_MS = 5_000;
+const LEASE_MS = 180_000;
+const SHUTDOWN_WAIT_MS = 10_000;
+
+export class PaperAiAnalysisWorker {
+  private running = false;
+  private active = new Map<string, Promise<void>>();
+  private scanTimer?: NodeJS.Timeout;
+  private readonly service = new PaperAiAnalysisService();
+
+  start(): void {
+    if (this.running) return;
+    if (env.NODE_ENV === 'test') return;
+    this.running = true;
+    void this.scan();
+    this.scanTimer = setInterval(() => void this.scan(), POLL_INTERVAL_MS);
+    this.scanTimer.unref();
+    logger.info({ pollIntervalMs: POLL_INTERVAL_MS, concurrency: 2 }, 'Paper AI analysis worker started');
+  }
+
+  async stop(): Promise<void> {
+    this.running = false;
+    if (this.scanTimer) clearInterval(this.scanTimer);
+    this.scanTimer = undefined;
+    if (!this.active.size) return;
+    let timeout: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.allSettled([...this.active.values()]),
+      new Promise<void>((resolve) => { timeout = setTimeout(resolve, SHUTDOWN_WAIT_MS); }),
+    ]);
+    if (timeout) clearTimeout(timeout);
+  }
+
+  private async scan(): Promise<void> {
+    if (!this.running) return;
+    try {
+      const remainingSlots = Math.max(0, 2 - this.active.size);
+      if (!remainingSlots) return;
+      const snapshot = await db.collectionGroup(PAPER_AI_ANALYSIS_COLLECTION)
+        .where('leaseUntilMs', '<=', Date.now())
+        .limit(20)
+        .get();
+      const candidates = snapshot.docs.filter((document) => {
+        const data = document.data();
+        return data.status === 'QUEUED' || (data.status === 'PROCESSING' && Number(data.leaseUntilMs || 0) <= Date.now());
+      }).slice(0, remainingSlots);
+      for (const document of candidates) {
+        if (this.active.has(document.ref.path)) continue;
+        const job = this.processDocument(document.ref.path).catch((error) => {
+          logger.error({ err: error, path: document.ref.path }, 'Paper AI analysis job crashed');
+        });
+        this.active.set(document.ref.path, job);
+        void job.finally(() => {
+          this.active.delete(document.ref.path);
+          if (this.running) void this.scan();
+        });
+      }
+    } catch (error) {
+      logger.warn({ err: error }, 'Paper AI analysis queue scan failed');
+    }
+  }
+
+  private async processDocument(path: string): Promise<void> {
+    const segments = path.split('/');
+    if (segments.length !== 6 || segments[0] !== 'projects' || segments[2] !== 'papers' || segments[4] !== PAPER_AI_ANALYSIS_COLLECTION) return;
+    const projectId = segments[1];
+    const paperId = segments[3];
+    const ref = db.doc(path);
+    const leaseToken = randomUUID();
+    const claimed = await db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      if (!snapshot.exists) return false;
+      const data = snapshot.data() ?? {};
+      const nowMs = Date.now();
+      const isQueued = data.status === 'QUEUED';
+      const isExpired = data.status === 'PROCESSING' && Number(data.leaseUntilMs || 0) <= nowMs;
+      if (!isQueued && !isExpired) return false;
+      const updatedAt = new Date(nowMs).toISOString();
+      transaction.update(ref, {
+        status: 'PROCESSING',
+        leaseToken,
+        leaseUntilMs: nowMs + LEASE_MS,
+        attempts: Number(data.attempts || 0) + 1,
+        updatedAt,
+      });
+      transaction.set(ref.parent.parent!, { aiPaperAnalysis: {
+        status: 'PROCESSING', sourceRevision: data.sourceRevision ?? null,
+        sourceLevel: null, updatedAt, argumentCount: 0, error: null,
+      } }, { merge: true });
+      return true;
+    });
+    if (!claimed) return;
+
+    try {
+      const sourcePaper = await db.collection('projects').doc(projectId).collection('papers').doc(paperId).get();
+      if (!sourcePaper.exists) throw new AppError('Paper no longer exists', 404, 'PAPER_NOT_FOUND');
+      const currentRevision = paperSourceRevision(sourcePaper.data() ?? {});
+      const queued = await ref.get();
+      const queuedData = queued.data() ?? {};
+      if (queuedData.leaseToken !== leaseToken) return;
+      if (queuedData.sourceRevision !== currentRevision) {
+        await enqueuePaperAiAnalysis(projectId, paperId, { force: true });
+        return;
+      }
+
+      const result = await this.service.generatePaper(projectId, paperId);
+      const now = new Date().toISOString();
+      await db.runTransaction(async (transaction) => {
+        const current = await transaction.get(ref);
+        if (!current.exists || current.get('leaseToken') !== leaseToken) return;
+        transaction.set(ref, {
+          status: 'COMPLETED',
+          sourceRevision: result.source.source_revision,
+          sourceLevel: result.source.level,
+          result,
+          completedAt: now,
+          updatedAt: now,
+          leaseToken: null,
+          leaseUntilMs: MAX_INACTIVE_LEASE,
+          error: null,
+        }, { merge: true });
+        transaction.set(ref.parent.parent!, { aiPaperAnalysis: {
+          status: 'COMPLETED', sourceRevision: result.source.source_revision,
+          sourceLevel: result.source.level, updatedAt: now,
+          argumentCount: result.toulmin_arguments.length, error: null,
+        } }, { merge: true });
+      });
+      logger.info({ projectId, paperId, contentLevel: result.source.level, arguments: result.toulmin_arguments.length }, 'Paper AI analysis completed');
+    } catch (error) {
+      const known = error instanceof AppError;
+      const failure = {
+        code: known ? error.code : 'PAPER_AI_ANALYSIS_FAILED',
+        message: known ? error.message : 'Paper AI analysis failed; retry it from the synthesis workspace.',
+      };
+      const now = new Date().toISOString();
+      await db.runTransaction(async (transaction) => {
+        const current = await transaction.get(ref);
+        if (!current.exists || current.get('leaseToken') !== leaseToken) return;
+        transaction.set(ref, {
+          status: 'FAILED', error: failure, updatedAt: now,
+          leaseToken: null, leaseUntilMs: MAX_INACTIVE_LEASE,
+        }, { merge: true });
+        transaction.set(ref.parent.parent!, { aiPaperAnalysis: {
+          status: 'FAILED', sourceRevision: current.get('sourceRevision') ?? null,
+          sourceLevel: null, updatedAt: now, argumentCount: 0, error: failure,
+        } }, { merge: true });
+      });
+      logger.warn({ err: error, projectId, paperId, code: failure.code }, 'Paper AI analysis failed');
+    }
+  }
+}
+
+export const paperAiAnalysisWorker = new PaperAiAnalysisWorker();

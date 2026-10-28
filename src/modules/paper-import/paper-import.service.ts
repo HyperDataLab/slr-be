@@ -672,7 +672,18 @@ export class PaperImportService {
         `${env.CROSSREF_BASE_URL}/works/${encodeURIComponent(normalizedDoi)}`,
         { headers: this.headers, timeout: 15000 },
       );
-      return response.data.message;
+      const work = response.data.message;
+      if (stripMarkup(work.abstract)) return work;
+
+      try {
+        const openAlexWork = await this.getOpenAlexWork(normalizedDoi);
+        if (stripMarkup(openAlexWork.abstract)) {
+          return { ...work, abstract: openAlexWork.abstract };
+        }
+      } catch (error) {
+        logger.warn({ err: error, doi: normalizedDoi }, 'OpenAlex abstract fallback failed');
+      }
+      return work;
     } catch (error) {
       logger.error({ err: error, doi: normalizedDoi }, 'Crossref DOI lookup failed');
       if (axios.isAxiosError(error) && error.response?.status === 404) {

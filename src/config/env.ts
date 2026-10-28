@@ -76,8 +76,11 @@ const envSchema = z.object({
   SEMANTIC_SCHOLAR_BASE_URL: z.string().url().default('https://api.semanticscholar.org/graph/v1/paper/search'),
 
   // AI Service
-  AI_PROVIDER: z.enum(['gemini', 'openai', 'groq', 'openrouter']).default('gemini'),
+  AI_PROVIDER: z.enum(['gemini', 'openai', 'groq', 'openrouter', 'ollama']).default('gemini'),
   AI_API_KEY: z.string().optional(),
+  // Ollama Cloud uses a separate credential so keys for other providers are never reused.
+  OLLAMA_API_KEY: z.string().optional(),
+  OLLAMA_BASE_URL: z.string().url().default('https://ollama.com/v1'),
   // gemini-1.5-flash and gemini-2.5-flash are retired for new keys (HTTP 404).
   AI_MODEL: z.string().default('gemini-3.5-flash'),
   AI_SUGGESTION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(20000),

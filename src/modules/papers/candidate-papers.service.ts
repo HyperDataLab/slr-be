@@ -19,6 +19,10 @@ import { downloadPaperPdf } from '../pdf-processing/pdf-download.js';
 import { buildCandidates, countDuplicateCandidates, normalizeDoi, normalizeTitle } from './candidate-references.js';
 import { mapCrossrefWorkToPaper, PaperImportService } from '../paper-import/paper-import.service.js';
 import { researchRepository } from '../research-repository/research-repository.service.js';
+import { createLogger } from '../../config/logger.js';
+import { enqueuePaperAiAnalysis } from '../paper-ai-analysis/paper-ai-analysis.queue.js';
+
+const logger = createLogger('CANDIDATE_PAPERS');
 
 /** Candidates are read by any member of the project and changed by its owner or lecturers. */
 const requireMember = (projectId: string, user: AuthenticatedUser) => resolveProjectRole(projectId, user);
@@ -296,6 +300,7 @@ export class CandidatePapersService {
 
     const now = new Date().toISOString();
     const batch = db.batch();
+    const promotedPaperIds: string[] = [];
     const uploadedMetadata: NonNullable<Paper['metadataFile']>[] = [];
 
     try {
@@ -355,6 +360,7 @@ export class CandidatePapersService {
 
           // Add as a new paper in the project repository
           const newPaperRef = db.collection('projects').doc(projectId).collection('papers').doc();
+          promotedPaperIds.push(newPaperRef.id);
           const paper: Paper = {
             id: newPaperRef.id,
             projectId,
@@ -389,6 +395,9 @@ export class CandidatePapersService {
       }
 
       await batch.commit();
+      await Promise.all(promotedPaperIds.map((paperId) => enqueuePaperAiAnalysis(projectId, paperId).catch((error) => {
+        logger.warn({ err: error, projectId, paperId }, 'Could not queue paper AI analysis after candidate promotion');
+      })));
     } catch (error) {
       throw error;
     }

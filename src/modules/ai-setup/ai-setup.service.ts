@@ -1,6 +1,7 @@
 import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
 import { AIService } from '../ai/ai.service.js';
+import { getProviderApiKey } from '../ai/provider-llm.client.js';
 
 export class AISetupService {
   private aiService = new AIService();
@@ -49,10 +50,10 @@ export class AISetupService {
       language,
       picoc,
       researchQuestions,
-      isConfigured: Boolean(env.AI_API_KEY),
+      isConfigured: Boolean(getProviderApiKey()),
       provider: env.AI_PROVIDER,
       model: env.AI_MODEL,
-      activeFeatures: env.AI_API_KEY
+      activeFeatures: getProviderApiKey()
         ? ['ScreeningAssistance', 'DataExtraction', 'SummarySynthesis']
         : [],
     };

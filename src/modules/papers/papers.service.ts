@@ -31,9 +31,16 @@ import type { ParsedGrobidHeader } from '../grobid/grobid.service.js';
 import { researchRepository } from '../research-repository/research-repository.service.js';
 import { createHash } from 'node:crypto';
 import { downloadPaperPdf } from '../pdf-processing/pdf-download.js';
+import { enqueuePaperAiAnalysis } from '../paper-ai-analysis/paper-ai-analysis.queue.js';
 
 const logger = createLogger('PAPERS');
 const createSha256 = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex');
+
+async function queuePaperAiAnalysis(projectId: string, paperId: string, context: string): Promise<void> {
+  await enqueuePaperAiAnalysis(projectId, paperId).catch((error) => {
+    logger.warn({ err: error, projectId, paperId }, `Could not queue paper AI analysis after ${context}`);
+  });
+}
 
 export function hasSelectedPoolFilter(value?: string): boolean {
   const normalized = value?.trim().toLowerCase();
@@ -307,6 +314,7 @@ export class PapersService {
       // Retain uploaded bytes for reconciliation; a failed Firestore write is not permission to delete an artifact.
       throw error;
     }
+    await queuePaperAiAnalysis(projectId, paper.id, 'paper creation or import');
     return hydratePaper(paper);
   }
 
@@ -427,6 +435,7 @@ export class PapersService {
       }
 
       await batch.commit();
+      await Promise.all(importedPaperIds.map((paperId) => queuePaperAiAnalysis(projectId, paperId, 'bibliography import')));
     } catch (error) {
       throw error;
     }
@@ -706,6 +715,7 @@ export class PapersService {
     } catch (error) {
       throw error;
     }
+    await queuePaperAiAnalysis(projectId, paperId, 'PDF upload');
     // Previous artifact versions remain immutable and available for lineage/reconciliation.
     return hydratePaper({ ...updated, metadataFile: assets.markdown, pdf: pdfMetadata, pdfUrl: assets.pdf.url, pdfFileName: fileName, updatedAt: now });
   }
@@ -790,6 +800,7 @@ export class PapersService {
       throw error;
     }
 
+    await queuePaperAiAnalysis(projectId, paperId, 'direct PDF upload');
     // Direct-upload assets are retained; deleting an old version requires registry reconciliation.
 
     return hydratePaper({

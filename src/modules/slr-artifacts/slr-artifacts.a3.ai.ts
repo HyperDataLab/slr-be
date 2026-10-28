@@ -1,6 +1,6 @@
-import axios from 'axios';
 import { env } from '../../config/env.js';
 import { AppError } from '../../shared/errors/app-error.js';
+import { LlmError, ProviderLlmClient } from '../ai/provider-llm.client.js';
 import { attachA3Metadata } from './slr-artifacts.a3.builder.js';
 import { A3_EDGE_CONVENTIONS, A3_SCHEMA, parseA3Json } from './slr-artifacts.a3.validation.js';
 import { scopedResearchQuestion, type GenerationContext } from './slr-artifacts.context.js';
@@ -89,8 +89,10 @@ export class A3AiGenerator {
    * validation report and the graph is stored as invalid.
    */
   async generate(context: GenerationContext): Promise<A3Artifact> {
-    if (!env.AI_API_KEY) throw unavailable('AI argument-graph generation is not configured', 'AI_API_KEY_REQUIRED');
-    if (env.AI_PROVIDER !== 'gemini') {
+    if (env.AI_PROVIDER === 'ollama' ? !env.OLLAMA_API_KEY : !env.AI_API_KEY) {
+      throw unavailable(env.AI_PROVIDER === 'ollama' ? 'Ollama argument-graph generation is not configured' : 'AI argument-graph generation is not configured', 'AI_API_KEY_REQUIRED');
+    }
+    if (env.AI_PROVIDER !== 'gemini' && env.AI_PROVIDER !== 'ollama') {
       throw unavailable('The configured AI provider is not supported for argument-graph generation', 'AI_PROVIDER_UNSUPPORTED');
     }
     const prompt = buildA3Prompt(context);
@@ -98,20 +100,18 @@ export class A3AiGenerator {
       throw new AppError('The extracted corpus is too large for AI argument-graph generation', 413, 'A3_AI_INPUT_TOO_LARGE');
     }
 
-    let rawText: unknown;
+    let generated: unknown;
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.AI_MODEL)}:generateContent?key=${encodeURIComponent(env.AI_API_KEY)}`;
-      const response = await axios.post(url, {
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json' },
-      }, { timeout: 120_000 });
-      rawText = response.data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    } catch {
+      generated = await new ProviderLlmClient({ timeoutMs: 120_000, maxRetries: 0 }).generateJson(prompt);
+    } catch (error) {
+      if (error instanceof LlmError && error.code === 'AI_INVALID_OUTPUT') {
+        throw new AppError('AI argument-graph response was not valid JSON', 502, 'A3_AI_INVALID_JSON');
+      }
       throw unavailable('AI argument-graph provider is temporarily unavailable', 'A3_AI_PROVIDER_FAILED');
     }
-    if (typeof rawText !== 'string') throw new AppError('AI argument-graph response was empty', 502, 'A3_AI_EMPTY_RESPONSE');
+    if (generated === undefined) throw new AppError('AI argument-graph response was empty', 502, 'A3_AI_EMPTY_RESPONSE');
 
-    const parsed = parseA3Json(rawText);
+    const parsed = parseA3Json(typeof generated === 'string' ? generated : JSON.stringify(generated));
     if (!parsed.ok) throw new AppError(parsed.issue.message, 502, 'A3_AI_INVALID_JSON');
     if (!isRecord(parsed.payload)) throw new AppError('AI argument-graph response is not a JSON object', 502, 'A3_AI_INVALID_RESPONSE');
 

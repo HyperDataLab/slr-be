@@ -19,6 +19,7 @@ import { researchRepository } from '../research-repository/research-repository.s
 import type { ArtifactProvenance } from '../research-repository/repository.types.js';
 import { buildStructuredSections } from '../structured-sections/structured-sections.builder.js';
 import { researchWorkProcessingFolder } from '../papers/paper-storage-paths.js';
+import { enqueuePaperAiAnalysis } from '../paper-ai-analysis/paper-ai-analysis.queue.js';
 import { downloadPaperPdf, PDF_DOWNLOAD_TIMEOUT_MS } from './pdf-download.js';
 import {
   PDF_JOBS_COLLECTION,
@@ -430,6 +431,9 @@ export class PdfProcessingWorker {
         lastError: updated
           ? FieldValue.delete()
           : { code: 'SUPERSEDED', message: 'The PDF was replaced during processing', retryable: false },
+      });
+      if (updated) await enqueuePaperAiAnalysis(job.projectId, job.paperId, { force: true }).catch((error) => {
+        logger.warn({ err: error, projectId: job.projectId, paperId: job.paperId }, 'Could not queue paper AI analysis after full-text processing');
       });
       logger.info(
         { jobId, projectId: job.projectId, paperId: job.paperId, durationMs: Date.now() - startedAt, status: info.status },

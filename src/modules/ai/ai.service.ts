@@ -1,6 +1,5 @@
-import { env } from '../../config/env.js';
 import { createLogger } from '../../config/logger.js';
-import { generateGeminiJson } from './gemini.client.js';
+import { getProviderApiKey, ProviderLlmClient } from './provider-llm.client.js';
 
 const logger = createLogger('AI');
 
@@ -11,8 +10,8 @@ export interface AIScreeningRecommendation {
 }
 
 export class AIService {
-  private provider = env.AI_PROVIDER;
-  private apiKey = env.AI_API_KEY;
+  private apiKey = getProviderApiKey();
+  private llm = new ProviderLlmClient();
 
   async getScreeningRecommendation(
     paper: { title: string; abstract?: string },
@@ -23,11 +22,11 @@ export class AIService {
     }
   ): Promise<AIScreeningRecommendation> {
     if (!this.apiKey) {
-      logger.warn('No AI_API_KEY configured. Returning mock recommendation.');
+      logger.warn('No API key configured for the active AI provider. Returning mock recommendation.');
       return {
         decision: 'UNCERTAIN',
         confidence: 0.5,
-        reasoning: 'AI API key not configured. Please set AI_API_KEY in environment.',
+        reasoning: 'AI provider key is not configured.',
       };
     }
 
@@ -51,19 +50,7 @@ Respond in JSON format with fields:
 `;
 
     try {
-      if (this.provider === 'gemini') {
-        const response = await generateGeminiJson(this.apiKey, env.AI_MODEL, prompt);
-
-        const textResponse = response.data.candidates[0].content.parts[0].text;
-        return JSON.parse(textResponse) as AIScreeningRecommendation;
-      }
-
-      // Default fallback
-      return {
-        decision: 'UNCERTAIN',
-        confidence: 0.5,
-        reasoning: `AI provider ${this.provider} not fully configured.`,
-      };
+      return await this.llm.generateJson(prompt) as AIScreeningRecommendation;
     } catch (error) {
       logger.error({ err: error }, 'AI screening recommendation failed');
       return {
@@ -76,19 +63,12 @@ Respond in JSON format with fields:
 
   private async generateJson<T>(prompt: string, fallback: T): Promise<T> {
     if (!this.apiKey) {
-      logger.warn('No AI_API_KEY configured. Returning fallback.');
+      logger.warn('No API key configured for the active AI provider. Returning fallback.');
       return fallback;
     }
 
     try {
-      if (this.provider === 'gemini') {
-        const response = await generateGeminiJson(this.apiKey, env.AI_MODEL, prompt);
-
-        const textResponse = response.data.candidates[0].content.parts[0].text;
-        return JSON.parse(textResponse) as T;
-      }
-
-      return fallback;
+      return await this.llm.generateJson(prompt) as T;
     } catch (error) {
       logger.error({ err: error }, 'AI generation failed');
       return fallback;

@@ -3,13 +3,12 @@ import axios from 'axios';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { db } from '../../config/firebase.js';
-import { cloudinary } from '../../config/cloudinary.js';
 import {
   requireAgentToken,
   type AgentRequest,
 } from '../agent-access/agent-access.routes.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
-import { hydratePaper } from '../papers/paper-assets.js';
+import { hydratePaper, paperArtifactDeliveryUrl } from '../papers/paper-assets.js';
 import { listEligiblePapers } from './quality-eligibility.js';
 import { QualityAssignmentService } from './quality-assignment.service.js';
 import { QualityService, type DecisionInput } from './quality.service.js';
@@ -167,9 +166,12 @@ async function loadSource(projectId: string, paperId: string): Promise<QualitySo
   if (paper.pdf?.processingStatus !== 'COMPLETED' || paper.pdf?.fullText?.status !== 'COMPLETED' || !paper.metadataFile?.publicId) {
     throw new ConflictError('Completed full-text source is required for QA evidence', 'QA_SOURCE_UNAVAILABLE');
   }
-  const asset = paper.metadataFile as { publicId: string; url?: string };
-  const version = asset.url?.match(/\/v(\d+)\//)?.[1];
-  const url = cloudinary.url(asset.publicId, { resource_type: 'raw', secure: true, ...(version ? { version: Number(version) } : {}) });
+  const asset = paper.metadataFile as { publicId: string; url?: string; fileName?: string; deliveryType?: string };
+  const url = paperArtifactDeliveryUrl({
+    publicId: asset.publicId,
+    fileName: asset.fileName || asset.publicId.split('/').pop() || 'fulltext.md',
+    deliveryType: asset.deliveryType || 'upload',
+  });
   let markdown: string;
   try {
     markdown = (await axios.get<string>(url, { responseType: 'text', timeout: 20000, maxContentLength: 20 * 1024 * 1024 })).data;

@@ -414,13 +414,15 @@ export class ProjectsController {
         this.projectsService.getProject(projectId),
         isSystemAdmin ? Promise.resolve(null) : this.projectsService.getMember(projectId, userId),
       ]);
-      const role = isSystemAdmin || project.ownerId === userId ? 'OWNER' : member?.role;
+      const role = isSystemAdmin || project.ownerId === userId
+        ? 'OWNER'
+        : normalizeProjectRole(member?.role);
       if (!role) {
         throw new NotFoundError('Member not found in project');
       }
-      const roleNumberMap: Record<string, number> = {
+      const roleNumberMap: Record<'OWNER' | 'LECTURER' | 'REVIEWER', number> = {
         OWNER: 1,
-        ADMIN: 1,
+        LECTURER: 2,
         REVIEWER: 3,
       };
       res.status(200).json({
