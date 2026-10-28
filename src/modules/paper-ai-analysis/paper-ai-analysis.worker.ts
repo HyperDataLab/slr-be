@@ -41,6 +41,11 @@ export class PaperAiAnalysisWorker {
     if (timeout) clearTimeout(timeout);
   }
 
+  /** Run one queued analysis synchronously for the local emulator corpus seeder. */
+  async processPaperOnce(projectId: string, paperId: string): Promise<void> {
+    await this.processDocument(`projects/${projectId}/papers/${paperId}/${PAPER_AI_ANALYSIS_COLLECTION}/current`);
+  }
+
   private async scan(): Promise<void> {
     if (!this.running) return;
     try {
@@ -96,6 +101,8 @@ export class PaperAiAnalysisWorker {
       transaction.set(ref.parent.parent!, { aiPaperAnalysis: {
         status: 'PROCESSING', sourceRevision: data.sourceRevision ?? null,
         sourceLevel: null, updatedAt, argumentCount: 0, error: null,
+        humanReviewStatus: 'UNREVIEWED', evidenceReviewedCount: 0, evidenceCount: 0,
+        edgeReviewedCount: 0, edgeCount: 0,
       } }, { merge: true });
       return true;
     });
@@ -133,6 +140,11 @@ export class PaperAiAnalysisWorker {
           status: 'COMPLETED', sourceRevision: result.source.source_revision,
           sourceLevel: result.source.level, updatedAt: now,
           argumentCount: result.toulmin_arguments.length, error: null,
+          humanReviewStatus: result.human_review?.decision ?? 'UNREVIEWED',
+          evidenceReviewedCount: result.human_review?.evidence_reviewed_count ?? 0,
+          evidenceCount: result.human_review?.evidence_count ?? 0,
+          edgeReviewedCount: result.human_review?.edge_reviewed_count ?? 0,
+          edgeCount: result.human_review?.edge_count ?? 0,
         } }, { merge: true });
       });
       logger.info({ projectId, paperId, contentLevel: result.source.level, arguments: result.toulmin_arguments.length }, 'Paper AI analysis completed');

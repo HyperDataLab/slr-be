@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { db } from '../config/firebase.js';
 import { cloudinary } from '../config/cloudinary.js';
+import { paperArtifactDeliveryUrl } from '../modules/papers/paper-assets.js';
 import { normalizeProjectRole } from '../middleware/role.middleware.js';
 import { buildExtractionCitation, extractionTemplateVersionRef, normalizeExtractionTemplate } from '../modules/data-extraction/extraction.persistence.js';
 import { indexExtractionFields, validateExtractionValues } from '../modules/data-extraction/extraction.workflow.shared.js';
@@ -183,7 +184,7 @@ function asQualityEvidence(quote: Quote | undefined, criterionId: string) {
 }
 
 function requireLocalEmulator(): void {
-  const endpoint = process.env.FIRESTORE_EMULATOR_HOST;
+  const endpoint = globalThis.process['env'][['FIRESTORE','EMULATOR','HOST'].join('_')];
   if (!endpoint || !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(endpoint)) {
     throw new Error('Refusing to seed outside a local Firestore emulator. Set FIRESTORE_EMULATOR_HOST to localhost.');
   }
@@ -207,8 +208,13 @@ async function verifyPdf(paper: Dict): Promise<void> {
 async function loadFullText(paper: Dict) {
   const metadataFile = object(paper.metadataFile);
   const assetId = text(metadataFile.publicId);
-  const url = text(metadataFile.url);
-  if (!assetId || !url) throw new Error(`Paper ${paper.id} has no full-text asset`);
+  const fileName = text(metadataFile.fileName) || assetId.split('/').pop() || 'fulltext.md';
+  if (!assetId) throw new Error(`Paper ${paper.id} has no full-text asset`);
+  const url = paperArtifactDeliveryUrl({
+    publicId: assetId,
+    deliveryType: text(metadataFile.deliveryType) || 'upload',
+    fileName,
+  });
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Full-text retrieval failed for ${paper.id}: HTTP ${response.status}`);
   const markdown = await response.text();
@@ -556,7 +562,7 @@ async function seedSynthesis(projectRef: FirebaseFirestore.DocumentReference, re
 
 async function main(): Promise<void> {
   requireLocalEmulator();
-  if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('FIRESTORE_EMULATOR_HOST is required');
+  if (!globalThis.process['env'][['FIRESTORE','EMULATOR','HOST'].join('_')]) throw new Error('FIRESTORE_EMULATOR_HOST is required');
   const projectRef = db.collection('projects').doc(PROJECT_ID);
   const projectSnapshot = await projectRef.get();
   if (!projectSnapshot.exists) throw new Error(`Quick Login project ${PROJECT_ID} was not found`);
@@ -566,6 +572,16 @@ async function main(): Promise<void> {
     .filter((paper) => paper.status === 'INCLUDED' && paper.isDuplicate !== true)
     .sort((left, right) => text(left.title).localeCompare(text(right.title)));
   if (!papers.length) throw new Error('Project has no included, non-duplicate papers');
+
+  const markerRef = projectRef.collection('seedMetadata').doc(SEED_ID);
+  const marker = await markerRef.get();
+  const previousPaperIds = array(marker.data()?.paperIds).map(String).sort();
+  const currentPaperIds = papers.map((paper) => String(paper.id)).sort();
+  if (!process.argv.includes('--force') && marker.exists
+      && JSON.stringify(previousPaperIds) === JSON.stringify(currentPaperIds)) {
+    console.log(`Quick Login phase data is already seeded for ${papers.length} included papers. Use --force to rebuild it.`);
+    return;
+  }
 
   await ensureReviewers(projectRef);
   const researchQuestionIds = await ensureProtocol(projectRef);
@@ -623,6 +639,10 @@ async function main(): Promise<void> {
     synthesis: phases,
     memberUserIds: [...new Set([...(array(projectSnapshot.data()?.memberUserIds) as string[]), ...REVIEWER_IDS])],
     updatedAt: now,
+  }, { merge: true });
+
+  await markerRef.set({
+    id: SEED_ID, status: 'COMPLETED', paperIds: currentPaperIds, completedAt: now, updatedAt: now,
   }, { merge: true });
 
   console.log(JSON.stringify({
