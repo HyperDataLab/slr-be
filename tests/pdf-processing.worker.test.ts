@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   alive: vi.fn(),
   version: vi.fn(),
   axiosGet: vi.fn(),
+  privateDownloadUrl: vi.fn((publicId: string, format: string, options: { resource_type?: string; type?: string }) =>
+    `https://res.cloudinary.com/test/${options.resource_type}/${options.type}/${publicId}?format=${format}&sig=fixture`),
   resolveWork: vi.fn(),
   registerArtifact: vi.fn(),
   listArtifacts: vi.fn(),
@@ -84,7 +86,7 @@ vi.mock('../src/config/firebase.js', () => {
 vi.mock('../src/config/cloudinary.js', () => ({
   cloudinary: {
     url: (publicId: string) => `https://res.cloudinary.com/test/raw/upload/${publicId}`,
-    utils: { private_download_url: (publicId: string) => `https://res.cloudinary.com/test/raw/authenticated/${publicId}?sig=x` },
+    utils: { private_download_url: mocks.privateDownloadUrl },
   },
   uploadToCloudinary: mocks.upload,
   deleteFromCloudinary: mocks.remove,
@@ -207,8 +209,17 @@ describe('PdfProcessingWorker', () => {
 
     await worker.processJob(jobId);
 
-    // PDF downloaded from a server-built URL
-    expect(mocks.axiosGet.mock.calls.some(([url]) => url === `https://res.cloudinary.com/test/raw/upload/${pdfId}`)).toBe(true);
+    // The worker downloads the PDF through Cloudinary's signed server-built URL.
+    expect(mocks.privateDownloadUrl).toHaveBeenCalledWith(pdfId, 'pdf', expect.objectContaining({
+      resource_type: 'raw',
+      type: 'upload',
+      expires_at: expect.any(Number),
+    }));
+    const pdfDownloadUrl = mocks.axiosGet.mock.calls
+      .map(([url]) => url as string)
+      .find((url) => url.includes(pdfId));
+    expect(pdfDownloadUrl).toContain('?format=pdf&sig=fixture');
+    expect(mocks.privateDownloadUrl.mock.results.some(({ value }) => value === pdfDownloadUrl)).toBe(true);
     expect(mocks.fulltext).toHaveBeenCalledTimes(1);
 
     // The new asset is published before the paper pointer is changed.
