@@ -142,7 +142,7 @@ describe('candidate papers', () => {
   it('stores the references GROBID finds, and adds nothing the second time', async () => {
     const first = await service.extractReferences(paperId, owner);
     expect(first).toMatchObject({ found: references.length, added: references.length });
-    expect(mocks.download).toHaveBeenCalledWith('papers/source.pdf');
+    expect(mocks.download).toHaveBeenCalledWith('papers/source.pdf', 'upload');
 
     const stored = await projectRef.collection('papers').doc(paperId).collection('candidates').get();
     expect(stored.size).toBe(references.length);
