@@ -4,7 +4,22 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ download: vi.fn(), alive: vi.fn(), fulltext: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  download: vi.fn(),
+  alive: vi.fn(),
+  fulltext: vi.fn(),
+  privateDownloadUrl: vi.fn((publicId: string, format: string) =>
+    `https://cloudinary.test/raw/upload/${publicId}.${format}`),
+}));
+
+vi.mock('../src/config/cloudinary.js', () => ({
+  cloudinary: {
+    url: (publicId: string) => `https://cloudinary.test/raw/upload/${publicId}`,
+    utils: { private_download_url: mocks.privateDownloadUrl },
+  },
+  uploadToCloudinary: vi.fn(),
+  deleteFromCloudinary: vi.fn(),
+}));
 
 vi.mock('../src/modules/pdf-processing/pdf-download.js', () => ({
   downloadPaperPdf: mocks.download,
