@@ -2,7 +2,14 @@ import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { PdfProcessingError } from './grobid.errors.js';
 
 export interface TeiAuthor { name: string; affiliation?: string; email?: string }
-export interface TeiSection { heading?: string; number?: string; level: number; paragraphs: string[] }
+/** Bump when parseTei output changes in a way that invalidates stored structured sections. */
+export const TEI_PARSER_VERSION = 'slr-tei-parser/1';
+
+/**
+ * `path` and `paragraphPaths` are XPath-like (1-based, namespace prefixes omitted) locations in the TEI,
+ * e.g. `/TEI/text/body/div[2]/p[3]`. `paragraphPaths[i]` locates `paragraphs[i]`.
+ */
+export interface TeiSection { heading?: string; number?: string; level: number; paragraphs: string[]; path?: string; paragraphPaths?: string[] }
 export interface TeiFigure { kind: 'figure' | 'table'; label?: string; caption: string; rows?: string[][] }
 export interface TeiReference {
   id?: string;
@@ -169,36 +176,42 @@ function levelFor(number: string | undefined, depth: number): number {
   return Math.max(1, Math.min(MAX_LEVEL, depth));
 }
 
-function collectSections(container: XNode, depth: number, out: TeiSection[]): void {
+function collectSections(container: XNode, depth: number, out: TeiSection[], path: string): void {
   const head = childNamed(container, 'head');
   const heading = textOf(head) || undefined;
   const number = head?.attrs.n?.trim() || undefined;
   let section: TeiSection | undefined = heading || number
-    ? { heading, number, level: levelFor(number, depth), paragraphs: [] }
+    ? { heading, number, level: levelFor(number, depth), paragraphs: [], path, paragraphPaths: [] }
     : undefined;
   if (section) out.push(section);
-  const append = (value: string) => {
+  const append = (value: string, valuePath: string) => {
     if (!value) return;
     if (!section) {
-      section = { level: levelFor(undefined, depth), paragraphs: [] };
+      section = { level: levelFor(undefined, depth), paragraphs: [], path, paragraphPaths: [] };
       out.push(section);
     }
     section.paragraphs.push(value);
+    section.paragraphPaths!.push(valuePath);
   };
 
+  // XPath position counts every same-named element sibling, including the ones skipped below.
+  const seen = new Map<string, number>();
   for (const child of elements(container)) {
+    const position = (seen.get(child.name) ?? 0) + 1;
+    seen.set(child.name, position);
+    const childPath = `${path}/${child.name}[${position}]`;
     if (child.name === 'head' || child.name === 'listBibl' || child.name === 'figure' || child.name === 'table') continue;
     if (child.name === 'div') {
-      collectSections(child, depth + 1, out);
+      collectSections(child, depth + 1, out, childPath);
       // Text following a nested section stays in document order.
       section = undefined;
     } else if (child.name === 'list') {
-      for (const item of childrenNamed(child, 'item')) append(`- ${textOf(item)}`);
+      childrenNamed(child, 'item').forEach((item, index) => append(`- ${textOf(item)}`, `${childPath}/item[${index + 1}]`));
     } else if (child.name === 'p' || child.name === 'formula' || child.name === 'ab') {
-      append(textOf(child));
+      append(textOf(child), childPath);
     } else if (child.name !== 'head') {
       // Keep text in other TEI containers such as quote or floatingText.
-      collectSections(child, depth, out);
+      collectSections(child, depth, out, childPath);
     }
   }
 }
@@ -286,10 +299,10 @@ export function parseTei(xml: string): TeiDocument {
   const keywords = descendantsNamed(childNamed(profileDesc, 'textClass'), 'term').map(textOf).filter(Boolean);
 
   const sections: TeiSection[] = [];
-  if (body) collectSections(body, 0, sections);
+  if (body) collectSections(body, 0, sections, '/TEI/text/body');
 
   const backSections: TeiSection[] = [];
-  if (back) collectSections(back, 0, backSections);
+  if (back) collectSections(back, 0, backSections, '/TEI/text/back');
 
   const references = descendantsNamed(back, 'listBibl')
     .flatMap((list) => childrenNamed(list, 'biblStruct'))

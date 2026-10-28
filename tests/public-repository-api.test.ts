@@ -156,6 +156,51 @@ describe('Public Research Repository API', () => {
     expect(invalid.status).toBe(400);
   });
 
+  it('lists structured-sections schema, serves its JSON Schema and an example whose offsets verify', async () => {
+    const list = await request(app).get('/artifact-schemas').set('X-API-Key', API_KEY);
+    expect(list.status).toBe(200);
+    expect(list.body.data.items[0]).toMatchObject({
+      schemaVersion: 'structured-sections.v1', artifactKind: 'STRUCTURED_SECTIONS', exampleKind: 'GENERATED',
+      schemaUrl: '/api/public/v1/repository/artifact-schemas/structured-sections.v1',
+      exampleUrl: '/api/public/v1/repository/artifact-schemas/structured-sections.v1/example',
+    });
+
+    const schema = await request(app).get('/artifact-schemas/structured-sections.v1').set('X-API-Key', API_KEY);
+    expect(schema.status).toBe(200);
+    expect(schema.body.data.$id).toContain('structured-sections.v1');
+
+    const example = await request(app).get('/artifact-schemas/structured-sections.v1/example').set('X-API-Key', API_KEY);
+    expect(example.status).toBe(200);
+    expect(example.body.meta.offsetsBase.artifactKind).toBe('FULLTEXT_MARKDOWN');
+    const markdown: string = example.body.meta.offsetsBase.content;
+    const paragraph = example.body.data.sections[0].paragraphs[0];
+    expect(markdown.slice(paragraph.markdownRange.start, paragraph.markdownRange.end)).toBe(paragraph.text);
+
+    const missing = await request(app).get('/artifact-schemas/structured-sections.v9').set('X-API-Key', API_KEY);
+    expect(missing.status).toBe(404);
+    expect(missing.body.error.code).toBe('ARTIFACT_SCHEMA_NOT_FOUND');
+    expect((await request(app).get('/artifact-schemas/bad%20version').set('X-API-Key', API_KEY)).status).toBe(400);
+
+    seedApiClient(['analysis:read']);
+    expect((await request(app).get('/artifact-schemas').set('X-API-Key', API_KEY)).status).toBe(403);
+  });
+
+  it('serves one manifest shape with recorded or inferred provenance and lineage', async () => {
+    const recorded = {
+      ...artifact, artifactId: 'artifact-tei', kind: 'GROBID_TEI', contentType: 'application/tei+xml', sourceArtifactId: 'artifact-pdf', processingRunId: 'run-9',
+      provenance: { producer: { type: 'GROBID', name: 'GROBID', version: '0.9.1', model: null, promptVersions: null }, parserVersion: 'slr-tei-parser/1' },
+    };
+    mocks.getWorkArtifacts.mockResolvedValue([artifact, recorded]);
+    const response = await request(app).get('/works/work-1/artifacts').set('X-API-Key', API_KEY);
+    expect(response.status).toBe(200);
+    const [legacy, tei] = response.body.data;
+    expect(legacy.provenance).toEqual({ source: 'INFERRED', producer: { type: 'UNKNOWN', name: null, version: null, model: null, promptVersions: null }, parserVersion: null });
+    expect(legacy.checksumAlgorithm).toBe('SHA-256');
+    expect(tei.provenance).toEqual({ source: 'RECORDED', ...recorded.provenance });
+    expect(tei).toMatchObject({ sourceArtifactId: 'artifact-pdf', processingRunId: 'run-9', version: 1, kind: 'GROBID_TEI' });
+    expect(JSON.stringify(response.body)).not.toContain('must-not-leak');
+  });
+
   it('passes a validated schemaVersion filter to analysis run listing', async () => {
     const response = await request(app).get('/works/work-1/analysis-runs?schemaVersion=paper-fetcher-analysis.v1&limit=5').set('X-API-Key', API_KEY);
     expect(response.status).toBe(200);

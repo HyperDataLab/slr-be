@@ -61,6 +61,9 @@ Ghép từng path với base path ở mục 1.
 | GET | /analysis-schemas | analysis:read | Liệt kê schema analysis được hỗ trợ. |
 | GET | /analysis-schemas/:schemaVersion | analysis:read | Lấy JSON Schema theo version. |
 | GET | /analysis-schemas/:schemaVersion/example | analysis:read | Lấy JSON mẫu tổng hợp, không chứa dữ liệu thật. |
+| GET | /artifact-schemas | repository:read | Liệt kê schema của artifact dẫn xuất (hiện có `structured-sections.v1`). |
+| GET | /artifact-schemas/:schemaVersion | repository:read | JSON Schema theo version. |
+| GET | /artifact-schemas/:schemaVersion/example | repository:read | Ví dụ sinh bởi builder thật, kèm Markdown để kiểm offset. |
 | GET | /works/:workId | repository:read | Metadata canonical, identifiers, classification, availability và links. |
 | GET | /works/:workId/metadata | repository:read | Export JSON, RIS hoặc BibTeX. |
 | GET | /works/:workId/artifacts | repository:read | Liệt kê artifact READY. |
@@ -232,12 +235,27 @@ Chỉ artifact READY và caller được phép đọc mới được hiển th�
 | METADATA_SNAPSHOT | Snapshot metadata. |
 | GROBID_TEI | TEI XML. |
 | FULLTEXT_MARKDOWN | Full-text Markdown. |
-| STRUCTURED_SECTIONS | Các section đã cấu trúc. |
+| STRUCTURED_SECTIONS | Các section và đoạn văn của full text, kèm offset vào Markdown và đường dẫn TEI (xem mục dưới). |
 | REFERENCES | References trích xuất. |
 | TABLES | Dữ liệu bảng. |
 | FIGURES | Dữ liệu hình. |
 | PAPER_ANALYSIS_JSON | JSON analysis được đăng ký như artifact. |
 | FETCHER_FULLTEXT_MARKDOWN | Markdown từ luồng analysis tương thích. |
+
+### Structured sections
+
+Artifact `STRUCTURED_SECTIONS` (JSON, schema `structured-sections.v1`) được dựng từ TEI của GROBID và căn vào **Markdown của cùng lần xử lý**. Nó được tạo ngay khi worker PDF xử lý xong, hoặc bổ sung cho Work cũ bằng `npm run backfill:structured-sections` (mặc định dry-run, thêm `-- --apply` để ghi). Lấy schema tại `GET /artifact-schemas/structured-sections.v1`.
+
+- Mỗi section: `sectionId` (`sec-body-1`, `sec-back-1`…, ổn định với cùng TEI và `parserVersion`), `part` (`body` hoặc `back`), `number`, `heading`, `level`, `headingRange`, `teiPath`.
+- Mỗi đoạn: `paragraphId` (`sec-body-1-p1`…), `text`, `markdownRange`, `teiPath`. Mục danh sách là một đoạn bắt đầu bằng `- `.
+- **Offset:** nửa mở `[start, end)` trên chuỗi Markdown, đơn vị UTF-16 code unit (chỉ số chuỗi JavaScript; ký tự ngoài BMP như emoji tính 2). Decode file Markdown bằng UTF-8 rồi mới cắt. Bất biến: `markdown.slice(start, end) === text` (với heading là cả dòng, gồm các dấu `#`).
+- **Markdown nào:** artifact có `source.markdownArtifactId` trỏ tới `FULLTEXT_MARKDOWN` mà offset áp dụng. Đừng dùng offset trên Markdown của run khác. `source.teiArtifactId` là TEI nguồn, cũng là `sourceArtifactId` trong manifest.
+- **`teiPath`:** dạng XPath, chỉ số từ 1, bỏ namespace, ví dụ `/TEI/text/body/div[2]/p[3]`. Chỉ số đếm mọi phần tử cùng tên (kể cả `head`, `figure` bị bỏ qua). Đoạn gốc `/TEI/text/body` không có chỉ số vì là phần tử duy nhất.
+- **`alignment`:** `COMPLETE` khi mọi heading và đoạn đều được căn. `PARTIAL` khi có mục không tìm thấy trong Markdown: mục đó giữ `text` nhưng `markdownRange` là null; `unaligned` là số mục.
+- **Không có:** số trang PDF và bounding box. GROBID chưa được yêu cầu trả tọa độ, nên không có mapping về PDF.
+- **Chưa làm:** `REFERENCES`, `TABLES`, `FIGURES` vẫn là kind khai báo chưa có artifact nào được tạo.
+
+Đã kiểm với GROBID 0.9.1 trên hai bài báo thật: mọi `teiPath` trỏ đúng phần tử XML chứa đoạn văn và mọi offset cắt ra đúng `text`.
 
 ### Liệt kê — GET /works/:workId/artifacts
 
@@ -248,7 +266,21 @@ X-API-Key: <repository-api-key>
 
 kind tùy chọn; limit là số nguyên 1–100, mặc định 50. data là mảng manifest, hiện không có cursor. Service chỉ xét tối đa 500 artifact mới nhất theo createdAt trước khi lọc READY/kind/quyền, vì vậy danh sách không phải lịch sử vô hạn.
 
-Manifest gồm artifactId, workId, kind, version, checksum, checksumAlgorithm, contentType, sizeBytes, status, sourceArtifactId, processingRunId, createdAt, updatedAt và downloadUrl. checksumAlgorithm là SHA-256 nếu checksum có giá trị, ngược lại null. Không trả Cloudinary public_id, URL storage hoặc secret.
+Manifest dùng chung cho mọi loại artifact (PDF, Markdown, TEI, structured sections, analysis), cả ở danh sách artifact lẫn trong run analysis. Gồm artifactId, workId, kind, version, checksum, checksumAlgorithm, contentType, sizeBytes, status, sourceArtifactId, processingRunId, provenance, createdAt, updatedAt và downloadUrl. checksumAlgorithm là SHA-256 nếu checksum có giá trị, ngược lại null. Không trả Cloudinary public_id, URL storage hoặc secret.
+
+**Lineage:** `sourceArtifactId` là artifact đầu vào trực tiếp (PDF → TEI/Markdown; TEI → structured sections); `processingRunId` nhóm các artifact sinh ra trong cùng một lần xử lý.
+
+**Provenance:** `provenance = { source, producer, parserVersion }`.
+
+| Trường | Ý nghĩa |
+|---|---|
+| `source` | `RECORDED`: ghi lúc tạo artifact. `INFERRED`: artifact tạo trước khi có provenance, `producer.type` chỉ suy từ `kind`, `version` luôn null; không nên dựa vào. |
+| `producer.type` | `GROBID`, `PAPER_FETCHER`, `SYSTEM_DERIVED`, `USER_UPLOAD` hoặc `UNKNOWN`. |
+| `producer.name`, `producer.version` | Tên và phiên bản công cụ. Với GROBID, `version` là phiên bản server (ví dụ `0.9.1`), null nếu lúc đó không đọc được. |
+| `producer.provider`, `producer.model`, `producer.promptVersions` | Chỉ có nghĩa với analysis từ Paper Fetcher; null với artifact khác. |
+| `parserVersion` | Phiên bản bộ parse TEI và render Markdown (hiện `slr-tei-parser/1`). Null với artifact không qua parser. |
+
+Hiện chỉ Markdown/TEI do worker PDF, structured sections và analysis có provenance `RECORDED`. PDF gốc và metadata snapshot luôn là `INFERRED`: PDF có thể do người dùng tải lên hoặc nhập từ nguồn khác nên chưa phân biệt được.
 
 ### Manifest cụ thể — GET /works/:workId/artifacts/:artifactId
 
@@ -369,6 +401,7 @@ Dùng HTTPS, lưu key trong secret manager, không log header. Cấp scope/proje
 - Metadata có `journalIssn` nhưng chưa có OpenAlex journal/source ID hoặc endpoint danh mục journal. `journalIssn` là filter chính xác; `journal` vẫn là tìm chuỗi con. Work thiếu ISSN chỉ tìm được theo tên và có thể trùng tên/viết tắt.
 - Schema analysis v1 được phục vụ nhưng payload argumentation bên trong được để mở; API chưa định nghĩa ý nghĩa đầy đủ của từng rhetorical label, metric, offset hay source reference.
 - Checksum SHA-256 xác minh nội dung tại thời điểm tải. API không cam kết artifact ID/version bất biến hoặc thời hạn lưu trữ; registry có thể cập nhật record cùng ID. Đối tác nên lưu manifest, checksum và bản sao được phép sử dụng.
+- Hành vi hiện tại của việc lưu artifact (mô tả, không phải cam kết): `artifactId` do hệ thống sinh và ổn định cho một lần xử lý; `version` tăng theo từng `kind` của Work; file Markdown/TEI/structured sections của worker được upload với `overwrite: false`; chưa có mã nguồn nào xóa artifact đã publish. Cam kết bất biến và thời hạn lưu thuộc quyết định chính sách dữ liệu.
 - Quyền truy cập API là quyền kỹ thuật, không phải license. API không trả chính sách bản quyền, gửi nội dung cho model/provider, trích dẫn/xuất, retention hoặc thông báo thu hồi quyền; cần xác nhận riêng với đơn vị quản lý kho.
 - Cursor không hết hạn nhưng không khóa snapshot; thay đổi dữ liệu giữa các trang có thể ảnh hưởng kết quả. Run và artifact list chưa có cursor; artifact list xét tối đa 500 artifact mới nhất. Download có timeout upstream 60 giây, chưa có giới hạn dung lượng riêng của API.
 

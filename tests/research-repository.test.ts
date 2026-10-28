@@ -114,6 +114,29 @@ describe('Research Repository identity and schema', () => {
     expect(await repository.getStorageLocation(first.workId)).toBe(stableLocation);
   });
 
+  it('stores artifact provenance and keeps it when the artifact is registered again without one', async () => {
+    const memory = new MemoryFirestore();
+    const repository = new ResearchRepositoryService(memory as any);
+    const { workId } = await repository.resolveOrCreateWork({
+      metadata: { title: 'A study', normalizedTitle: 'a study', doi: '10.1000/provenance' }, identifier: { doi: '10.1000/provenance' },
+      source: { provider: 'TEST' }, projectId: 'project-a',
+    });
+    const provenance = {
+      producer: { type: 'SYSTEM_DERIVED' as const, name: 'slr-tei-parser', version: 'slr-tei-parser/1', model: null, promptVersions: null },
+      parserVersion: 'slr-tei-parser/1',
+    };
+    await repository.registerArtifact({
+      workId, kind: 'STRUCTURED_SECTIONS', artifactId: 'sections-1', publicId: 'repo/sections', contentType: 'application/json',
+      sourceArtifactId: 'tei-1', processingRunId: 'run-1', provenance,
+    });
+    await repository.registerArtifact({ workId, kind: 'STRUCTURED_SECTIONS', artifactId: 'sections-1', publicId: 'repo/sections', contentType: 'application/json' });
+
+    const [artifact] = await repository.listArtifacts(workId);
+    expect(artifact).toMatchObject({ artifactId: 'sections-1', kind: 'STRUCTURED_SECTIONS', sourceArtifactId: null, provenance });
+    await repository.registerArtifact({ workId, kind: 'SOURCE_PDF', artifactId: 'pdf-1', publicId: 'repo/a.pdf', contentType: 'application/pdf' });
+    expect((await repository.listArtifacts(workId)).find((item) => item.artifactId === 'pdf-1')).not.toHaveProperty('provenance');
+  });
+
   it('rejects conflicting identifier maps and records an unresolved conflict', async () => {
     const memory = new MemoryFirestore();
     memory.data.set(`researchIdentifiers/${identifierKey('doi', '10.1000/example')}`, { workId: 'work-one' });

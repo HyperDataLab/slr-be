@@ -131,6 +131,21 @@ describe('Paper Analysis run persistence', () => {
     expect(flagged.provenance?.sourceSchemaVersion).toBe(2);
   });
 
+  it('records Paper Fetcher provenance and the source PDF lineage on the analysis artifacts', async () => {
+    const service = new PaperAnalysisService();
+    await service.createRun(uploadInput());
+
+    const analysisArtifacts = mocks.registerArtifact.mock.calls.map(([input]) => input).filter((input: any) => input.kind !== 'SOURCE_PDF');
+    expect(analysisArtifacts.map((input: any) => input.kind).sort()).toEqual(['FETCHER_FULLTEXT_MARKDOWN', 'PAPER_ANALYSIS_JSON']);
+    for (const input of analysisArtifacts) {
+      expect(input.provenance).toEqual({
+        producer: { type: 'PAPER_FETCHER', name: 'SLR Paper Fetcher', version: null, provider: 'ollama', model: 'test', promptVersions: { extraction: '1' } },
+        parserVersion: null,
+      });
+      expect(input.sourceArtifactId).toBe('pdf-artifact');
+    }
+  });
+
   it('is safe for concurrent idempotent requests and does not create a duplicate run', async () => {
     const service = new PaperAnalysisService();
     const results = await Promise.allSettled([service.createRun(uploadInput()), service.createRun(uploadInput())]);

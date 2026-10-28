@@ -4,9 +4,42 @@ import { requireRepositoryApiKey, requireRepositoryScope, repositoryRateLimit, t
 import { analysisArtifactTypeSchema, analysisSchemaVersionSchema, artifactKindSchema, artifactListQuerySchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
 import { getAnalysisSchema, listAnalysisSchemas } from '../paper-analysis/analysis-schema-registry.js';
 import { repositoryApiService } from './repository-api.service.js';
+import { buildArtifactManifest } from './repository-api.manifest.js';
+import { getArtifactSchema, listArtifactSchemas, structuredSectionsExample } from '../structured-sections/structured-sections.registry.js';
 
 const router = Router();
 router.use(requireRepositoryApiKey, repositoryRateLimit);
+
+router.get('/artifact-schemas', requireRepositoryScope('repository:read'), (_req, res, next) => {
+  try {
+    const items = listArtifactSchemas().map((entry) => ({
+      schemaVersion: entry.schemaVersion,
+      artifactKind: entry.artifactKind,
+      description: entry.description,
+      exampleKind: entry.exampleKind,
+      ...artifactSchemaLinks(entry.schemaVersion),
+    }));
+    return res.status(200).json({ isSuccess: true, data: { items }, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/artifact-schemas/:schemaVersion', requireRepositoryScope('repository:read'), (req, res, next) => {
+  try {
+    return res.status(200).json({ isSuccess: true, data: lookupArtifactSchema(req.params.schemaVersion).schema, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/artifact-schemas/:schemaVersion/example', requireRepositoryScope('repository:read'), (req, res, next) => {
+  try {
+    const entry = lookupArtifactSchema(req.params.schemaVersion);
+    const { markdown, sections } = structuredSectionsExample();
+    // The Markdown is included so a reader can check the offsets: markdown.slice(start, end) === text.
+    return res.status(200).json({
+      isSuccess: true, data: sections, errors: null,
+      meta: { schemaVersion: entry.schemaVersion, exampleKind: entry.exampleKind, offsetsBase: { artifactKind: 'FULLTEXT_MARKDOWN', content: markdown } },
+    });
+  } catch (error) { return next(error); }
+});
 
 router.get('/taxonomy', requireRepositoryScope('repository:read'), async (req, res, next) => {
   try {
@@ -109,7 +142,7 @@ router.get('/works/:workId/artifacts', requireRepositoryScope('repository:read')
     const artifacts = await repositoryApiService.getWorkArtifacts(req.params.workId, client, parsed.data.kind, parsed.data.limit);
     return res.status(200).json({
       isSuccess: true,
-      data: artifacts.map((artifact) => artifactManifest(req.params.workId, artifact)),
+      data: artifacts.map((artifact) => buildArtifactManifest(req.params.workId, artifact)),
       errors: null,
     });
   } catch (error) { return next(error); }
@@ -119,7 +152,7 @@ router.get('/works/:workId/artifacts/:artifactId', requireRepositoryScope('repos
   try {
     const client = (req as RepositoryApiRequest).repositoryApiClient!;
     const { artifact } = await repositoryApiService.getWorkArtifact(req.params.workId, req.params.artifactId, client);
-    return res.status(200).json({ isSuccess: true, data: artifactManifest(req.params.workId, artifact), errors: null });
+    return res.status(200).json({ isSuccess: true, data: buildArtifactManifest(req.params.workId, artifact), errors: null });
   } catch (error) { return next(error); }
 });
 
@@ -195,31 +228,25 @@ function analysisSchemaLinks(schemaVersion: string) {
   return { schemaUrl: base, exampleUrl: `${base}/example` };
 }
 
+function artifactSchemaLinks(schemaVersion: string) {
+  const base = `/api/public/v1/repository/artifact-schemas/${encodeURIComponent(schemaVersion)}`;
+  return { schemaUrl: base, exampleUrl: `${base}/example` };
+}
+
+function lookupArtifactSchema(schemaVersion: string) {
+  const parsed = analysisSchemaVersionSchema.safeParse(schemaVersion);
+  if (!parsed.success) throw new BadRequestError('schemaVersion is invalid', 'INVALID_SCHEMA_VERSION');
+  const entry = getArtifactSchema(parsed.data);
+  if (!entry) throw new NotFoundError('Artifact schema version not found', 'ARTIFACT_SCHEMA_NOT_FOUND');
+  return entry;
+}
+
 function lookupAnalysisSchema(schemaVersion: string) {
   const parsed = analysisSchemaVersionSchema.safeParse(schemaVersion);
   if (!parsed.success) throw new BadRequestError('schemaVersion is invalid', 'INVALID_SCHEMA_VERSION');
   const entry = getAnalysisSchema(parsed.data);
   if (!entry) throw new NotFoundError('Analysis schema version not found', 'ANALYSIS_SCHEMA_NOT_FOUND');
   return entry;
-}
-
-function artifactManifest(workId: string, artifact: { artifactId: string; kind: string; version: number; checksum: string | null; contentType: string; sizeBytes: number | null; status: string; sourceArtifactId: string | null; processingRunId: string | null; createdAt: string; updatedAt: string }) {
-  return {
-    artifactId: artifact.artifactId,
-    workId,
-    kind: artifact.kind,
-    version: artifact.version,
-    checksum: artifact.checksum,
-    checksumAlgorithm: artifact.checksum ? 'SHA-256' : null,
-    contentType: artifact.contentType,
-    sizeBytes: artifact.sizeBytes,
-    status: artifact.status,
-    sourceArtifactId: artifact.sourceArtifactId,
-    processingRunId: artifact.processingRunId,
-    createdAt: artifact.createdAt,
-    updatedAt: artifact.updatedAt,
-    downloadUrl: `/api/public/v1/repository/works/${encodeURIComponent(workId)}/artifacts/${encodeURIComponent(artifact.artifactId)}/download`,
-  };
 }
 
 function pipeArtifact(file: Awaited<ReturnType<typeof repositoryApiService.downloadWorkArtifact>>, res: Response, next: NextFunction) {

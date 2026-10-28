@@ -233,6 +233,13 @@ export class PaperAnalysisService {
           publicId: uploaded.public_id || publicId, contentType: definition.contentType,
           checksum, sizeBytes: definition.file.buffer.byteLength, deliveryType: 'authenticated', resourceType: 'raw',
           processingRunId: runId, sourceArtifactId: run.sourcePdfArtifactId || null,
+          provenance: {
+            producer: {
+              type: 'PAPER_FETCHER', name: 'SLR Paper Fetcher', version: null,
+              provider: run.provenance?.provider ?? null, model: run.provenance?.model ?? null, promptVersions: run.provenance?.promptVersions ?? null,
+            },
+            parserVersion: null,
+          },
         });
         artifacts[definition.type] = {
           artifactId, kind: definition.kind, publicId: uploaded.public_id || publicId,

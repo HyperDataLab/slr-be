@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   fulltext: vi.fn(),
   alive: vi.fn(),
+  version: vi.fn(),
   axiosGet: vi.fn(),
   resolveWork: vi.fn(),
   registerArtifact: vi.fn(),
@@ -94,11 +96,13 @@ vi.mock('../src/modules/grobid/grobid.service.js', () => ({
   GrobidService: class {
     processFulltext = mocks.fulltext;
     isAlive = mocks.alive;
+    getVersion = mocks.version;
   },
 }));
 
 import { env } from '../src/config/env.js';
-import { PdfProcessingWorker } from '../src/modules/pdf-processing/pdf-processing.worker.js';
+import { PdfProcessingWorker, teiSourceMetadata } from '../src/modules/pdf-processing/pdf-processing.worker.js';
+import { parseTei } from '../src/modules/grobid/tei-parser.js';
 import { PdfProcessingError } from '../src/modules/grobid/grobid.errors.js';
 import { parsePaperMetadata, serializePaperMetadata } from '../src/modules/papers/paper-assets.js';
 import { parsePaperFullTextInfo } from '../src/modules/papers/paper-markdown.js';
@@ -181,6 +185,7 @@ describe('PdfProcessingWorker', () => {
     mocks.listArtifacts.mockResolvedValue([]);
     mocks.getStorageLocation.mockResolvedValue('j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test');
     mocks.alive.mockResolvedValue(true);
+    mocks.version.mockResolvedValue('0.9.1');
     counter += 1;
     worker = new PdfProcessingWorker();
     mocks.upload.mockImplementation(async (_buffer: Buffer, options: { public_id: string }) => ({
@@ -207,7 +212,7 @@ describe('PdfProcessingWorker', () => {
     expect(mocks.fulltext).toHaveBeenCalledTimes(1);
 
     // The new asset is published before the paper pointer is changed.
-    expect(mocks.upload).toHaveBeenCalledTimes(2);
+    expect(mocks.upload).toHaveBeenCalledTimes(3);
     const [buffer, options] = mocks.upload.mock.calls[0];
     expect(options).toMatchObject({ resource_type: 'raw', overwrite: false });
     expect(options.public_id).toContain('/repository/j/unclassified/v/unclassified/d/unclassified/f/unclassified/s/unclassified/t/unclassified/w/test/processing/');
@@ -244,6 +249,98 @@ describe('PdfProcessingWorker', () => {
     expect(job.leaseUntil).toBeUndefined();
     expect(job.lastError).toBeUndefined();
     expect(job.finishedAt).toBeTruthy();
+  });
+
+  // Firestore rejects an array directly inside an array, and `undefined` anywhere.
+  const firestoreProblems = (value: unknown, path = '$'): string[] => {
+    if (value === undefined) return [`${path} is undefined`];
+    if (Array.isArray(value)) {
+      return value.flatMap((item, index) => Array.isArray(item) ? [`${path}[${index}] is an array inside an array`] : firestoreProblems(item, `${path}[${index}]`));
+    }
+    if (value && typeof value === 'object') return Object.entries(value).flatMap(([key, item]) => firestoreProblems(item, `${path}.${key}`));
+    return [];
+  };
+
+  it('stores only Firestore-safe bibliographic metadata as the Work source, even when the TEI has tables', async () => {
+    // Guard the premise: the fixture really contains the shape Firestore rejects.
+    expect(firestoreProblems(parseTei(tei))).not.toEqual([]);
+    seed();
+    mocks.fulltext.mockResolvedValue(tei);
+
+    await worker.processJob(jobId);
+
+    const { source } = mocks.resolveWork.mock.calls[0][0];
+    expect(source.provider).toBe('GROBID');
+    expect(firestoreProblems(source.originalMetadata)).toEqual([]);
+    expect(source.originalMetadata).not.toHaveProperty('sections');
+    expect(source.originalMetadata).not.toHaveProperty('figures');
+    expect(source.originalMetadata).not.toHaveProperty('references');
+    expect(source.originalMetadata).toMatchObject({ title: expect.any(String), doi: '10.1234/jes.2023.001', year: 2023 });
+    expect(source.originalMetadata.counts.figures).toBeGreaterThan(0);
+    expect(mocks.store.get(jobPath)).toMatchObject({ status: 'COMPLETED' });
+  });
+
+  it('teiSourceMetadata turns missing header fields into null rather than undefined', () => {
+    const metadata = teiSourceMetadata(parseTei('<TEI xmlns="http://www.tei-c.org/ns/1.0"><text><body/></text></TEI>'));
+    expect(firestoreProblems(metadata)).toEqual([]);
+    expect(metadata).toMatchObject({ title: null, abstract: null, doi: null, year: null, journal: null, authors: [], keywords: [] });
+  });
+
+  it('registers Markdown, TEI and structured sections with lineage and recorded provenance', async () => {
+    seed();
+    mocks.fulltext.mockResolvedValue(tei);
+
+    await worker.processJob(jobId);
+
+    const registered = mocks.registerArtifact.mock.calls.map(([input]) => input);
+    expect(registered.map((input) => input.kind)).toEqual(['FULLTEXT_MARKDOWN', 'GROBID_TEI', 'STRUCTURED_SECTIONS']);
+    const [markdownArtifact, teiArtifact, sectionsArtifact] = registered;
+    expect(markdownArtifact.provenance).toEqual({
+      producer: { type: 'GROBID', name: 'GROBID', version: '0.9.1', model: null, promptVersions: null }, parserVersion: 'slr-tei-parser/1',
+    });
+    expect(teiArtifact.provenance.producer.version).toBe('0.9.1');
+    expect(sectionsArtifact).toMatchObject({
+      sourceArtifactId: teiArtifact.artifactId, processingRunId: teiArtifact.processingRunId, contentType: 'application/json', deliveryType: 'authenticated',
+      provenance: { producer: { type: 'SYSTEM_DERIVED', name: 'slr-tei-parser' }, parserVersion: 'slr-tei-parser/1' },
+    });
+
+    // The published sections must index the exact Markdown that was uploaded, end to end.
+    const [sectionsBuffer, sectionsOptions] = mocks.upload.mock.calls[2];
+    expect(sectionsOptions).toMatchObject({ public_id: 'structured-sections', format: 'json', type: 'authenticated', overwrite: false });
+    expect(sectionsArtifact.checksum).toBe(createHash('sha256').update(sectionsBuffer as Buffer).digest('hex'));
+    const sections = JSON.parse((sectionsBuffer as Buffer).toString('utf8'));
+    const uploadedMarkdown = (mocks.upload.mock.calls[0][0] as Buffer).toString('utf8');
+    expect(sections.alignment).toEqual({ status: 'COMPLETE', unaligned: 0 });
+    expect(sections.source).toMatchObject({ workId: 'work-test', teiArtifactId: teiArtifact.artifactId, markdownArtifactId: markdownArtifact.artifactId });
+    const paragraphs = sections.sections.flatMap((section: any) => section.paragraphs);
+    expect(paragraphs.length).toBeGreaterThan(0);
+    for (const paragraph of paragraphs) expect(uploadedMarkdown.slice(paragraph.markdownRange.start, paragraph.markdownRange.end)).toBe(paragraph.text);
+  });
+
+  it('records a null GROBID version when it cannot be read, without failing the job', async () => {
+    seed();
+    mocks.fulltext.mockResolvedValue(tei);
+    mocks.version.mockRejectedValue(new Error('version endpoint down'));
+
+    await worker.processJob(jobId);
+
+    expect(mocks.registerArtifact.mock.calls[0][0].provenance.producer.version).toBeNull();
+    expect(mocks.store.get(jobPath)).toMatchObject({ status: 'COMPLETED' });
+  });
+
+  it('still completes the job when structured sections cannot be published', async () => {
+    seed();
+    mocks.fulltext.mockResolvedValue(tei);
+    mocks.upload.mockImplementation(async (_buffer: Buffer, options: { public_id: string }) => {
+      if (options.public_id === 'structured-sections') throw new Error('cloudinary rejected sections');
+      return { public_id: options.public_id, secure_url: `https://res.cloudinary.com/new/${options.public_id}`, type: 'authenticated' };
+    });
+
+    await worker.processJob(jobId);
+
+    expect(mocks.store.get(jobPath)).toMatchObject({ status: 'COMPLETED' });
+    expect(mocks.store.get(paperPath)!.pdf).toMatchObject({ processingStatus: 'COMPLETED' });
+    expect(mocks.registerArtifact.mock.calls.map(([input]) => input.kind)).toEqual(['FULLTEXT_MARKDOWN', 'GROBID_TEI']);
   });
 
   it('keeps an explicit title when it was not provisional (fill-only merge)', async () => {

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://slr-system.local/schemas/structured-sections.v1.json",
+  "title": "SLR structured sections (STRUCTURED_SECTIONS artifact)",
+  "description": "Sections and paragraphs of a paper's full text, derived from the GROBID TEI and aligned to the FULLTEXT_MARKDOWN artifact of the same processing run. Offsets are half-open ranges [start, end) into that Markdown string, counted in UTF-16 code units (a JavaScript string index; characters outside the Basic Multilingual Plane count as 2). Decode the Markdown file as UTF-8 before slicing. PDF page numbers and bounding boxes are NOT available: GROBID is not asked for coordinates. Additional properties may appear in later minor additions without a version change.",
+  "type": "object",
+  "required": ["schemaVersion", "parserVersion", "source", "offsets", "alignment", "sections"],
+  "properties": {
+    "schemaVersion": { "const": "structured-sections.v1" },
+    "parserVersion": { "type": "string", "description": "Version of the TEI parser and Markdown renderer that produced the sections and offsets." },
+    "source": {
+      "type": "object",
+      "required": ["workId", "teiArtifactId", "markdownArtifactId"],
+      "properties": {
+        "workId": { "type": "string" },
+        "teiArtifactId": { "type": ["string", "null"], "description": "GROBID_TEI artifact the sections were parsed from." },
+        "markdownArtifactId": { "type": ["string", "null"], "description": "FULLTEXT_MARKDOWN artifact the offsets point into." }
+      }
+    },
+    "offsets": {
+      "type": "object",
+      "required": ["base", "unit"],
+      "properties": {
+        "base": { "const": "FULLTEXT_MARKDOWN" },
+        "unit": { "const": "UTF16_CODE_UNIT" }
+      }
+    },
+    "alignment": {
+      "type": "object",
+      "description": "COMPLETE when every heading and paragraph was located in the Markdown. PARTIAL means unaligned items have a null range; their text is still present.",
+      "required": ["status", "unaligned"],
+      "properties": {
+        "status": { "enum": ["COMPLETE", "PARTIAL"] },
+        "unaligned": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "sections": {
+      "type": "array",
+      "description": "Body sections first, then back matter, each in document order.",
+      "items": { "$ref": "#/$defs/section" }
+    }
+  },
+  "$defs": {
+    "range": {
+      "type": "object",
+      "required": ["start", "end"],
+      "properties": {
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 0, "description": "Exclusive. Never less than start." }
+      }
+    },
+    "section": {
+      "type": "object",
+      "required": ["sectionId", "part", "order", "number", "heading", "level", "headingRange", "teiPath", "paragraphs"],
+      "properties": {
+        "sectionId": { "type": "string", "description": "Stable for a given TEI and parserVersion: sec-{part}-{order+1}." },
+        "part": { "enum": ["body", "back"] },
+        "order": { "type": "integer", "minimum": 0, "description": "Zero-based position within its part." },
+        "number": { "type": ["string", "null"], "description": "Section number as printed, e.g. \"2.1\"." },
+        "heading": { "type": ["string", "null"], "description": "Heading text. Null for text that has no heading of its own." },
+        "level": { "type": "integer", "minimum": 1, "maximum": 4 },
+        "headingRange": {
+          "anyOf": [{ "$ref": "#/$defs/range" }, { "type": "null" }],
+          "description": "The Markdown heading line including its # marks. Null when the section has no title or it was not aligned."
+        },
+        "teiPath": { "type": ["string", "null"], "description": "XPath-like location of the section element in the TEI: 1-based indices, namespace prefixes omitted, e.g. /TEI/text/body/div[2]." },
+        "paragraphs": { "type": "array", "items": { "$ref": "#/$defs/paragraph" } }
+      }
+    },
+    "paragraph": {
+      "type": "object",
+      "required": ["paragraphId", "text", "markdownRange", "teiPath"],
+      "properties": {
+        "paragraphId": { "type": "string", "description": "{sectionId}-p{n}, n starting at 1." },
+        "text": { "type": "string", "description": "Equals the Markdown slice at markdownRange (after Markdown escaping of a leading # and code fences). List items start with \"- \"." },
+        "markdownRange": { "anyOf": [{ "$ref": "#/$defs/range" }, { "type": "null" }] },
+        "teiPath": { "type": ["string", "null"], "description": "XPath-like location of the paragraph, formula or list item in the TEI." }
+      }
+    }
+  }
+}

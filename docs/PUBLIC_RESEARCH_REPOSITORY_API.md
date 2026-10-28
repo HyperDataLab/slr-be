@@ -31,6 +31,9 @@ Giới hạn hiện tại là 120 request/phút theo client và IP, lưu trong b
 | GET | `/analysis-schemas` | `analysis:read` | Liệt kê schema analysis được hỗ trợ |
 | GET | `/analysis-schemas/:schemaVersion` | `analysis:read` | JSON Schema theo version |
 | GET | `/analysis-schemas/:schemaVersion/example` | `analysis:read` | JSON mẫu tổng hợp, không nhạy cảm |
+| GET | `/artifact-schemas` | `repository:read` | Schema của artifact dẫn xuất (`structured-sections.v1`) |
+| GET | `/artifact-schemas/:schemaVersion` | `repository:read` | JSON Schema theo version |
+| GET | `/artifact-schemas/:schemaVersion/example` | `repository:read` | Ví dụ kèm Markdown để kiểm offset |
 | GET | `/works/:workId` | `repository:read` | Metadata canonical, phân loại, availability và links |
 | GET | `/works/:workId/metadata?format=json\|ris\|bibtex` | `repository:read` | Export bibliography |
 | GET | `/works/:workId/artifacts?kind=SOURCE_PDF&limit=50` | `repository:read` | Liệt kê artifact READY được phép đọc |
@@ -73,7 +76,7 @@ Tìm `q` hiện quét tối đa 1,000 ứng viên Firestore mỗi trang và lọ
 
 ## Artifact và analysis run
 
-Artifact manifest có `artifactId`, `workId`, `kind`, `version`, `checksum`, `checksumAlgorithm` (`SHA-256` khi có checksum), `contentType`, `sizeBytes`, `status`, lineage, timestamps và API `downloadUrl`. `public_id`, storage key và credential không được trả cho caller. API chưa cam kết ID/version bất biến hay thời hạn lưu artifact.
+Artifact manifest có `artifactId`, `workId`, `kind`, `version`, `checksum`, `checksumAlgorithm` (`SHA-256` khi có checksum), `contentType`, `sizeBytes`, `status`, lineage (`sourceArtifactId`, `processingRunId`), `provenance` (`source` `RECORDED`/`INFERRED`, `producer`, `parserVersion`), timestamps và API `downloadUrl`. Chi tiết provenance và schema structured sections xem `API_KHO_BAI_BAO_KHO_TONG.md`. `public_id`, storage key và credential không được trả cho caller. API chưa cam kết ID/version bất biến hay thời hạn lưu artifact.
 
 Analysis run trả `runId`, `workId`, `status`, `reviewStatus`, `schemaVersion`, `source`, `provenance` và link tới analysis JSON/full-text/PDF. Payload JSON được giữ nguyên từ SLR Paper Fetcher; artifact có `PAPER_ANALYSIS_JSON` và `FETCHER_FULLTEXT_MARKDOWN`. Các run chưa `READY` không xuất hiện. Giá trị `NEEDS_HUMAN_REVIEW` là trạng thái review của analysis draft; không phải SLR extraction consensus hay screening decision.
 
