@@ -184,10 +184,13 @@ export function paperPdfPublicId(projectId: string, baseName: string): string {
 
 /** Delivery URL computed server-side from a public id; never from client input. */
 export function paperPdfDeliveryUrl(publicId: string, deliveryType = 'upload'): string {
-  if (deliveryType === 'authenticated') {
-    return paperArtifactDeliveryUrl({ publicId, deliveryType, fileName: publicId.split('/').pop() || 'paper.pdf' });
-  }
-  return cloudinary.url(publicId, { resource_type: 'raw', secure: true });
+  const fileName = publicId.split('/').pop() || 'paper.pdf';
+  const format = fileName.split('.').pop() || 'pdf';
+  return cloudinary.utils.private_download_url(publicId, format, {
+    resource_type: 'raw',
+    type: deliveryType === 'authenticated' ? 'authenticated' : 'upload',
+    expires_at: Math.floor(Date.now() / 1000) + 300,
+  });
 }
 
 export function paperArtifactDeliveryUrl(file: Pick<PaperAsset, 'publicId' | 'deliveryType' | 'fileName'>): string {
@@ -347,8 +350,8 @@ export async function hydratePaper<T extends object>(paper: T): Promise<T & Pape
 
 function addSignedArtifactUrls<T extends object>(paper: T): T {
   const record = paper as T & { pdf?: { storagePath?: string; url?: string; fileName?: string; deliveryType?: string }; pdfUrl?: string; metadataFile?: PaperAsset };
-  const pdf = record.pdf?.storagePath && record.pdf.deliveryType === 'authenticated'
-    ? { ...record.pdf, url: paperArtifactDeliveryUrl({ publicId: record.pdf.storagePath, fileName: record.pdf.fileName || 'paper.pdf', deliveryType: 'authenticated' }) }
+  const pdf = record.pdf?.storagePath
+    ? { ...record.pdf, url: paperPdfDeliveryUrl(record.pdf.storagePath, record.pdf.deliveryType || 'upload') }
     : record.pdf;
   const metadataFile = record.metadataFile?.deliveryType === 'authenticated'
     ? { ...record.metadataFile, url: paperArtifactDeliveryUrl(record.metadataFile) }
