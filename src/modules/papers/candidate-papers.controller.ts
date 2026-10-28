@@ -71,7 +71,7 @@ export class CandidatePapersController {
         isSuccess: true,
         success: true,
         message: result.message,
-        data: null,
+        data: { found: result.found, added: result.added },
         errors: null,
       });
     } catch (error) {

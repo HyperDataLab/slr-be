@@ -234,7 +234,7 @@ export class CandidatePapersService {
     if (!pdfId) {
       throw new ConflictError('Upload the full text of this paper before extracting its references', 'PAPER_PDF_REQUIRED');
     }
-    const references = await this.readReferences(pdfId);
+    const references = await this.readReferences(pdfId, paper.pdf?.deliveryType || 'upload');
 
     const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
     const known = await this.knownPapers(projectId, paperId);
@@ -262,12 +262,12 @@ export class CandidatePapersService {
     return { found: references.length, added: added.length, message: `${added.length} new reference(s) added to the candidate pool.` };
   }
 
-  private async readReferences(pdfPublicId: string) {
+  private async readReferences(pdfPublicId: string, deliveryType = 'upload') {
     try {
       if (!await this.grobid.isAlive()) {
         throw new PdfProcessingError('GROBID_UNAVAILABLE', 'GROBID service is unreachable', true);
       }
-      const pdf = await downloadPaperPdf(pdfPublicId);
+      const pdf = await downloadPaperPdf(pdfPublicId, deliveryType);
       assertPdfBuffer(pdf);
       return parseTei(await this.grobid.processFulltext(pdf)).references;
     } catch (error) {

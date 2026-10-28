@@ -10,7 +10,7 @@ import {
   listPapersQuerySchema,
 } from './papers.schemas.js';
 
-import { upload } from '../../middleware/upload.middleware.js';
+import { paperFullTextPdfUpload } from '../../middleware/upload.middleware.js';
 
 import { CandidatePapersController } from './candidate-papers.controller.js';
 
@@ -40,7 +40,7 @@ router.get('/data-quality', requireProjectRole('MEMBER'), statsController.getDat
 
 router.get('/:paperId/fulltext-markdown', requireProjectRole('MEMBER'), controller.getFullTextMarkdown);
 router.get('/:paperId', requireProjectRole('MEMBER'), controller.getById);
-router.post('/:paperId/pdf', requireProjectRole('OWNER'), upload.single('file'), controller.uploadPdf);
+router.post('/:paperId/pdf', requireProjectRole('OWNER'), paperFullTextPdfUpload, controller.uploadPdf);
 router.delete('/:paperId', requireProjectRole('OWNER'), controller.delete);
 
 export default router;
