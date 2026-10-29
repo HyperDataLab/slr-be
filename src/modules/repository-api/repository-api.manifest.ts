@@ -15,6 +15,7 @@ const inferredProducers: Record<ArtifactKind, ArtifactProvenance['producer']['ty
   FIGURES: 'UNKNOWN',
   PAPER_ANALYSIS_JSON: 'PAPER_FETCHER',
   FETCHER_FULLTEXT_MARKDOWN: 'PAPER_FETCHER',
+  FETCHER_FULLTEXT_MAPPING: 'PAPER_FETCHER',
 };
 
 /**

@@ -30,7 +30,7 @@ export const canonicalMetadataSchema = z.object({
 }).strict();
 
 export type CanonicalMetadata = z.infer<typeof canonicalMetadataSchema>;
-export type ArtifactKind = 'SOURCE_PDF' | 'METADATA_SNAPSHOT' | 'GROBID_TEI' | 'FULLTEXT_MARKDOWN' | 'STRUCTURED_SECTIONS' | 'REFERENCES' | 'TABLES' | 'FIGURES' | 'PAPER_ANALYSIS_JSON' | 'FETCHER_FULLTEXT_MARKDOWN';
+export type ArtifactKind = 'SOURCE_PDF' | 'METADATA_SNAPSHOT' | 'GROBID_TEI' | 'FULLTEXT_MARKDOWN' | 'STRUCTURED_SECTIONS' | 'REFERENCES' | 'TABLES' | 'FIGURES' | 'PAPER_ANALYSIS_JSON' | 'FETCHER_FULLTEXT_MARKDOWN' | 'FETCHER_FULLTEXT_MAPPING';
 export type ArtifactStatus = 'PENDING' | 'UPLOADING' | 'PROCESSING' | 'READY' | 'FAILED';
 
 export interface ResearchWorkRecord {
@@ -44,6 +44,8 @@ export interface ResearchWorkRecord {
   contentAvailability: { hasPdf: boolean; hasFullText: boolean; hasAnalysis?: boolean; currentPdfArtifactId?: string; currentFullTextArtifactId?: string; processingStatus: 'NOT_STARTED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' };
   accessPolicy: { visibility: 'SYSTEM_WIDE' | 'PROJECT_SCOPED' | 'RESTRICTED'; allowedProjectIds: string[] };
   metadataProvenance: { source: string; sourcePriority: number; retrievedAt: string; schemaVersion: number };
+  /** Last DOI enrichment attempt against Crossref and OpenAlex, used to limit repeated provider calls. */
+  metadataEnrichmentAttemptedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

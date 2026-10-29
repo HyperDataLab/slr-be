@@ -4,13 +4,16 @@ import type { ArtifactKind, ArtifactRecord, CanonicalMetadata, ResearchWorkRecor
 import type { PaperAnalysisRun } from '../paper-analysis/paper-analysis.service.js';
 import { resolveAnalysisSchemaVersion } from '../paper-analysis/analysis-schema-registry.js';
 import { db } from '../../config/firebase.js';
+import { createLogger } from '../../config/logger.js';
 import { paperArtifactDeliveryUrl } from '../papers/paper-assets.js';
-import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
+import { AppError, BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 import { normalizeDoi, normalizeOpenAlexId } from '../research-repository/research-repository.service.js';
 import type { RepositoryApiClient } from './repository-api.auth.js';
 import { buildArtifactManifest } from './repository-api.manifest.js';
 import { canReadArtifact, canReadWork } from './repository-api.access.js';
-import type { TaxonomyQuery, WorkSearchQuery } from './repository-api.schemas.js';
+import { hasMetadataGaps, lookupMetadataByDoi, mergeMissingMetadata } from './repository-metadata-enrichment.js';
+import type { AnalysisSummaryQuery, TaxonomyQuery, WorkSearchQuery } from './repository-api.schemas.js';
+import { buildAnalysisSummary } from './repository-analysis-summary.js';
 
 const taxonomyCollections = {
   domain: 'researchTaxonomyDomains', field: 'researchTaxonomyFields',
@@ -22,6 +25,27 @@ const classificationFields = {
 const taxonomyRank = { domain: 0, field: 1, subfield: 2, topic: 3 } as const;
 const MAX_CANDIDATES_PER_SEARCH = 1000;
 const SCAN_BATCH_SIZE = 200;
+const METADATA_ENRICHMENT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const MAX_ANALYSIS_SUMMARY_ARTIFACT_BYTES = 50 * 1024 * 1024;
+const logger = createLogger('REPOSITORY_API');
+
+async function parseAnalysisJsonStream(stream: NodeJS.ReadableStream): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  for await (const chunk of stream as AsyncIterable<Buffer | string>) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buffer.length;
+    if (totalBytes > MAX_ANALYSIS_SUMMARY_ARTIFACT_BYTES) {
+      throw new AppError('Analysis JSON is too large to summarize', 413, 'ANALYSIS_SUMMARY_SOURCE_TOO_LARGE');
+    }
+    chunks.push(buffer);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+  } catch {
+    throw new AppError('Stored analysis artifact is not valid JSON', 500, 'ANALYSIS_JSON_INVALID');
+  }
+}
 
 export interface WorkArtifactDownload {
   artifact: ArtifactRecord;
@@ -107,7 +131,7 @@ export class RepositoryApiService {
     let baseQuery: Query<DocumentData> = db.collection('researchWorks');
     if (baseTaxon) baseQuery = baseQuery.where(`classification.${classificationFields[baseTaxon.level]}`, 'array-contains', baseTaxon.id);
 
-    const results: Array<{ docId: string; work: ResearchWorkRecord; hasAnalysis: boolean }> = [];
+    const results: Array<{ docId: string; work: ResearchWorkRecord }> = [];
     const analysisAvailability = new Map<string, boolean>();
     let scanned = 0;
     let exhausted = false;
@@ -133,7 +157,7 @@ export class RepositoryApiService {
       for (const candidate of visibility) {
         const hasAnalysis = candidate.work.contentAvailability?.hasAnalysis ?? analysisAvailability.get(candidate.id) ?? false;
         if (this.matchesWork(candidate.work, query, taxonomyFilters, hasAnalysis)) {
-          results.push({ docId: candidate.id, work: candidate.work, hasAnalysis });
+          results.push({ docId: candidate.id, work: candidate.work });
           if (results.length > query.limit) break;
         }
       }
@@ -147,7 +171,7 @@ export class RepositoryApiService {
         ? encodeCursor(lastScannedId, fingerprint)
         : null;
     return {
-      items: pageResults.map(({ docId, work, hasAnalysis }) => this.workSummary(docId, work, hasAnalysis)),
+      items: pageResults.map(({ docId, work }) => this.workSummary(docId, work)),
       page: { limit: query.limit, nextCursor, scanLimitReached: !exhausted && scanned >= MAX_CANDIDATES_PER_SEARCH },
     };
   }
@@ -158,6 +182,82 @@ export class RepositoryApiService {
     const work = snapshot.data() as ResearchWorkRecord;
     if (!canReadWork(work, client)) throw new NotFoundError('Research Work not found', 'WORK_NOT_FOUND');
     return work;
+  }
+
+  async getWorkDetails(workId: string, client: RepositoryApiClient): Promise<ResearchWorkRecord> {
+    const work = await this.getWork(workId, client);
+    const doi = normalizeDoi(work.identifiers?.doi || work.canonicalMetadata.doi);
+    const classificationIsEmpty = !work.classification.primaryTopicId
+      && !work.classification.topicIds.length && !work.classification.subfieldIds.length
+      && !work.classification.fieldIds.length && !work.classification.domainIds.length;
+    if (!doi || (!hasMetadataGaps(work.canonicalMetadata) && !classificationIsEmpty)) return work;
+    const lastAttempt = work.metadataEnrichmentAttemptedAt ? Date.parse(work.metadataEnrichmentAttemptedAt) : 0;
+    if (Number.isFinite(lastAttempt) && Date.now() - lastAttempt < METADATA_ENRICHMENT_COOLDOWN_MS) return work;
+
+    const lookup = await lookupMetadataByDoi(doi);
+    if (lookup.sources.length === 0) {
+      logger.warn({ workId, doi }, 'No DOI metadata was found in Crossref or OpenAlex');
+    }
+    const workRef = db.collection('researchWorks').doc(workId);
+    const attemptedAt = new Date().toISOString();
+    await db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(workRef);
+      if (!snapshot.exists) return;
+      const current = snapshot.data() as ResearchWorkRecord;
+      const currentAttempt = current.metadataEnrichmentAttemptedAt ? Date.parse(current.metadataEnrichmentAttemptedAt) : 0;
+      if (Number.isFinite(currentAttempt) && Date.now() - currentAttempt < METADATA_ENRICHMENT_COOLDOWN_MS) return;
+
+      const metadata = mergeMissingMetadata(current.canonicalMetadata, lookup.metadata);
+      const classification = {
+        ...current.classification,
+        primaryTopicId: current.classification.primaryTopicId || lookup.classification.primaryTopicId,
+        topicIds: [...new Set([...(current.classification.topicIds || []), ...(lookup.classification.topicIds || [])])],
+        subfieldIds: [...new Set([...(current.classification.subfieldIds || []), ...(lookup.classification.subfieldIds || [])])],
+        fieldIds: [...new Set([...(current.classification.fieldIds || []), ...(lookup.classification.fieldIds || [])])],
+        domainIds: [...new Set([...(current.classification.domainIds || []), ...(lookup.classification.domainIds || [])])],
+      };
+      const metadataChanged = JSON.stringify(metadata) !== JSON.stringify(current.canonicalMetadata);
+      const classificationChanged = JSON.stringify(classification) !== JSON.stringify(current.classification);
+      transaction.update(workRef, {
+        metadataEnrichmentAttemptedAt: attemptedAt,
+        ...(metadataChanged || classificationChanged ? {
+          canonicalMetadata: metadata,
+          classification,
+          identifiers: {
+            ...current.identifiers,
+            openAlexId: metadata.openAlexId || current.identifiers.openAlexId,
+            external: { ...(current.identifiers.external || {}), ...(metadata.externalIdentifiers || {}) },
+          },
+          updatedAt: attemptedAt,
+        } : {}),
+      });
+      for (const source of lookup.sources) {
+        transaction.set(workRef.collection('sourceRecords').doc(`doi_${source.provider.toLowerCase()}`), {
+          provider: source.provider,
+          externalId: source.externalId,
+          sourceUrl: source.sourceUrl,
+          retrievedAt: attemptedAt,
+          originalMetadata: JSON.parse(JSON.stringify(source.metadata)),
+        }, { merge: true });
+      }
+    });
+    return this.getWork(workId, client);
+  }
+
+  async getWorkMetadataSources(workId: string, client: RepositoryApiClient) {
+    await this.getWork(workId, client);
+    const snapshot = await db.collection('researchWorks').doc(workId).collection('sourceRecords')
+      .orderBy('retrievedAt', 'desc').limit(50).get();
+    return snapshot.docs.map((doc) => {
+      const source = doc.data();
+      return {
+        provider: source.provider || null,
+        externalId: source.externalId || null,
+        sourceUrl: source.sourceUrl || null,
+        retrievedAt: source.retrievedAt || null,
+        originalMetadata: source.originalMetadata || null,
+      };
+    });
   }
 
   async getWorkArtifacts(workId: string, client: RepositoryApiClient, kind?: ArtifactKind, limit = 50): Promise<ArtifactRecord[]> {
@@ -179,11 +279,15 @@ export class RepositoryApiService {
 
   async downloadWorkArtifact(workId: string, artifactId: string, client: RepositoryApiClient): Promise<WorkArtifactDownload> {
     const { work, artifact } = await this.getWorkArtifact(workId, artifactId, client);
+    return this.streamWorkArtifact(work, artifact);
+  }
+
+  private async streamWorkArtifact(work: ResearchWorkRecord, artifact: ArtifactRecord): Promise<WorkArtifactDownload> {
     const ext = artifact.contentType.includes('pdf') ? 'pdf'
       : artifact.contentType.includes('json') ? 'json'
         : artifact.contentType.includes('markdown') ? 'md'
           : artifact.contentType.includes('xml') ? 'xml' : 'bin';
-    const fileName = `${this.safeFileBaseName(work.canonicalMetadata.title || workId)}.${ext}`;
+    const fileName = `${this.safeFileBaseName(work.canonicalMetadata.title || artifact.workId)}.${ext}`;
     const url = paperArtifactDeliveryUrl({ publicId: artifact.publicId, deliveryType: artifact.deliveryType, fileName });
     const response = await axios.get<NodeJS.ReadableStream>(url, {
       responseType: 'stream', timeout: 60_000, maxRedirects: 3,
@@ -223,15 +327,39 @@ export class RepositoryApiService {
     return this.publicAnalysisRun(matches[0], accessibleArtifacts);
   }
 
-  async getAnalysisRunArtifact(workId: string, runId: string, type: 'analysis-json' | 'fulltext-markdown' | 'source-pdf', client: RepositoryApiClient): Promise<ArtifactRecord> {
+  async getAnalysisRunArtifact(workId: string, runId: string, type: 'analysis-json' | 'fulltext-markdown' | 'fulltext-mapping' | 'source-pdf', client: RepositoryApiClient): Promise<ArtifactRecord> {
     const run = await this.getAnalysisRun(workId, runId, client);
     const artifactId = type === 'source-pdf'
       ? run.sourcePdfArtifactId
       : type === 'analysis-json'
         ? run.artifacts.analysisJson?.artifactId
-        : run.artifacts.fullTextMarkdown?.artifactId;
+        : type === 'fulltext-markdown'
+          ? run.artifacts.fullTextMarkdown?.artifactId
+          : run.artifacts.fullTextMapping?.artifactId;
     if (!artifactId) throw new NotFoundError('Analysis artifact not found', 'ARTIFACT_NOT_FOUND');
     return (await this.getWorkArtifact(workId, artifactId, client)).artifact;
+  }
+
+  async downloadLatestAnalysisJson(workId: string, client: RepositoryApiClient): Promise<WorkArtifactDownload> {
+    const runs = await this.getAnalysisRuns(workId, client, 100);
+    const artifactId = runs.find((run) => run.artifacts.analysisJson)?.artifacts.analysisJson?.artifactId;
+    if (!artifactId) throw new NotFoundError('Analysis JSON is not available for this Work', 'ANALYSIS_NOT_FOUND');
+    return this.downloadWorkArtifact(workId, artifactId, client);
+  }
+
+  async getAnalysisSummary(workId: string, client: RepositoryApiClient, query: AnalysisSummaryQuery) {
+    const runs = await this.getAnalysisRuns(workId, client, 100);
+    const run = runs.find((item) => item.recommended && item.artifacts.analysisJson)
+      ?? runs.find((item) => item.artifacts.analysisJson);
+    if (!run?.artifacts.analysisJson) throw new NotFoundError('Analysis JSON is not available for this Work', 'ANALYSIS_NOT_FOUND');
+
+    const { work, artifact } = await this.getWorkArtifact(workId, run.artifacts.analysisJson.artifactId, client);
+    if (artifact.sizeBytes && artifact.sizeBytes > MAX_ANALYSIS_SUMMARY_ARTIFACT_BYTES) {
+      throw new AppError('Analysis JSON is too large to summarize', 413, 'ANALYSIS_SUMMARY_SOURCE_TOO_LARGE');
+    }
+    const file = await this.streamWorkArtifact(work, artifact);
+    const payload = await parseAnalysisJsonStream(file.stream);
+    return buildAnalysisSummary(workId, run, payload, query);
   }
 
   async getTaxonomyNode(level: TaxonomyQuery['level'], openAlexId: string) {
@@ -276,31 +404,18 @@ export class RepositoryApiService {
     });
   }
 
-  private workSummary(workId: string, work: ResearchWorkRecord, hasAnalysis: boolean) {
+  private workSummary(workId: string, work: ResearchWorkRecord) {
     return {
       workId,
-      metadata: work.canonicalMetadata,
-      identifiers: work.identifiers,
-      classification: work.classification,
-      availability: {
-        hasPdf: Boolean(work.contentAvailability?.hasPdf),
-        hasFullText: Boolean(work.contentAvailability?.hasFullText),
-        hasAnalysis,
-        processingStatus: work.contentAvailability?.processingStatus || 'NOT_STARTED',
-      },
-      updatedAt: work.updatedAt,
-      links: {
-        self: `/api/public/v1/repository/works/${encodeURIComponent(workId)}`,
-        metadata: `/api/public/v1/repository/works/${encodeURIComponent(workId)}/metadata`,
-        artifacts: `/api/public/v1/repository/works/${encodeURIComponent(workId)}/artifacts`,
-        analyses: `/api/public/v1/repository/works/${encodeURIComponent(workId)}/analysis-runs`,
-      },
+      doi: work.identifiers?.doi || work.canonicalMetadata.doi || null,
+      title: work.canonicalMetadata.title,
     };
   }
 
   private publicAnalysisRun(run: PaperAnalysisRun, artifacts: Map<string, ArtifactRecord>) {
     const analysis = run.artifacts['analysis-json'];
     const fullText = run.artifacts['fulltext-markdown'];
+    const fullTextMapping = run.artifacts['fulltext-mapping'];
     // Resolve from the payload's own version so runs stored with an older constant still report the right schema.
     const schema = resolveAnalysisSchemaVersion(run.provenance?.sourceSchemaVersion, run.schemaVersion);
     return {
@@ -317,6 +432,7 @@ export class RepositoryApiService {
       artifacts: {
         analysisJson: analysis ? this.analysisArtifactSummary(artifacts.get(analysis.artifactId)) : null,
         fullTextMarkdown: fullText ? this.analysisArtifactSummary(artifacts.get(fullText.artifactId)) : null,
+        fullTextMapping: fullTextMapping ? this.analysisArtifactSummary(artifacts.get(fullTextMapping.artifactId)) : null,
         sourcePdf: run.sourcePdfArtifactId ? this.analysisArtifactSummary(artifacts.get(run.sourcePdfArtifactId)) : null,
       },
       createdAt: run.createdAt,

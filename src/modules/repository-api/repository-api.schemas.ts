@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const taxonomyLevelSchema = z.enum(['domain', 'field', 'subfield', 'topic']);
 export const artifactKindSchema = z.enum([
   'SOURCE_PDF', 'METADATA_SNAPSHOT', 'GROBID_TEI', 'FULLTEXT_MARKDOWN', 'STRUCTURED_SECTIONS',
-  'REFERENCES', 'TABLES', 'FIGURES', 'PAPER_ANALYSIS_JSON', 'FETCHER_FULLTEXT_MARKDOWN',
+  'REFERENCES', 'TABLES', 'FIGURES', 'PAPER_ANALYSIS_JSON', 'FETCHER_FULLTEXT_MARKDOWN', 'FETCHER_FULLTEXT_MAPPING',
 ]);
 
 const openAlexId = z.string().trim().min(1).max(200).optional();
@@ -49,7 +49,32 @@ export const artifactListQuerySchema = z.object({
 
 export const metadataFormatSchema = z.enum(['json', 'ris', 'bibtex']);
 export const analysisSchemaVersionSchema = z.string().trim().regex(/^[A-Za-z0-9._-]{1,64}$/);
-export const analysisArtifactTypeSchema =z.enum(['analysis-json', 'fulltext-markdown', 'source-pdf']);
+export const analysisArtifactTypeSchema = z.enum(['analysis-json', 'fulltext-markdown', 'fulltext-mapping', 'source-pdf']);
+
+export const analysisSummarySections = ['keywords', 'outline', 'writingStyle', 'toulmin', 'aif', 'craftOfResearch'] as const;
+export type AnalysisSummarySection = typeof analysisSummarySections[number];
+
+const analysisSummaryIncludeSchema = z.string().optional().transform((value, context): AnalysisSummarySection[] => {
+  if (value === undefined) return [...analysisSummarySections];
+  const requested = value.split(',').map((item) => item.trim()).filter(Boolean);
+  const unknown = requested.filter((item) => !analysisSummarySections.includes(item as AnalysisSummarySection));
+  if (requested.length === 0 || unknown.length > 0) {
+    context.addIssue({
+      code: 'custom',
+      message: unknown.length ? `Unsupported include value(s): ${unknown.join(', ')}` : 'include must contain at least one section',
+    });
+    return [];
+  }
+  return [...new Set(requested)] as AnalysisSummarySection[];
+});
+
+export const analysisSummaryQuerySchema = z.object({
+  include: analysisSummaryIncludeSchema,
+  includeEvidence: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
+  maxItemsPerSection: z.coerce.number().int().min(1).max(100).default(20),
+}).strict();
+
+export type AnalysisSummaryQuery = z.infer<typeof analysisSummaryQuerySchema>;
 
 export type WorkSearchQuery = z.infer<typeof workSearchQuerySchema>;
 export type TaxonomyQuery = z.infer<typeof taxonomyQuerySchema>;

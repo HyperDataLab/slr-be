@@ -69,7 +69,7 @@ export const openApiDocument: OpenAPIV3.Document = {
         type: 'apiKey',
         in: 'header',
         name: 'X-API-Key',
-        description: 'Configured by the PUBLIC_UPLOAD_API_KEY environment variable.',
+        description: 'Use a Repository API client key; permissions and allowed project IDs are enforced per key. The legacy PUBLIC_UPLOAD_API_KEY remains supported for existing integrations.',
       },
       bearerAuth: {
         type: 'http',
@@ -273,7 +273,7 @@ export const openApiDocument: OpenAPIV3.Document = {
       post: {
         tags: ['Papers & Full Text'],
         summary: 'Upload and import a PDF paper',
-        description: 'Creates a paper in the requested project and stores paired PDF and Markdown files on Cloudinary. GROBID full-text extraction then runs as a background job (see data.processing) and rewrites the Markdown file with the structured full text.',
+        description: 'Creates a paper in an authorized project and stores paired PDF and Markdown files on Cloudinary. Repository API clients need project:write and an allowed project ID. GROBID full-text extraction then runs as a background job (see data.processing).',
         security: [{ publicApiKey: [] }],
         requestBody: {
           required: true,

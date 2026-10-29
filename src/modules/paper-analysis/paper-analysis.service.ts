@@ -11,24 +11,27 @@ import { researchRepository, identifierKey, normalizeDoi } from '../research-rep
 import { tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.service.js';
 import { assertUploadablePdf } from '../grobid/pdf-validation.js';
 import { ConflictError, BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
-import { newPaperMetadataSchema, paperFetcherAnalysisSchema } from './paper-analysis.schemas.js';
+import { fullTextMappingSchema, newPaperMetadataSchema, paperFetcherAnalysisSchema } from './paper-analysis.schemas.js';
 import { resolveAnalysisSchemaVersion, type AnalysisSchemaSupport } from './analysis-schema-registry.js';
 
 const MAX_ANALYSIS_BYTES = 10 * 1024 * 1024;
 const MAX_MARKDOWN_BYTES = 15 * 1024 * 1024;
+const MAX_FULLTEXT_MAPPING_BYTES = 25 * 1024 * 1024;
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
 const sha256 = (value: Buffer | string) => createHash('sha256').update(value).digest('hex');
 const nowIso = () => new Date().toISOString();
 
-export function validatePaperAnalysisFiles(analysis: AnalysisUploadFile, markdown: AnalysisUploadFile, pdf?: AnalysisUploadFile): void {
+export function validatePaperAnalysisFiles(analysis: AnalysisUploadFile, markdown?: AnalysisUploadFile, pdf?: AnalysisUploadFile): void {
   if (!analysis.originalname.toLowerCase().endsWith('.json') || !['application/json', 'text/json', 'application/octet-stream'].includes(analysis.mimetype)) {
     throw new BadRequestError('Analysis must be a .json file', 'INVALID_ANALYSIS_FILE_TYPE');
   }
-  if (!/\.(?:md|markdown)$/i.test(markdown.originalname) || !['text/markdown', 'text/plain', 'application/octet-stream'].includes(markdown.mimetype)) {
-    throw new BadRequestError('Full text must be a Markdown file', 'INVALID_MARKDOWN_FILE_TYPE');
-  }
   if (analysis.size > MAX_ANALYSIS_BYTES) throw new BadRequestError('Analysis JSON exceeds 10 MB', 'ANALYSIS_TOO_LARGE');
-  if (markdown.size > MAX_MARKDOWN_BYTES) throw new BadRequestError('Full-text Markdown exceeds 15 MB', 'MARKDOWN_TOO_LARGE');
+  if (markdown) {
+    if (!/\.(?:md|markdown)$/i.test(markdown.originalname) || !['text/markdown', 'text/plain', 'application/octet-stream'].includes(markdown.mimetype)) {
+      throw new BadRequestError('Full text must be a Markdown file', 'INVALID_MARKDOWN_FILE_TYPE');
+    }
+    if (markdown.size > MAX_MARKDOWN_BYTES) throw new BadRequestError('Full-text Markdown exceeds 15 MB', 'MARKDOWN_TOO_LARGE');
+  }
   if (pdf) {
     if (pdf.size > MAX_PDF_BYTES) throw new BadRequestError('PDF exceeds 50 MB', 'PDF_TOO_LARGE');
     if (!pdf.originalname.toLowerCase().endsWith('.pdf') || !['application/pdf', 'application/octet-stream'].includes(pdf.mimetype)) throw new BadRequestError('Source file must be a .pdf with a supported MIME type', 'INVALID_PDF_FILE_TYPE');
@@ -36,12 +39,12 @@ export function validatePaperAnalysisFiles(analysis: AnalysisUploadFile, markdow
   }
 }
 
-export type AnalysisArtifactType = 'analysis-json' | 'fulltext-markdown' | 'source-pdf';
+export type AnalysisArtifactType = 'analysis-json' | 'fulltext-markdown' | 'fulltext-mapping' | 'source-pdf';
 export interface AnalysisUploadFile { buffer: Buffer; originalname: string; mimetype: string; size: number }
 export interface PaperAnalysisRun {
   runId: string;
-  projectId: string;
-  paperId: string;
+  projectId?: string;
+  paperId?: string;
   workId: string;
   status: 'RECEIVING' | 'VALIDATING' | 'READY' | 'FAILED';
   reviewStatus: 'DRAFT' | 'NEEDS_HUMAN_REVIEW';
@@ -72,12 +75,29 @@ export class PaperAnalysisService {
     metadata?: unknown;
     idempotencyKey: string;
     analysisFile: AnalysisUploadFile;
-    markdownFile: AnalysisUploadFile;
+    markdownFile?: AnalysisUploadFile;
+    fullTextMappingFile?: AnalysisUploadFile;
     pdfFile?: AnalysisUploadFile;
   }): Promise<PaperAnalysisRun> {
     const projectRef = db.collection('projects').doc(input.projectId);
     if (!(await projectRef.get()).exists) throw new NotFoundError('Project not found', 'PROJECT_NOT_FOUND');
     validatePaperAnalysisFiles(input.analysisFile, input.markdownFile, input.pdfFile);
+    if (!input.markdownFile && !input.fullTextMappingFile) {
+      throw new BadRequestError('Provide fullTextMarkdown or fullTextMapping with the analysis JSON', 'ANALYSIS_ARTIFACTS_REQUIRED');
+    }
+    if (input.fullTextMappingFile) {
+      if (!input.fullTextMappingFile.originalname.toLowerCase().endsWith('.json') || !['application/json', 'text/json', 'application/octet-stream'].includes(input.fullTextMappingFile.mimetype)) {
+        throw new BadRequestError('Full-text mapping must be a .json file', 'INVALID_MAPPING_FILE_TYPE');
+      }
+      if (input.fullTextMappingFile.size > MAX_FULLTEXT_MAPPING_BYTES) throw new BadRequestError('Full-text mapping exceeds 25 MB', 'MAPPING_TOO_LARGE');
+      let rawMapping: unknown;
+      try { rawMapping = JSON.parse(input.fullTextMappingFile.buffer.toString('utf8')); }
+      catch { throw new BadRequestError('Full-text mapping must contain valid JSON', 'INVALID_MAPPING_JSON'); }
+      const parsedMapping = fullTextMappingSchema.safeParse(rawMapping);
+      if (!parsedMapping.success) {
+        throw new BadRequestError(`Full-text mapping is invalid: ${parsedMapping.error.issues.map((issue) => issue.path.join('.')).join(', ')}`, 'INVALID_MAPPING_SCHEMA');
+      }
+    }
 
     let analysis: unknown;
     try { analysis = JSON.parse(input.analysisFile.buffer.toString('utf8')); }
@@ -103,7 +123,9 @@ export class PaperAnalysisService {
     const metadataValue = metadata?.success ? metadata.data : undefined;
     const requestHash = sha256(JSON.stringify({
       paperId: input.paperId || null, doi: requestedDoi || null, metadata: metadataValue || null,
-      analysis: sha256(input.analysisFile.buffer), markdown: sha256(input.markdownFile.buffer), pdf: input.pdfFile ? sha256(input.pdfFile.buffer) : null,
+      analysis: sha256(input.analysisFile.buffer), markdown: input.markdownFile ? sha256(input.markdownFile.buffer) : null,
+      fullTextMapping: input.fullTextMappingFile ? sha256(input.fullTextMappingFile.buffer) : null,
+      pdf: input.pdfFile ? sha256(input.pdfFile.buffer) : null,
     }));
     const keyHash = sha256(input.idempotencyKey);
     const runId = `analysis_${keyHash.slice(0, 36)}`;
@@ -147,16 +169,36 @@ export class PaperAnalysisService {
         paperId = paperId || `paper_${sha256(`${input.projectId}:${requestedDoi}`).slice(0, 32)}`;
         const pdf = input.pdfFile;
         if (pdf) assertUploadablePdf(pdf.buffer);
+        const authors = metadataValue.authors;
+        const keywords = Array.isArray(metadataValue.keywords)
+          ? metadataValue.keywords
+          : typeof metadataValue.keywords === 'string'
+            ? metadataValue.keywords.split(/[;,]/).map((keyword) => keyword.trim()).filter(Boolean)
+            : undefined;
         paper = await this.papers.createPaper(input.projectId, {
           paperId,
           title: metadataValue.title,
           abstract: metadataValue.abstract,
-          authors: metadataValue.authors,
+          authors,
           doi: requestedDoi,
           year: metadataValue.year,
           journal: metadataValue.journal,
-          source: 'SLR_PAPER_FETCHER',
-          sourcePriority: 10,
+          openAlexId: metadataValue.openAlexId,
+          journalIssn: metadataValue.journalIssn,
+          volume: metadataValue.volume,
+          issue: metadataValue.issue,
+          pages: metadataValue.pages,
+          publicationDate: metadataValue.publicationDate,
+          publisher: metadataValue.publisher,
+          language: metadataValue.language,
+          publicationType: metadataValue.publicationType,
+          keywords,
+          externalIdentifiers: metadataValue.externalIdentifiers,
+          sourceUrl: metadataValue.sourceUrl,
+          sourceId: metadataValue.sourceId,
+          originalMetadata: metadataValue,
+          source: metadataValue.sourceProvider || 'SLR_PAPER_FETCHER',
+          sourcePriority: metadataValue.sourcePriority ?? 10,
         }, pdf ? { buffer: pdf.buffer, originalName: 'source.pdf', size: pdf.size } : undefined);
       } else {
         paperId = paper.id;
@@ -167,6 +209,48 @@ export class PaperAnalysisService {
       }
       if (!paper.workId) throw new ConflictError('Paper has no canonical Work identity', 'WORK_ID_MISSING');
       if (!paper.pdf?.storagePath) throw new BadRequestError('A source PDF is required: upload pdf or use a paper that already has one', 'SOURCE_PDF_REQUIRED');
+
+      if (metadataValue) {
+        const keywords = Array.isArray(metadataValue.keywords)
+          ? metadataValue.keywords
+          : typeof metadataValue.keywords === 'string'
+            ? metadataValue.keywords.split(/[;,]/).map((keyword) => keyword.trim()).filter(Boolean)
+            : undefined;
+        await researchRepository.resolveOrCreateWork({
+          metadata: {
+            title: paper.title,
+            normalizedTitle: paper.normalizedTitle,
+            abstract: metadataValue.abstract ?? paper.abstract,
+            authors: metadataValue.authors ?? paper.authors,
+            doi: requestedDoi,
+            normalizedDoi: requestedDoi,
+            openAlexId: metadataValue.openAlexId,
+            publicationYear: metadataValue.year ?? paper.year,
+            publicationDate: metadataValue.publicationDate,
+            venue: metadataValue.journal ?? paper.journal,
+            journal: metadataValue.journal ?? paper.journal,
+            journalIssn: metadataValue.journalIssn,
+            volume: metadataValue.volume,
+            issue: metadataValue.issue,
+            pages: metadataValue.pages,
+            publisher: metadataValue.publisher,
+            language: metadataValue.language,
+            publicationType: metadataValue.publicationType,
+            keywords,
+            externalIdentifiers: metadataValue.externalIdentifiers,
+          },
+          identifier: { doi: requestedDoi, openAlexId: metadataValue.openAlexId, external: metadataValue.externalIdentifiers },
+          source: {
+            provider: metadataValue.sourceProvider || 'SLR_PAPER_FETCHER',
+            externalId: metadataValue.sourceId || String(parsed.data.analysis.argumentation.id || ''),
+            sourceUrl: metadataValue.sourceUrl,
+            originalMetadata: metadataValue,
+            priority: metadataValue.sourcePriority ?? 10,
+          },
+          projectId: input.projectId,
+          internalIdentity: `${input.projectId}:${paper.id}`,
+        });
+      }
 
       const runPaperRef = projectRef.collection('papers').doc(paper.id).collection('analysisRuns').doc(runId);
       const existingRun = await runPaperRef.get();
@@ -204,16 +288,16 @@ export class PaperAnalysisService {
       run.sourcePdfFileName = paper.pdf.fileName || 'source.pdf';
       const storageLocation = await researchRepository.getStorageLocation(paper.workId);
       const directory = researchWorkProcessingFolder(paper.workId, runId, storageLocation);
-      const definitions: Array<{ type: AnalysisArtifactType; kind: 'PAPER_ANALYSIS_JSON' | 'FETCHER_FULLTEXT_MARKDOWN'; file: AnalysisUploadFile; contentType: string; fileName: string }> = [
-        { type: 'analysis-json', kind: 'PAPER_ANALYSIS_JSON', file: input.analysisFile, contentType: 'application/json', fileName: 'analysis.json' },
-        { type: 'fulltext-markdown', kind: 'FETCHER_FULLTEXT_MARKDOWN', file: input.markdownFile, contentType: 'text/markdown; charset=utf-8', fileName: 'fulltext.md' },
+      const definitions: Array<{ type: AnalysisArtifactType; kind: 'PAPER_ANALYSIS_JSON' | 'FETCHER_FULLTEXT_MARKDOWN' | 'FETCHER_FULLTEXT_MAPPING'; file: AnalysisUploadFile; contentType: string; fileName: string; objectName: string }> = [
+        { type: 'analysis-json', kind: 'PAPER_ANALYSIS_JSON', file: input.analysisFile, contentType: 'application/json', fileName: 'analysis.json', objectName: 'analysis' },
+        ...(input.markdownFile ? [{ type: 'fulltext-markdown' as const, kind: 'FETCHER_FULLTEXT_MARKDOWN' as const, file: input.markdownFile, contentType: 'text/markdown; charset=utf-8', fileName: 'fulltext.md', objectName: 'fulltext' }] : []),
+        ...(input.fullTextMappingFile ? [{ type: 'fulltext-mapping' as const, kind: 'FETCHER_FULLTEXT_MAPPING' as const, file: input.fullTextMappingFile, contentType: 'application/json', fileName: 'fulltext-mapping.json', objectName: 'fulltext-mapping' }] : []),
       ];
       for (const definition of definitions) {
-        const typeName = definition.type === 'analysis-json' ? 'analysis' : 'fulltext';
         const artifactId = `artifact_${sha256(`${runId}:${definition.type}`).slice(0, 36)}`;
         artifacts[definition.type] = {
           artifactId,
-          kind: definition.kind, publicId: `${directory}/${typeName}`, resourceType: 'raw', deliveryType: 'authenticated',
+          kind: definition.kind, publicId: `${directory}/${definition.objectName}`, resourceType: 'raw', deliveryType: 'authenticated',
           contentType: definition.contentType, fileName: definition.fileName,
           byteSize: definition.file.buffer.byteLength, checksum: sha256(definition.file.buffer), version: artifactVersion(definition.kind, artifactId), status: 'PENDING',
         };
@@ -222,11 +306,11 @@ export class PaperAnalysisService {
       for (const [index, definition] of definitions.entries()) {
         const checksum = sha256(definition.file.buffer);
         const artifactId = `artifact_${sha256(`${runId}:${definition.type}`).slice(0, 36)}`;
-        const publicId = `${directory}/${definition.type === 'analysis-json' ? 'analysis' : 'fulltext'}`;
+        const publicId = `${directory}/${definition.objectName}`;
         const uploaded = await uploadToCloudinary(definition.file.buffer, {
           resource_type: 'raw', type: 'authenticated', folder: directory,
-          public_id: definition.type === 'analysis-json' ? 'analysis' : 'fulltext', overwrite: true,
-          format: definition.type === 'analysis-json' ? 'json' : 'md',
+          public_id: definition.objectName, overwrite: true,
+          format: definition.type === 'fulltext-markdown' ? 'md' : 'json',
         });
         await researchRepository.registerArtifact({
           workId: paper.workId, projectId: input.projectId, artifactId, kind: definition.kind,
@@ -303,7 +387,8 @@ export class PaperAnalysisService {
       .find((candidate) => candidate.artifactId === artifact.artifactId && candidate.publicId === artifact.publicId);
     if (!registered) throw new NotFoundError('Artifact is unavailable for this project', 'ARTIFACT_NOT_FOUND');
     const url = paperArtifactDeliveryUrl(artifact);
-    const response = await axios.get<ArrayBuffer>(url, { responseType: 'arraybuffer', timeout: 30000, maxContentLength: type === 'analysis-json' ? MAX_ANALYSIS_BYTES : MAX_MARKDOWN_BYTES });
+    const maxContentLength = type === 'analysis-json' ? MAX_ANALYSIS_BYTES : type === 'fulltext-mapping' ? MAX_FULLTEXT_MAPPING_BYTES : MAX_MARKDOWN_BYTES;
+    const response = await axios.get<ArrayBuffer>(url, { responseType: 'arraybuffer', timeout: 30000, maxContentLength });
     return { buffer: Buffer.from(response.data), contentType: artifact.contentType, fileName: artifact.fileName };
   }
 

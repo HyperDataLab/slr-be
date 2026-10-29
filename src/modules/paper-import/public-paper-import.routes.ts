@@ -1,7 +1,8 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 import { paperImportUpload } from '../../middleware/upload.middleware.js';
-import { requirePublicApiKey } from '../../middleware/public-api-key.middleware.js';
+import { requirePublicApiKey, requirePublicApiScope } from '../../middleware/public-api-key.middleware.js';
+import type { RepositoryApiRequest } from '../repository-api/repository-api.auth.js';
 import { PaperImportService } from './paper-import.service.js';
 import { db } from '../../config/firebase.js';
 import { createUploadSignature } from '../../config/cloudinary.js';
@@ -10,13 +11,18 @@ import { paperUploadStagingFolder } from '../papers/paper-storage-paths.js';
 
 const router = Router();
 const paperImportService = new PaperImportService();
+const requireProjectRead = requirePublicApiScope('project:read');
+const requireProjectWrite = requirePublicApiScope('project:write', (req) => req.body?.projectId);
 
 router.get(
   '/projects',
   requirePublicApiKey,
-  async (_req: Request, res: Response, next: NextFunction) => {
+  requireProjectRead,
+  async (req: Request, res: Response, next: NextFunction) => {
     try {
       const snapshot = await db.collection('projects').get();
+      const client = (req as RepositoryApiRequest).repositoryApiClient;
+      const allowedProjectIds = client?.allowedProjectIds || [];
       const projects = snapshot.docs
         .map((doc) => {
           const data = doc.data() as Record<string, any>;
@@ -28,7 +34,8 @@ router.get(
             createdAt: data.createdAt || null,
           };
         })
-        .filter((p) => p.status !== 'ARCHIVED');
+        .filter((p) => p.status !== 'ARCHIVED')
+        .filter((p) => !client || allowedProjectIds.includes('*') || allowedProjectIds.includes(p.id));
 
       return res.status(200).json({
         isSuccess: true,
@@ -48,6 +55,7 @@ router.get(
 router.post(
   '/upload-signature',
   requirePublicApiKey,
+  requireProjectWrite,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const projectId = typeof req.body.projectId === 'string' ? req.body.projectId.trim() : '';
@@ -101,6 +109,7 @@ router.post(
 router.post(
   '/finalize-upload',
   requirePublicApiKey,
+  requireProjectWrite,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const projectId = typeof req.body.projectId === 'string' ? req.body.projectId.trim() : '';
@@ -179,6 +188,7 @@ router.post(
   '/upload-pdf',
   requirePublicApiKey,
   paperImportUpload.single('file'),
+  requireProjectWrite,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const file = req.file;
