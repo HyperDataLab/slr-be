@@ -50,6 +50,7 @@ describe('Public Paper Analysis API auth and contract', () => {
     expect(response.body.data[0].artifactUrls).toEqual({
       analysisJson: '/api/public/projects/project-a/papers/paper-a/analysis-runs/analysis_123/artifacts/analysis-json',
       fullTextMarkdown: '/api/public/projects/project-a/papers/paper-a/analysis-runs/analysis_123/artifacts/fulltext-markdown',
+      fullTextMapping: null,
       sourcePdf: '/api/public/projects/project-a/papers/paper-a/analysis-runs/analysis_123/artifacts/source-pdf',
     });
   });

@@ -66,6 +66,7 @@ vi.mock('../src/modules/research-repository/research-repository.service.js', () 
   identifierKey: (type: string, value: string) => `${type}_${value}`,
   normalizeDoi: (value?: string | null) => value?.toLowerCase().replace(/^doi:\s*/, ''),
   researchRepository: {
+    resolveOrCreateWork: vi.fn().mockResolvedValue({ workId: 'work-a', created: false }),
     listArtifactsForProject: async () => structuredClone(mocks.artifacts),
     registerArtifact: mocks.registerArtifact,
     getStorageLocation: async () => 'journals/unclassified/volumes/unclassified/domains/unclassified/fields/unclassified/subfields/unclassified/topics/unclassified/works/work-a',
