@@ -12,6 +12,7 @@ import { projectRefOf } from './synthesis-phase.service.js';
 import { buildSourceValueId } from './synthesis-ids.js';
 import type { SourceDataGroup, SourceDataValue } from './synthesis.types.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const FIELD_TYPE = { text: 0, integer: 1, decimal: 2, boolean: 3, singleOption: 4, multiOption: 5 } as const;
 const MATRIX_SECTION = 1;
 const CONSENSUS_RECORD_ID = 'consensus';
@@ -94,7 +95,7 @@ const readTypedValue = (field: ExtractionField, raw: unknown): TypedValue | null
 export class SynthesisSourceDataService {
   async collect(projectId: string): Promise<SourceData> {
     const projectRef = projectRefOf(projectId);
-    const snapshot = await projectRef.collection('papers').where('status', '==', 'INCLUDED').get();
+    const snapshot = await papersForProject(projectRef).where('status', '==', 'INCLUDED').get();
     const papers = await hydratePapers(
       snapshot.docs
         .filter((document) => document.data().isDuplicate !== true)
@@ -107,7 +108,7 @@ export class SynthesisSourceDataService {
     let paperCount = 0;
 
     await Promise.all(papers.map(async (paper) => {
-      const paperRef = projectRef.collection('papers').doc(paper.id);
+      const paperRef = papersForProject(projectRef).doc(paper.id);
       const consensus = extractionData((await paperRef.collection('extractionRecords').doc(CONSENSUS_RECORD_ID).get()).data());
       if (consensus.status !== CONSENSUS_COMPLETED || !isExtractionDocumentData(consensus.values)) return;
       const template = await this.loadTemplate(templates, projectRef, projectId, consensus);

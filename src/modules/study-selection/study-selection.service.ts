@@ -9,6 +9,7 @@ import { AIService } from '../ai/ai.service.js';
 import { ScreeningService } from '../screening/screening.service.js';
 import type { DocumentSnapshot, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const STUDY_SELECTION_PREFIX = 'sp_';
 const REVIEW_PROCESS_PREFIX = 'rp_';
 const ASSIGNMENT_COLLECTION = 'reviewProcessPapers';
@@ -187,7 +188,7 @@ export class StudySelectionService {
     }
 
     const [papersSnapshot, assignmentsSnapshot] = await Promise.all([
-      projectRef.collection('papers').get(),
+      papersForProject(projectRef).get(),
       projectRef.collection(ASSIGNMENT_COLLECTION).get(),
     ]);
 
@@ -225,7 +226,7 @@ export class StudySelectionService {
       if (paper.status !== nextStatus || Boolean(paper.isConflict) !== nextConflict) {
         paper.isConflict = nextConflict;
         paper.status = nextStatus;
-        await projectRef.collection('papers').doc(paper.id).update({
+        await papersForProject(projectRef).doc(paper.id).update({
           isConflict: nextConflict,
           status: nextStatus,
           updatedAt: new Date().toISOString(),
@@ -320,10 +321,9 @@ export class StudySelectionService {
   }
 
   private async getDecisions(projectId: string, paperId: string): Promise<ScreeningDecision[]> {
-    const snapshot = await db
+    const snapshot = await papersForProject(db
       .collection('projects')
-      .doc(projectId)
-      .collection('papers')
+      .doc(projectId))
       .doc(paperId)
       .collection('screeningDecisions')
       .get();
@@ -337,10 +337,9 @@ export class StudySelectionService {
     includeDecisions = true,
     phase: ScreeningDecision['stage'] = 'TITLE_ABSTRACT',
   ) {
-    const aiAnalysisRef = db
+    const aiAnalysisRef = papersForProject(db
       .collection('projects')
-      .doc(paper.projectId)
-      .collection('papers')
+      .doc(paper.projectId))
       .doc(paper.id)
       .collection('aiAnalysis')
       .doc(phase === 'FULL_TEXT' ? '1' : '0');
@@ -1049,10 +1048,9 @@ export class StudySelectionService {
       modifiedAt: now,
     };
 
-    await db
+    await papersForProject(db
       .collection('projects')
-      .doc(context.projectId)
-      .collection('papers')
+      .doc(context.projectId))
       .doc(paperId)
       .collection('aiAnalysis')
       .doc(String(phase))
@@ -1069,10 +1067,9 @@ export class StudySelectionService {
     phase: number = 0,
   ) {
     const context = await this.loadContext(processId, userId, isGlobalAdmin);
-    const doc = await db
+    const doc = await papersForProject(db
       .collection('projects')
-      .doc(context.projectId)
-      .collection('papers')
+      .doc(context.projectId))
       .doc(paperId)
       .collection('aiAnalysis')
       .doc(String(phase))

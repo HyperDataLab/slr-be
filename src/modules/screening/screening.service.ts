@@ -4,6 +4,7 @@ import { ScreeningDecision, ScreeningStage, ScreeningDecisionValue } from './scr
 import { Paper } from '../papers/papers.types.js';
 import type { QueryDocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 
+import { papersForProject } from '../papers/paper-collection.js';
 export class ScreeningService {
   async submitDecision(
     projectId: string,
@@ -20,7 +21,7 @@ export class ScreeningService {
       throw new BadRequestError('A reason/comment is required when excluding a paper');
     }
 
-    const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+    const paperRef = papersForProject(db.collection('projects').doc(projectId)).doc(paperId);
     const decisionsQuery = paperRef.collection('screeningDecisions')
       .where('stage', '==', data.stage);
     
@@ -108,7 +109,7 @@ export class ScreeningService {
       exclusionReasonId?: string;
     }
   ): Promise<{ paperId: string; status: string; isConflict: boolean }> {
-    const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+    const paperRef = papersForProject(db.collection('projects').doc(projectId)).doc(paperId);
 
     return db.runTransaction(async (transaction: Transaction) => {
       const paperDoc = await transaction.get(paperRef);
@@ -146,10 +147,9 @@ export class ScreeningService {
     requestingUserId?: string,
     userRole?: string
   ): Promise<ScreeningDecision[]> {
-    const snapshot = await db
+    const snapshot = await papersForProject(db
       .collection('projects')
-      .doc(projectId)
-      .collection('papers')
+      .doc(projectId))
       .doc(paperId)
       .collection('screeningDecisions')
       .get();

@@ -45,8 +45,9 @@ Instead of multiple collections for Research Questions, PICO, and Criteria, if t
 - **Fields:** `sourceId`, `importedCount`, `status`, `createdAt`, `createdBy`.
 
 ### `papers`
-**Path:** `/projects/{projectId}/papers/{paperId}`
+**Path:** `/papers/{paperId}` (one shared collection for every project; a paper belongs to a project through `projectId`, and the same work imported into two projects is two documents)
 - **Fields:**
+  - **Scope:** `projectId` (required; all project reads filter on it).
   - **Bibliography:** `title`, `normalizedTitle`, `abstract`, `authors` (Array of `{name, affiliation?}`), `doi`, `normalizedDoi`, `year` (number), `journal`, `source`. Stored inline only when `PAPER_BIBLIOGRAPHY_INLINE=true`; otherwise they live only in the Cloudinary Markdown (`metadataFile`) and are merged in by `hydratePaper`. See `docs/PAPER_STORAGE_DESIGN.md`.
   - **State:** `status` (IMPORTED, DUPLICATE, SCREENING_TITLE_ABSTRACT, SCREENING_FULL_TEXT, INCLUDED, EXCLUDED), `isDuplicate`, `isConflict`, `sourceId`, `importBatchId`.
   - **Files (Cloudinary pointers):** `metadataFile {publicId, url, fileName}`, `pdf {storagePath (= Cloudinary public_id), url, fileName, sizeBytes, uploadedAt, processingStatus (PENDING, PROCESSING, COMPLETED, FAILED), grobidExtracted, processingJobId, processingError, fullText (summary only), provisionalTitle}`, legacy mirrors `pdfUrl`, `pdfFileName`.
@@ -60,40 +61,40 @@ Instead of multiple collections for Research Questions, PICO, and Criteria, if t
 - **Behavior:** Re-adding an assigned paper does not create another record; the API reports it as skipped.
   
 ### `screeningDecisions`
-**Path:** `/projects/{projectId}/papers/{paperId}/screeningDecisions/{decisionId}`
+**Path:** `/papers/{paperId}/screeningDecisions/{decisionId}`
 *(Stored as a subcollection under Paper for strong consistency and easy deletion if a paper is deleted).*
 - **Fields:** `reviewerId`, `stage` (TITLE_ABSTRACT, FULL_TEXT), `decision` (INCLUDE, EXCLUDE, UNCERTAIN), `exclusionReasonId`, `comment`, `createdAt`.
 
 ### `qualityAssessments`
-**Path:** `/projects/{projectId}/papers/{paperId}/qualityAssessments/{assessmentId}`
+**Path:** `/papers/{paperId}/qualityAssessments/{assessmentId}`
 - **Fields:** `reviewerId`, `answers` (Map of criterionId -> score/comment), `overallScore`, `createdAt`.
 
 ### `extractionRecords`
-**Path:** `/projects/{projectId}/papers/{paperId}/extractionRecords/{reviewerUid}`
+**Path:** `/papers/{paperId}/extractionRecords/{reviewerUid}`
 - **Purpose:** One independent record per assigned reviewer and included paper.
 - **Fields:** `projectId`, `paperId`, `reviewerId`, `templateId`, `templateVersion`, `citation` (paper snapshot), `draftValues`, submitted `values` when present, `status` (`DRAFT`, `SUBMITTED`, `REOPENED`), `version`, `createdAt`, `updatedAt`, and `submittedAt` when submitted.
 - **Value shape:** Values are keyed by field ID; typed values may include `stringValue`, `numericValue`, `booleanValue`, `optionId` or `optionIds`, with optional `isNotReported` and `evidenceCoordinates`. Matrix fields store values with their column and row identity. Existing values/evidence are preserved when a reviewer saves updated fields.
 
 
 ### `extractionRecords/consensus` (Leader workflow)
-**Path:** `/projects/{projectId}/papers/{paperId}/extractionRecords/consensus`
+**Path:** `/papers/{paperId}/extractionRecords/consensus`
 - **Purpose:** The leader's consensus draft and current final record for the assigned paper.
 - **Fields:** `projectId`, `paperId`, `templateId`, `templateVersion`, `reviewerIds`, `citation`, `values`, `findings`, `status` (`DRAFT`, `COMPLETED`, `REOPENED`), `version`, `createdAt`, `updatedAt`, optional `completedAt`.
 - Leader consensus reads may return a read-only preview with one submitted reviewer and the other reviewer marked `DRAFT`; consensus checks, draft writes and finalization require both assigned reviewer records to be submitted. Finalization validates required fields; explicit `{isNotReported: true}` satisfies a required value, while blank required values are rejected. Findings must have no `PENDING` status to finalize.
 
 ### Consensus version archive
-**Path:** `/projects/{projectId}/papers/{paperId}/extractionRecords/consensus/versions/{version}`
+**Path:** `/papers/{paperId}/extractionRecords/consensus/versions/{version}`
 - **Purpose:** Stores the completed consensus snapshot when leaders reopen it.
 - **Fields:** Archived consensus record, including the completed values, findings, template version and record version.
 
 ### `extractionCommentThreads`
-**Path:** `/projects/{projectId}/papers/{paperId}/extractionCommentThreads/{base64url(reviewerUid:fieldId)}`
+**Path:** `/papers/{paperId}/extractionCommentThreads/{base64url(reviewerUid:fieldId)}`
 - **Purpose:** Field-specific comment thread for one assigned reviewer.
 - **Fields:** `projectId`, `paperId`, `fieldId`, `reviewerId`, `comments` (array of `{ id, userId, text, version, createdAt, updatedAt }`), thread `version`, `updatedAt`.
 - REVIEWER reads their own thread and adds comments only while their record is `DRAFT` or `REOPENED`; OWNER/LECTURER can read threads after both submissions.
 
 ### `extractionAuditLogs`
-**Path:** `/projects/{projectId}/papers/{paperId}/extractionAuditLogs/{auditId}`
+**Path:** `/papers/{paperId}/extractionAuditLogs/{auditId}`
 - **Purpose:** Per-paper audit trail for extraction workflow actions.
 - **Fields:** `id`, `projectId`, `paperId`, `actorId`, `action`, `fieldIds`, `version`, `createdAt`; reopen events may also include `reason`.
 - Reviewer audit queries are restricted to events whose `actorId` is that reviewer.

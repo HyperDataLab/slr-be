@@ -184,7 +184,7 @@ app.use(express.json());
 app.use('/api/projects/:projectId/extraction', extractionRouter);
 app.use(errorHandler);
 const base = '/api/projects/p/extraction';
-const recordPath = (reviewerId: string): string => `projects/p/papers/p1/extractionRecords/${reviewerId}`;
+const recordPath = (reviewerId: string): string => `papers/p1/extractionRecords/${reviewerId}`;
 const stored = (path: string): StoredData | undefined => state.records.get(path);
 const nestedValue = (value: unknown, ...keys: string[]): unknown => keys.reduce<unknown>((current, key) => (
   isExtractionDocumentData(current) ? current[key] : undefined
@@ -234,7 +234,7 @@ const seed = (): void => {
   for (const [uid, role] of [['owner', 'OWNER'], ['lecturer', 'LECTURER'], ['r1', 'REVIEWER'], ['r2', 'REVIEWER']] as const) {
     state.records.set(`projects/p/members/${uid}`, { role });
   }
-  state.records.set('projects/p/papers/p1', {
+  state.records.set('papers/p1', { projectId: 'p',
     paperId: 'p1', title: 'Study', status: 'INCLUDED', authors: ['A. Researcher'], year: 2025,
     pdfUrl: 'https://res.cloudinary.com/test/raw/upload/study.pdf',
     pdf: { url: 'https://res.cloudinary.com/test/raw/upload/study.pdf', processingStatus: 'COMPLETED', fullText: { status: 'COMPLETED' } },
@@ -323,7 +323,7 @@ describe('Phase 2 extraction workflow', () => {
   });
 
   it('rejects reviewer access without canonical assignment even if an old paper field lists the user', async () => {
-    state.records.set('projects/p/papers/p1', { status: 'INCLUDED', assignedReviewers: ['outsider'] });
+    state.records.set('papers/p1', { projectId: 'p', status: 'INCLUDED', assignedReviewers: ['outsider'] });
     state.records.set('projects/p/members/outsider', { role: 'REVIEWER' });
     const response = await request(app).get(`${base}/papers/p1/reviewer`).set('x-user', 'outsider');
     expect(response.status).toBe(404);
@@ -399,7 +399,7 @@ describe('Phase 2 extraction workflow', () => {
   });
 
   it('blocks canonical completion until every included paper has final consensus', async () => {
-    state.records.set('projects/p/papers/p2', { paperId: 'p2', status: 'INCLUDED' });
+    state.records.set('papers/p2', { projectId: 'p', paperId: 'p2', status: 'INCLUDED' });
     await submitValid('r1');
     await submitValid('r2');
     const beforeProject = structuredClone(stored('projects/p'));
@@ -488,7 +488,7 @@ describe('Phase 2 extraction workflow', () => {
 
   it('rejects AI proposals when full text is unavailable without calling a provider', async () => {
     state.provider = 'invalid';
-    state.records.set('projects/p/papers/p1', { status: 'INCLUDED', title: 'Study' });
+    state.records.set('papers/p1', { projectId: 'p', status: 'INCLUDED', title: 'Study' });
     const response = await request(app).post(`${base}/papers/p1/ai-draft`).set('x-user', 'r1').send({});
     expect(response.status).toBeGreaterThanOrEqual(400);
     expect(state.records.has(recordPath('r1'))).toBe(false);
@@ -626,7 +626,7 @@ describe('Phase 2 extraction workflow', () => {
     expect(exported.body.data.items[0].values.outcome).toEqual(updatedCells);
   });
   it('rejects paper-text URLs outside Cloudinary before making a network request', async () => {
-    state.records.set('projects/p/papers/p1', {
+    state.records.set('papers/p1', { projectId: 'p',
       status: 'INCLUDED',
       pdf: { processingStatus: 'COMPLETED', fullText: { status: 'COMPLETED' } },
       metadataFile: { url: 'https://169.254.169.254/latest/meta-data' },

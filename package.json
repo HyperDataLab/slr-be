@@ -15,6 +15,7 @@
     "seed:prisma-demo": "tsx src/scripts/seed-prisma-demo.ts",
     "seed:synthesis-ready": "tsx src/scripts/seed-synthesis-ready.ts",
     "seed:quick-login-full": "tsx src/scripts/seed-quick-login-full.ts",
+    "migrate:flat-papers": "tsx src/scripts/migrate-flat-papers.ts",
     "migrate:paper-assets": "tsx src/scripts/migrate-paper-assets.ts",
     "migrate:research-repository": "tsx src/scripts/migrate-research-repository.ts",
     "migrate:repository-storage": "tsx src/scripts/migrate-repository-storage.ts",

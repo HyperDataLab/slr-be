@@ -16,6 +16,7 @@ import { listEligiblePapers } from './quality-eligibility.js';
 import { QualityAssignmentService } from './quality-assignment.service.js';
 import { QualityStrategyService } from './quality-strategy.service.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 export interface DashboardParams {
   pageNumber: number;
   pageSize: number;
@@ -56,7 +57,7 @@ export class QualityDashboardService {
     const papers = await hydratePapers(scoped.map(({ id, data }) => ({ ...data, id })));
 
     const assessmentSnapshots = await Promise.all(papers.map((paper: any) =>
-      projectRef.collection('papers').doc(paper.id).collection('qualityAssessments').get()));
+      papersForProject(projectRef).doc(paper.id).collection('qualityAssessments').get()));
     const assessments = new Map<string, StoredAssessment[]>(papers.map((paper: any, index: number) => [
       paper.id,
       assessmentSnapshots[index].docs.map((doc) => {

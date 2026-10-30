@@ -121,12 +121,13 @@ describe('candidate papers', () => {
     await projectRef.set({ id: projectId, ownerId: owner.uid });
     await projectRef.collection('members').doc(owner.uid).set({ role: 'OWNER' });
     await projectRef.collection('members').doc(reviewer.uid).set({ role: 'REVIEWER' });
-    await projectRef.collection('papers').doc(paperId).set({ id: paperId, title: 'Source paper', status: 'INCLUDED', pdf: { storagePath: 'papers/source.pdf' } });
-    await projectRef.collection('papers').doc(bare).set({ id: bare, title: 'No file', status: 'INCLUDED' });
+    await db.collection('papers').doc(paperId).set({ id: paperId, projectId, title: 'Source paper', status: 'INCLUDED', pdf: { storagePath: 'papers/source.pdf' } });
+    await db.collection('papers').doc(bare).set({ id: bare, projectId, title: 'No file', status: 'INCLUDED' });
     await db.collection('projects').doc(otherProjectId).set({ id: otherProjectId, ownerId: owner.uid });
   });
 
   afterAll(async () => {
+    await Promise.all((await db.collection('papers').where('projectId', '==', projectId).get()).docs.map((paper) => db.recursiveDelete(paper.ref)));
     await db.recursiveDelete(projectRef);
     await db.recursiveDelete(db.collection('projects').doc(otherProjectId));
     const roots = await db.collection('candidate_papers').where('originPaperId', 'in', [paperId, bare]).get();
@@ -144,21 +145,21 @@ describe('candidate papers', () => {
     expect(first).toMatchObject({ found: references.length, added: references.length });
     expect(mocks.download).toHaveBeenCalledWith('papers/source.pdf', 'upload');
 
-    const stored = await projectRef.collection('papers').doc(paperId).collection('candidates').get();
+    const stored = await db.collection('papers').doc(paperId).collection('candidates').get();
     expect(stored.size).toBe(references.length);
     const root = await db.collection('candidate_papers').where('originPaperId', '==', paperId).get();
     expect(root.docs.every((doc) => doc.data().projectId === projectId)).toBe(true);
-    expect((await projectRef.collection('papers').doc(paperId).get()).data()).toMatchObject({
+    expect((await db.collection('papers').doc(paperId).get()).data()).toMatchObject({
       candidateCount: references.length,
       hasReferencesExtracted: true,
     });
 
     expect((await service.extractReferences(paperId, owner)).added).toBe(0);
-    expect((await projectRef.collection('papers').doc(paperId).collection('candidates').get()).size).toBe(references.length);
+    expect((await db.collection('papers').doc(paperId).collection('candidates').get()).size).toBe(references.length);
   });
 
   it('keeps a decision made on a candidate when references are extracted again', async () => {
-    const [candidate] = (await projectRef.collection('papers').doc(paperId).collection('candidates').get()).docs;
+    const [candidate] = (await db.collection('papers').doc(paperId).collection('candidates').get()).docs;
     await candidate.ref.update({ status: CandidateStatus.Rejected });
 
     await service.extractReferences(paperId, owner);
@@ -200,7 +201,7 @@ describe('candidate papers', () => {
     await service.rejectCandidates({ candidateIds: [candidate.id] }, owner);
 
     expect((await candidate.ref.get()).data()).toMatchObject({ status: CandidateStatus.Rejected, rejectedBy: owner.uid });
-    expect((await projectRef.collection('papers').doc(paperId).collection('candidates').doc(candidate.id).get()).data()?.status)
+    expect((await db.collection('papers').doc(paperId).collection('candidates').doc(candidate.id).get()).data()?.status)
       .toBe(CandidateStatus.Rejected);
   });
 

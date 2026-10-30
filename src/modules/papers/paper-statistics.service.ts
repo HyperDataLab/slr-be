@@ -11,6 +11,7 @@ import type {
   YearCountDto,
 } from './paper-statistics.types.js';
 
+import { papersForProject } from './paper-collection.js';
 type PaperStatisticsRecord = Paper & {
   conference?: string;
   bookTitle?: string;
@@ -38,10 +39,9 @@ export class PaperStatisticsService {
     filter: PaperStatisticsFilter = {},
   ): Promise<PaperStatisticsRecord[]> {
     const cleanProjectId = projectId.replace(/^(?:rp_|sp_)/, '');
-    const snapshot = await db
+    const snapshot = await papersForProject(db
       .collection('projects')
-      .doc(cleanProjectId)
-      .collection('papers')
+      .doc(cleanProjectId))
       .get();
 
     let papers = (await hydratePapers(snapshot.docs

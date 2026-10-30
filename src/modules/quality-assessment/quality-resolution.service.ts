@@ -18,6 +18,7 @@ import {
 import { QualityStrategyService } from './quality-strategy.service.js';
 import { toProcessId } from './quality-strategy.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const BATCH_SIZE = 400;
 
 export interface QualityResolution {
@@ -61,7 +62,7 @@ export class QualityResolutionService {
   }
 
   private async loadAssessments(projectRef: DocumentReference, paperId: string): Promise<StoredAssessment[]> {
-    const snapshot = await projectRef.collection('papers').doc(paperId).collection('qualityAssessments').get();
+    const snapshot = await papersForProject(projectRef).doc(paperId).collection('qualityAssessments').get();
     return snapshot.docs.map((doc) => {
       const data = doc.data();
       return {
@@ -133,7 +134,7 @@ export class QualityResolutionService {
       'MANUAL',
     );
 
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
     await db.runTransaction(async (tx) => {
       const current = (await tx.get(paperRef)).data();
       const isResolved = isResolutionFinal(current?.qualityResolution);
@@ -153,7 +154,7 @@ export class QualityResolutionService {
    */
   async reopenPaper(projectId: string, paperId: string, userId: string) {
     const projectRef = this.projectRef(projectId);
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
     const processPaperRef = projectRef.collection('reviewProcessPapers').doc(paperId);
 
     const [projectSnapshot, paperSnapshot, processPaperSnapshot] = await Promise.all([
@@ -274,7 +275,7 @@ export class QualityResolutionService {
     for (let start = 0; start < writes.length; start += BATCH_SIZE) {
       const batch = db.batch();
       writes.slice(start, start + BATCH_SIZE).forEach(({ paperId, resolution }) =>
-        batch.update(projectRef.collection('papers').doc(paperId), {
+        batch.update(papersForProject(projectRef).doc(paperId), {
           qualityResolution: resolution,
           updatedAt: resolution.resolvedAt,
         }));

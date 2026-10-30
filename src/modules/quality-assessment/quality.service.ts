@@ -14,6 +14,7 @@ import { loadOpenProject } from './quality-project.js';
 import { QualityStrategyService } from './quality-strategy.service.js';
 import type { QualityAssessment } from './quality.types.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 export interface DecisionInput {
   notes?: string | null;
   decisionItems: DecisionItemInput[];
@@ -28,7 +29,7 @@ export class QualityService {
   }
 
   private assessmentRef(projectId: string, paperId: string, reviewerId: string) {
-    return this.projectRef(projectId).collection('papers').doc(paperId).collection('qualityAssessments').doc(reviewerId);
+    return papersForProject(this.projectRef(projectId)).doc(paperId).collection('qualityAssessments').doc(reviewerId);
   }
 
   /** Everything that must hold before a reviewer may write a score for a paper. */
@@ -140,7 +141,7 @@ export class QualityService {
 
   /** Owners see every reviewer's decision; reviewers only see their own (blind assessment). */
   async listDecisions(projectId: string, paperId: string, viewer: { userId: string; isOwner: boolean }) {
-    const snapshot = await this.projectRef(projectId).collection('papers').doc(paperId).collection('qualityAssessments').get();
+    const snapshot = await papersForProject(this.projectRef(projectId)).doc(paperId).collection('qualityAssessments').get();
     const criteria = (await this.strategies.listStrategies(projectId)).flatMap((strategy) =>
       strategy.checklists.flatMap((checklist) => checklist.criteria));
 

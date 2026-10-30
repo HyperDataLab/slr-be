@@ -2,6 +2,7 @@ import { db, auth } from '../config/firebase.js';
 import { createLogger } from '../config/logger.js';
 import { env } from '../config/env.js';
 
+import { papersForProject } from '../modules/papers/paper-collection.js';
 const logger = createLogger('SEED');
 
 export async function seedDatabase() {
@@ -883,7 +884,7 @@ export async function seedDatabase() {
   ];
 
   for (const p of papersP1) {
-    await p1Ref.collection('papers').doc(p.id).set(p);
+    await papersForProject(p1Ref).doc(p.id).set(p);
   }
 
   // -------------------------------------------------------------------------
@@ -937,7 +938,7 @@ export async function seedDatabase() {
   logger.info('🗳️ Seeding Reviewer Screening Decisions & Votes...');
 
   // 1. Conflict Paper: 1 Reviewer says INCLUDE, 1 Reviewer says EXCLUDE -> Tests Conflict Resolution UI!
-  const conflictPaperRef = p1Ref.collection('papers').doc('paper_conflict_prompt_2024');
+  const conflictPaperRef = papersForProject(p1Ref).doc('paper_conflict_prompt_2024');
   await conflictPaperRef.collection('screeningDecisions').doc('reviewer_user_TITLE_ABSTRACT').set({
     id: 'reviewer_user_TITLE_ABSTRACT',
     projectId: p1Id,
@@ -974,7 +975,7 @@ export async function seedDatabase() {
   ];
 
   for (const paperId of includedPaperIds) {
-    const paperRef = p1Ref.collection('papers').doc(paperId);
+    const paperRef = papersForProject(p1Ref).doc(paperId);
     await paperRef.collection('screeningDecisions').doc('reviewer_user_TITLE_ABSTRACT').set({
       id: 'reviewer_user_TITLE_ABSTRACT',
       projectId: p1Id,
@@ -1041,7 +1042,7 @@ export async function seedDatabase() {
   ];
 
   for (const paperId of ['paper_codex_2021', 'paper_copilot_icse_2022', 'paper_security_sp_2022', 'paper_swe_bench_2024']) {
-    const paperRef = p1Ref.collection('papers').doc(paperId);
+    const paperRef = papersForProject(p1Ref).doc(paperId);
     for (const reviewer of qaReviewers) {
       const totalScore = Object.values(reviewer.scores).reduce((sum, item) => sum + item.score, 0);
       await p1Ref.collection('qualityAssignments').doc(`${paperId}__${reviewer.uid}`).set({
@@ -1263,7 +1264,7 @@ export async function seedDatabase() {
   ];
 
   for (const paper of p2Papers) {
-    await p2Ref.collection('papers').doc(paper.id).set(paper);
+    await papersForProject(p2Ref).doc(paper.id).set(paper);
   }
 
   // -------------------------------------------------------------------------

@@ -15,6 +15,7 @@ import type { Paper } from '../papers/papers.types.js';
 import type { Query } from 'firebase-admin/firestore';
 import { loadExtractionPaperContext } from '../data-extraction/extraction.workflow.shared.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 type Agent = {
   id: string;
   name: string;
@@ -324,7 +325,7 @@ async function listTasks(
 async function hydrateTaskPage(projectId: string, tasks: AgentTask[]) {
   const projectRef = db.collection('projects').doc(projectId);
   const protocolRef = projectRef.collection('protocol').doc('main');
-  const paperRefs = tasks.map(task => projectRef.collection('papers').doc(task.paperId));
+  const paperRefs = tasks.map(task => papersForProject(projectRef).doc(task.paperId));
   const [projectSnapshot, protocolSnapshot, paperSnapshots] = await Promise.all([
     projectRef.get(),
     protocolRef.get(),
@@ -464,7 +465,7 @@ function paperIsAtScreeningStage(paper: Partial<Paper>, stage: 'TITLE_ABSTRACT' 
 }
 
 async function screeningTaskStageIsActive(task: AgentTask): Promise<boolean> {
-  const paper = await db.collection('projects').doc(task.projectId).collection('papers').doc(task.paperId).get();
+  const paper = await papersForProject(db.collection('projects').doc(task.projectId)).doc(task.paperId).get();
   return paper.exists && paperIsAtScreeningStage(paper.data() as Paper, effectiveScreeningStage(task));
 }
 
@@ -797,7 +798,7 @@ reviewerAgentRoutes.post('/agents/:agentId/tasks', wrap(async (req: Authenticate
   const [project, protocol, paper] = await Promise.all([
     projectRef.get(),
     projectRef.collection('protocol').doc('main').get(),
-    projectRef.collection('papers').doc(input.paperId).get(),
+    papersForProject(projectRef).doc(input.paperId).get(),
   ]);
   if (!project.exists || !paper.exists) throw new NotFoundError('Project or paper not found');
   const hasAssignment = input.taskKind === 'extraction'
@@ -1040,7 +1041,7 @@ projectAgentRoutes.post('/:agentId/screening-tasks', wrap(async (req: Authentica
   const [project, protocol, paper] = await Promise.all([
     projectRef.get(),
     projectRef.collection('protocol').doc('main').get(),
-    projectRef.collection('papers').doc(input.paperId).get(),
+    papersForProject(projectRef).doc(input.paperId).get(),
   ]);
   if (!project.exists || !paper.exists) throw new NotFoundError('Project or paper not found');
   const paperData = paper.data() as Paper;
@@ -1088,7 +1089,7 @@ projectAgentRoutes.post('/:agentId/leader-tasks', wrap(async (req, res) => {
   }
   const projectRef = db.collection('projects').doc(req.params.projectId);
   const [project, protocol, paper] = await Promise.all([
-    projectRef.get(), projectRef.collection('protocol').doc('main').get(), projectRef.collection('papers').doc(input.paperId).get(),
+    projectRef.get(), projectRef.collection('protocol').doc('main').get(), papersForProject(projectRef).doc(input.paperId).get(),
   ]);
   if (!project.exists || !paper.exists) throw new NotFoundError('Project or paper not found');
   await loadExtractionPaperContext(req.params.projectId, input.paperId);
@@ -1211,7 +1212,7 @@ async function ensureLeaderExtractionTasks(agent: Agent, access: ProjectAccess):
     const reviewerIds = Array.isArray(assignment.reviewerIds)
       ? assignment.reviewerIds.map(String).filter(Boolean)
       : [];
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
     const [paperSnapshot, reviewerSnapshots] = await Promise.all([
       paperRef.get(),
       Promise.all(reviewerIds.slice(0, 2).map(reviewerId => paperRef.collection('extractionRecords').doc(reviewerId).get())),
@@ -1344,7 +1345,7 @@ externalAgentRoutes.get('/tasks/:taskId', wrap(async (req: AgentRequest, res) =>
   if (task.taskKind !== 'screening') throw new ConflictError('Extraction tasks must use the extraction workflow', 'EXTRACTION_TASK_REQUIRED');
   const projectRef = db.collection('projects').doc(task.projectId);
   const [project, protocol, paperSnapshot] = await Promise.all([
-    projectRef.get(), projectRef.collection('protocol').doc('main').get(), projectRef.collection('papers').doc(task.paperId).get(),
+    projectRef.get(), projectRef.collection('protocol').doc('main').get(), papersForProject(projectRef).doc(task.paperId).get(),
   ]);
   if (!project.exists || !paperSnapshot.exists) throw new NotFoundError('Assigned paper is unavailable');
   let paper: Paper;
@@ -1386,7 +1387,7 @@ externalAgentRoutes.get('/tasks/:taskId/markdown', wrap(async (req: AgentRequest
   if (effectiveScreeningStage(task) === 'TITLE_ABSTRACT') {
     throw new ConflictError('Full-text is available only for FULL_TEXT review tasks', 'FULLTEXT_STAGE_REQUIRED');
   }
-  const snapshot = await db.collection('projects').doc(task.projectId).collection('papers').doc(task.paperId).get();
+  const snapshot = await papersForProject(db.collection('projects').doc(task.projectId)).doc(task.paperId).get();
   if (!snapshot.exists) throw new NotFoundError('Assigned paper is unavailable');
   const paper = snapshot.data() as Paper;
   if (!paper.pdf?.storagePath) throw new NotFoundError('The paper has no PDF');
@@ -1429,7 +1430,7 @@ externalAgentRoutes.post('/tasks/:taskId/result', wrap(async (req: AgentRequest,
   };
   if (Buffer.byteLength(JSON.stringify(result), 'utf8') > 30000) throw new BadRequestError('Result is too large');
   const ref = taskRef(req.agent!.id, req.params.taskId);
-  const paperRef = db.collection('projects').doc(task.projectId).collection('papers').doc(task.paperId);
+  const paperRef = papersForProject(db.collection('projects').doc(task.projectId)).doc(task.paperId);
   await db.runTransaction(async transaction => {
     const [snapshot, paperSnapshot] = await Promise.all([
       transaction.get(ref),

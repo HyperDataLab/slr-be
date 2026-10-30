@@ -29,6 +29,7 @@ import type {
   ExtractionTemplate,
 } from './extraction.types.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 export interface ExtractionRecordVersionInput {
   templateVersion: number;
   values: Record<string, unknown>;
@@ -247,7 +248,7 @@ export class ExtractionWorkflowService {
     actorId: string,
     actorRole: 'OWNER' | 'LECTURER' | 'REVIEWER',
   ) {
-    const proposalRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId)
+    const proposalRef = papersForProject(db.collection('projects').doc(projectId)).doc(paperId)
       .collection('agentExtractionProposals').doc(proposalId);
     const snapshot = await proposalRef.get();
     if (!snapshot.exists) throw new NotFoundError('Agent extraction proposal not found', 'AGENT_PROPOSAL_NOT_FOUND');
@@ -286,7 +287,7 @@ export class ExtractionWorkflowService {
 
 
   private async getReviewerSubmissions(projectId: string, paperId: string, assignment: ExtractionAssignment) {
-    const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+    const paperRef = papersForProject(db.collection('projects').doc(projectId)).doc(paperId);
     const snapshots = await Promise.all(assignment.reviewerIds.map((reviewerId) => (
       paperRef.collection('extractionRecords').doc(reviewerId).get()
     )));
@@ -303,7 +304,7 @@ export class ExtractionWorkflowService {
     paperId: string,
     assignment: ExtractionAssignment,
   ): Promise<[ExtractionReviewerWorkflowRecord, ExtractionReviewerWorkflowRecord]> {
-    const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+    const paperRef = papersForProject(db.collection('projects').doc(projectId)).doc(paperId);
     const snapshots = await Promise.all(assignment.reviewerIds.map((reviewerId) => transaction.get(
       paperRef.collection('extractionRecords').doc(reviewerId),
     )));
@@ -317,7 +318,7 @@ export class ExtractionWorkflowService {
   async getReviewerWorkspace(projectId: string, paperId: string, reviewerId: string) {
     const { assignment, template } = await loadExtractionPaperContext(projectId, paperId);
     if (!assignment.reviewerIds.includes(reviewerId)) throw new NotFoundError('Extraction assignment not found');
-    const recordSnapshot = await db.collection('projects').doc(projectId).collection('papers').doc(paperId)
+    const recordSnapshot = await papersForProject(db.collection('projects').doc(projectId)).doc(paperId)
       .collection('extractionRecords').doc(reviewerId).get();
     const record = reviewerRecord(recordSnapshot.data());
     return {
@@ -389,7 +390,7 @@ export class ExtractionWorkflowService {
   ): Promise<{ draft: { values: Record<string, unknown> }; status: 'DRAFT'; version: number }
     | { submissionId: string; status: 'SUBMITTED'; version: number }> {
     const projectRef = db.collection('projects').doc(projectId);
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
     const assignmentRef = projectRef.collection('extractionAssignments').doc(paperId);
     const recordRef = paperRef.collection('extractionRecords').doc(reviewerId);
     const [paperSnapshot, assignmentSnapshot, recordSnapshot] = await Promise.all([
@@ -450,7 +451,7 @@ export class ExtractionWorkflowService {
 
   async getConsensus(projectId: string, paperId: string) {
     const { assignment, template } = await loadExtractionPaperContext(projectId, paperId);
-    const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+    const paperRef = papersForProject(db.collection('projects').doc(projectId)).doc(paperId);
     const reviewerSnapshots = await Promise.all(assignment.reviewerIds.map((reviewerId) => (
       paperRef.collection('extractionRecords').doc(reviewerId).get()
     )));
@@ -475,7 +476,7 @@ export class ExtractionWorkflowService {
       }
     )) as [ExtractionReviewerWorkflowRecord, ExtractionReviewerWorkflowRecord];
     const consensusReady = submittedRecords.every((record): record is ExtractionReviewerWorkflowRecord => !!record);
-    const consensusSnapshot = await db.collection('projects').doc(projectId).collection('papers').doc(paperId)
+    const consensusSnapshot = await papersForProject(db.collection('projects').doc(projectId)).doc(paperId)
       .collection('extractionRecords').doc('consensus').get();
     const leaderDraft = consensusRecord(consensusSnapshot.data());
     const persistedFindings = leaderDraft?.findings ?? [];
@@ -540,7 +541,7 @@ export class ExtractionWorkflowService {
     input: { expectedVersion: number; values: Record<string, unknown>; findings: ExtractionFinding[] },
   ): Promise<{ draft: ExtractionConsensusRecord; version: number }> {
     const projectRef = db.collection('projects').doc(projectId);
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
     const assignmentRef = projectRef.collection('extractionAssignments').doc(paperId);
     const consensusRef = paperRef.collection('extractionRecords').doc('consensus');
     return db.runTransaction(async (transaction) => {
@@ -604,7 +605,7 @@ export class ExtractionWorkflowService {
 
   async finalizeConsensus(projectId: string, paperId: string, actorId: string, expectedVersion: number): Promise<ExtractionConsensusRecord> {
     const projectRef = db.collection('projects').doc(projectId);
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
     const assignmentRef = projectRef.collection('extractionAssignments').doc(paperId);
     const consensusRef = paperRef.collection('extractionRecords').doc('consensus');
     return db.runTransaction(async (transaction) => {
@@ -651,7 +652,7 @@ export class ExtractionWorkflowService {
     input: { target: 'reviewer1' | 'reviewer2' | 'both'; reason: string; expectedVersion: number },
   ): Promise<{ status: 'REOPENED'; version: number }> {
     const projectRef = db.collection('projects').doc(projectId);
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
     const assignmentRef = projectRef.collection('extractionAssignments').doc(paperId);
     const consensusRef = paperRef.collection('extractionRecords').doc('consensus');
     return db.runTransaction(async (transaction) => {
@@ -710,7 +711,7 @@ export class ExtractionWorkflowService {
     input: { fieldId: string; columnId?: string; row?: number; value: unknown; expectedVersion: number },
   ): Promise<{ cell: { fieldId: string; columnId: string | null; value: unknown }; version: number }> {
     const projectRef = db.collection('projects').doc(projectId);
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
     const assignmentRef = projectRef.collection('extractionAssignments').doc(paperId);
     const consensusRef = paperRef.collection('extractionRecords').doc('consensus');
     return db.runTransaction(async (transaction) => {
@@ -766,7 +767,7 @@ export class ExtractionWorkflowService {
     input: { paperId: string; actorId: string; action: string; fieldIds: string[]; version: number; createdAt: string; reason?: string },
   ): void {
     const auditId = randomUUID();
-    transaction.set(projectRef.collection('papers').doc(input.paperId).collection('extractionAuditLogs').doc(auditId), {
+    transaction.set(papersForProject(projectRef).doc(input.paperId).collection('extractionAuditLogs').doc(auditId), {
       id: auditId, projectId: projectRef.id, ...input,
     });
   }

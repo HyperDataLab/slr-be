@@ -14,6 +14,7 @@ import { ConflictError, BadRequestError, NotFoundError } from '../../shared/erro
 import { fullTextMappingSchema, newPaperMetadataSchema, paperFetcherAnalysisSchema } from './paper-analysis.schemas.js';
 import { resolveAnalysisSchemaVersion, type AnalysisSchemaSupport } from './analysis-schema-registry.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const MAX_ANALYSIS_BYTES = 10 * 1024 * 1024;
 const MAX_MARKDOWN_BYTES = 15 * 1024 * 1024;
 const MAX_FULLTEXT_MAPPING_BYTES = 25 * 1024 * 1024;
@@ -144,7 +145,7 @@ export class PaperAnalysisService {
       return { ready: false as const, paperId: input.paperId, runId };
     });
     if (prior.ready) {
-      const snapshot = await projectRef.collection('papers').doc(prior.paperId).collection('analysisRuns').doc(prior.runId).get();
+      const snapshot = await papersForProject(projectRef).doc(prior.paperId).collection('analysisRuns').doc(prior.runId).get();
       if (snapshot.exists) return snapshot.data() as PaperAnalysisRun;
       throw new ConflictError('Idempotent run record is missing and needs reconciliation', 'ANALYSIS_RUN_INCOMPLETE');
     }
@@ -252,7 +253,7 @@ export class PaperAnalysisService {
         });
       }
 
-      const runPaperRef = projectRef.collection('papers').doc(paper.id).collection('analysisRuns').doc(runId);
+      const runPaperRef = papersForProject(projectRef).doc(paper.id).collection('analysisRuns').doc(runId);
       const existingRun = await runPaperRef.get();
       const now = nowIso();
       const schema = resolveAnalysisSchemaVersion(parsed.data.analysis.argumentation.analysis_payload.schema_version);
@@ -344,7 +345,7 @@ export class PaperAnalysisService {
     } catch (error) {
       const failedAt = nowIso();
       if (paper && paperId) {
-        await projectRef.collection('papers').doc(paperId).collection('analysisRuns').doc(runId).set({
+        await papersForProject(projectRef).doc(paperId).collection('analysisRuns').doc(runId).set({
           runId, projectId: input.projectId, paperId, status: 'FAILED', reviewStatus: 'NEEDS_HUMAN_REVIEW',
           idempotencyKeyHash: keyHash, requestHash, updatedAt: failedAt, errorCode: (error as { code?: string })?.code || 'ANALYSIS_RUN_FAILED',
         }, { merge: true }).catch(() => undefined);
@@ -356,14 +357,14 @@ export class PaperAnalysisService {
 
   async listRuns(projectId: string, paperId: string): Promise<PaperAnalysisRun[]> {
     await this.getProjectPaper(projectId, paperId);
-    const snapshot = await db.collection('projects').doc(projectId).collection('papers').doc(paperId)
+    const snapshot = await papersForProject(db.collection('projects').doc(projectId)).doc(paperId)
       .collection('analysisRuns').orderBy('createdAt', 'desc').limit(50).get();
     return snapshot.docs.map((doc) => doc.data() as PaperAnalysisRun);
   }
 
   async getRun(projectId: string, paperId: string, runId: string): Promise<PaperAnalysisRun> {
     await this.getProjectPaper(projectId, paperId);
-    const snapshot = await db.collection('projects').doc(projectId).collection('papers').doc(paperId)
+    const snapshot = await papersForProject(db.collection('projects').doc(projectId)).doc(paperId)
       .collection('analysisRuns').doc(runId).get();
     if (!snapshot.exists) throw new NotFoundError('Analysis run not found', 'ANALYSIS_RUN_NOT_FOUND');
     return snapshot.data() as PaperAnalysisRun;
@@ -397,14 +398,14 @@ export class PaperAnalysisService {
   }
 
   private async getProjectPaper(projectId: string, paperId: string): Promise<Paper> {
-    const ref = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+    const ref = papersForProject(db.collection('projects').doc(projectId)).doc(paperId);
     const snapshot = await ref.get();
     if (!snapshot.exists) throw new NotFoundError('Paper not found in this project', 'PAPER_NOT_FOUND');
     return hydratePaper(snapshot.data() as Paper);
   }
 
   private async findProjectPaperByDoi(projectId: string, doi: string): Promise<Paper | undefined> {
-    const projectPapers = db.collection('projects').doc(projectId).collection('papers');
+    const projectPapers = papersForProject(db.collection('projects').doc(projectId));
     const identifier = await db.collection('researchIdentifiers').doc(identifierKey('doi', doi)).get();
     if (identifier.exists) {
       const matches = await projectPapers.where('workId', '==', String(identifier.data()?.workId)).limit(2).get();

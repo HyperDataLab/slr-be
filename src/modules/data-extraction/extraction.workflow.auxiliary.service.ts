@@ -14,6 +14,7 @@ import { ExtractionAiService } from './extraction-ai.service.js';
 import { extractionData, indexExtractionFields, loadExtractionPaperContext, validateExtractionValues } from './extraction.workflow.shared.js';
 import type { ExtractionAssignment, ExtractionComment } from './extraction.types.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 function recordVersion(value: unknown): number {
   return isExtractionDocumentData(value) && typeof value.version === 'number' ? value.version : 0;
 }
@@ -34,7 +35,7 @@ export class ExtractionWorkflowAuxiliaryService {
     expectedVersion?: number,
   ): Promise<{ comments: ExtractionComment[]; version: number }> {
     const projectRef = db.collection('projects').doc(projectId);
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
     const assignmentRef = projectRef.collection('extractionAssignments').doc(paperId);
     const recordRef = paperRef.collection('extractionRecords').doc(reviewerId);
     const threadId = Buffer.from(`${reviewerId}:${fieldId}`).toString('base64url');
@@ -80,7 +81,7 @@ export class ExtractionWorkflowAuxiliaryService {
 
   async listComments(projectId: string, paperId: string, fieldId: string, viewerId: string, role: string): Promise<ExtractionComment[]> {
     const { assignment } = await loadExtractionPaperContext(projectId, paperId);
-    const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+    const paperRef = papersForProject(db.collection('projects').doc(projectId)).doc(paperId);
     if (role === 'REVIEWER') {
       if (!assignment.reviewerIds.includes(viewerId)) throw new NotFoundError('Extraction assignment not found');
       const threadId = Buffer.from(`${viewerId}:${fieldId}`).toString('base64url');
@@ -104,7 +105,7 @@ export class ExtractionWorkflowAuxiliaryService {
     if (role === 'REVIEWER' && !assignment.reviewerIds.includes(userId)) throw new NotFoundError('Extraction assignment not found');
     if (role !== 'REVIEWER' && role !== 'OWNER' && role !== 'LECTURER') throw new NotFoundError('Extraction assignment not found');
     if (role !== 'REVIEWER') {
-      const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+      const paperRef = papersForProject(db.collection('projects').doc(projectId)).doc(paperId);
       await this.requireBothSubmissions(assignment, paperRef);
     }
 
@@ -169,9 +170,9 @@ export class ExtractionWorkflowAuxiliaryService {
       const currentVersion = recordVersion(phase);
       if (expectedVersion !== undefined && expectedVersion !== currentVersion) throw new ConflictError('Extraction phase version is stale', 'STALE_PHASE_VERSION');
       if (phase.status === 2) throw new ConflictError('Data extraction is already completed', 'PHASE_ALREADY_COMPLETED');
-      const includedPapers = await transaction.get(projectRef.collection('papers').where('status', '==', 'INCLUDED'));
+      const includedPapers = await transaction.get(papersForProject(projectRef).where('status', '==', 'INCLUDED'));
       const validFinalRecords = await Promise.all(includedPapers.docs.map(async (paper) => {
-        const paperRef = projectRef.collection('papers').doc(paper.id);
+        const paperRef = papersForProject(projectRef).doc(paper.id);
         const [consensusSnapshot, assignmentSnapshot] = await Promise.all([
           transaction.get(paperRef.collection('extractionRecords').doc('consensus')),
           transaction.get(projectRef.collection('extractionAssignments').doc(paper.id)),
@@ -241,7 +242,7 @@ export class ExtractionWorkflowAuxiliaryService {
     createdAt: string,
   ): void {
     const auditId = randomUUID();
-    transaction.set(projectRef.collection('papers').doc(paperId).collection('extractionAuditLogs').doc(auditId), {
+    transaction.set(papersForProject(projectRef).doc(paperId).collection('extractionAuditLogs').doc(auditId), {
       id: auditId, projectId: projectRef.id, paperId, actorId, action, fieldIds, version, createdAt,
     });
   }

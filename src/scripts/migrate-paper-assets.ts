@@ -9,6 +9,7 @@ import type { Paper } from '../modules/papers/papers.types.js';
 import { enqueuePdfProcessing } from '../modules/pdf-processing/pdf-processing.service.js';
 import { projectPapersPrefix } from '../modules/papers/paper-storage-paths.js';
 
+import { papersForProject } from '../modules/papers/paper-collection.js';
 /** Migrates legacy Firestore bibliography and PDF files to Cloudinary assets. */
 async function readLegacyPdf(paper: Paper): Promise<Buffer> {
   const url = paper.pdfUrl || paper.pdf?.url;
@@ -37,7 +38,7 @@ async function main(): Promise<void> {
   const projects = await db.collection('projects').get();
 
   for (const project of projects.docs) {
-    const papers = await project.ref.collection('papers').get();
+    const papers = await papersForProject(project.ref).get();
     for (const doc of papers.docs) {
       const paper = doc.data() as Paper;
       if (paper.metadataFile) {
