@@ -10,6 +10,7 @@ import { ResearchRepositoryService } from '../modules/research-repository/resear
 import type { ArtifactKind, ArtifactRecord, ResearchWorkRecord } from '../modules/research-repository/repository.types.js';
 import { buildRepositoryStorageLocation } from '../modules/research-repository/repository-storage-location.js';
 
+import { papersForProject } from '../modules/papers/paper-collection.js';
 const apply = process.argv.includes('--apply');
 const projectIndex = process.argv.indexOf('--project');
 const projectFilter = projectIndex >= 0 ? process.argv[projectIndex + 1] : undefined;
@@ -44,7 +45,7 @@ const projects = projectFilter
 report.projects = projects.length;
 
 for (const project of projects) {
-  const snapshots = await project.ref.collection('papers').get();
+  const snapshots = await papersForProject(project.ref).get();
   for (const paperDoc of snapshots.docs) {
     report.papers++;
     const paper = paperDoc.data() as Paper;

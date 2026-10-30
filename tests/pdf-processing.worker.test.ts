@@ -121,7 +121,7 @@ const folder = `slr-system/projects/${projectId}/papers`;
 // Unique asset ids per test avoid hits in the in-process metadata cache.
 let pdfId = '';
 let mdId = '';
-const paperPath = `projects/${projectId}/papers/${paperId}`;
+const paperPath = `papers/${paperId}`;
 const jobPath = `pdfProcessingJobs/${jobId}`;
 
 const bibliography = {

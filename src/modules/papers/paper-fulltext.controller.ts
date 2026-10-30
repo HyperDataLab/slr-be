@@ -12,6 +12,7 @@ import { toExtractionStatus, type ExtractionStatus } from '../pdf-processing/ext
 import type { PdfProcessingTicket } from '../pdf-processing/pdf-processing.types.js';
 import type { Paper } from './papers.types.js';
 
+import { papersForProject } from './paper-collection.js';
 const pendingExtraction = (ticket: PdfProcessingTicket | null): ExtractionStatus | null =>
   ticket
     ? { requested: true, provider: 'GROBID', status: 'pending', message: 'Full-text extraction queued', retryToken: null }
@@ -56,10 +57,9 @@ export class PaperFulltextController {
       if (!paperId) throw new BadRequestError('PaperId is required', 'PAPER_ID_REQUIRED');
       if (!fileName) throw new BadRequestError('FileName is required', 'FILE_NAME_REQUIRED');
 
-      const paperDoc = await db
+      const paperDoc = await papersForProject(db
         .collection('projects')
-        .doc(projectId)
-        .collection('papers')
+        .doc(projectId))
         .doc(paperId)
         .get();
 

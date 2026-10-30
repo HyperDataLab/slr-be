@@ -9,6 +9,7 @@ import { NotFoundError } from '../../shared/errors/app-error.js';
 import type { Paper } from './papers.types.js';
 import { paperArtifactDeliveryUrl } from './paper-assets.js';
 
+import { papersForProject } from './paper-collection.js';
 export class PapersController {
   private papersService = new PapersService();
 
@@ -89,7 +90,7 @@ export class PapersController {
     try {
       const { projectId, paperId } = req.params;
       res.set('Cache-Control', 'no-store');
-      const snapshot = await db.collection('projects').doc(projectId).collection('papers').doc(paperId).get();
+      const snapshot = await papersForProject(db.collection('projects').doc(projectId)).doc(paperId).get();
       if (!snapshot.exists) throw new NotFoundError('Paper not found');
       const paper = snapshot.data() as Paper;
       if (!paper.pdf?.storagePath) throw new NotFoundError('The paper has no PDF');

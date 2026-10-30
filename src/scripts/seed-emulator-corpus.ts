@@ -12,6 +12,7 @@ import { buildPaperAifGraph, PaperAiAnalysisService } from '../modules/paper-ai-
 import { PAPER_AI_ANALYSIS_COLLECTION, PAPER_AI_ANALYSIS_SCHEMA_VERSION, type PaperAiAnalysisResult } from '../modules/paper-ai-analysis/paper-ai-analysis.types.js';
 import { PaperAiAnalysisWorker } from '../modules/paper-ai-analysis/paper-ai-analysis.worker.js';
 
+import { papersForProject } from '../modules/papers/paper-collection.js';
 const PROJECT_ID = 'proj_blockchain_iot_2026';
 const SEED_ID = 'blockchain-iot-emulator-corpus-v1';
 const LEADER_ID = 'leader_user';
@@ -211,7 +212,7 @@ async function upsertPaper(pair: { pdf: CloudinaryAsset; fullText: CloudinaryAss
     throw new Error(`Bibliographic metadata is incomplete for ${assetName(pair.fullText)}.`);
   }
 
-  const papersRef = db.collection('projects').doc(PROJECT_ID).collection('papers');
+  const papersRef = papersForProject(db.collection('projects').doc(PROJECT_ID));
   const snapshot = await papersRef.get();
   const normalizedDoi = metadata.doi ? normalizeDoi(metadata.doi) : undefined;
   const existingDoc = snapshot.docs.find((document) => {
@@ -288,7 +289,7 @@ function isCompleteAnalysis(status: string, data: PaperRecord, paper: PaperRecor
 }
 
 async function ensurePaperAnalysis(paper: PaperRecord, worker: PaperAiAnalysisWorker, regenerate: boolean): Promise<void> {
-  const ref = db.collection('projects').doc(PROJECT_ID).collection('papers').doc(paper.id)
+  const ref = papersForProject(db.collection('projects').doc(PROJECT_ID)).doc(paper.id)
     .collection(PAPER_AI_ANALYSIS_COLLECTION).doc('current');
   const current = await ref.get();
   const data = current.data() ?? {};

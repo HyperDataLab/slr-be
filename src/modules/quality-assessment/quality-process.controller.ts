@@ -15,6 +15,7 @@ import { QualityService } from './quality.service.js';
 import { projectIdFromProcessId, toProcessId } from './quality-strategy.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const success = <T>(data: T, message = '') => ({
   isSuccess: true,
   success: true,
@@ -273,7 +274,7 @@ export class QualityProcessController {
       const projectId = projectIdFromProcessId(req.params.processId);
       const { projectRef } = await this.loadProject(projectId);
 
-      const papersSnapshot = await projectRef.collection('papers').get();
+      const papersSnapshot = await papersForProject(projectRef).get();
       const rows: string[][] = [[
         'Paper ID',
         'Paper Title',

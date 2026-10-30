@@ -17,6 +17,7 @@ import { indexExtractionFields, validateExtractionValues } from '../modules/data
 import type { ExtractionField, ExtractionTemplate } from '../modules/data-extraction/extraction.types.js';
 import { hydratePaper } from '../modules/papers/paper-assets.js';
 
+import { papersForProject } from '../modules/papers/paper-collection.js';
 /**
  * Dev helper: bring a project to the state Synthesis expects, without running Study Selection,
  * Quality Assessment and Data Extraction by hand. Everything is derived from what the project
@@ -112,7 +113,7 @@ const main = async () => {
   const now = new Date().toISOString();
 
   for (const { id: paperId, data } of papers) {
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
     const paper = await hydratePaper(data);
     const citation = buildExtractionCitation(paper as Record<string, unknown>);
     const values = Object.fromEntries(
@@ -188,7 +189,7 @@ async function resolveAssessedPapers(
 ): Promise<string[]> {
   const resolved: string[] = [];
   for (const paperId of paperIds) {
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
     const [paper, assessments] = await Promise.all([paperRef.get(), paperRef.collection('qualityAssessments').get()]);
     if (assessments.empty || isResolutionFinal(paper.data()?.qualityResolution)) continue;
 

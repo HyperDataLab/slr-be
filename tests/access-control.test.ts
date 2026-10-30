@@ -82,6 +82,7 @@ describe('access control', () => {
   }, 120_000);
 
   afterAll(async () => {
+    await Promise.all((await db.collection('papers').where('projectId', '==', projectId).get()).docs.map((paper) => db.recursiveDelete(paper.ref)));
     await db.recursiveDelete(db.collection('projects').doc(projectId));
     const invitations = await db.collection('invitations').where('projectId', '==', projectId).get();
     await Promise.all([
@@ -279,13 +280,13 @@ describe('access control', () => {
         id: batchId,
         paperIds: [importedPaperId, duplicatePaperId],
       });
-      await projectRef.collection('papers').doc(importedPaperId).set({
+      await db.collection('papers').doc(importedPaperId).set({
         id: importedPaperId,
         projectId,
         importBatchId: batchId,
         title: 'Imported paper',
       });
-      await projectRef.collection('papers').doc(duplicatePaperId).set({
+      await db.collection('papers').doc(duplicatePaperId).set({
         id: duplicatePaperId,
         projectId,
         title: 'Existing duplicate paper',
@@ -296,9 +297,9 @@ describe('access control', () => {
 
       expect(deleted.status).toBe(200);
       expect((await projectRef.collection('importBatches').doc(batchId).get()).exists).toBe(false);
-      expect((await projectRef.collection('papers').doc(importedPaperId).get()).exists).toBe(false);
-      expect((await projectRef.collection('papers').doc(duplicatePaperId).get()).exists).toBe(true);
-      await projectRef.collection('papers').doc(duplicatePaperId).delete();
+      expect((await db.collection('papers').doc(importedPaperId).get()).exists).toBe(false);
+      expect((await db.collection('papers').doc(duplicatePaperId).get()).exists).toBe(true);
+      await db.collection('papers').doc(duplicatePaperId).delete();
     });
 
     it('is started, completed and reopened by the project owner only', async () => {

@@ -19,6 +19,7 @@ import type {
   ExtractionTemplateInput,
 } from './extraction.types.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 type DocumentData = Record<string, unknown>;
 type TemplateMutation = { template: ExtractionTemplate; version: number };
 export class ExtractionService {
@@ -189,7 +190,7 @@ export class ExtractionService {
     }
 
     const projectRef = db.collection('projects').doc(projectId);
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
     const assignmentRef = projectRef.collection('extractionAssignments').doc(paperId);
     const templateRef = projectRef.collection('extractionTemplates').doc(templateId);
     const reviewerRefs = reviewerIds.map((reviewerId) => projectRef.collection('members').doc(reviewerId));
@@ -265,7 +266,7 @@ export class ExtractionService {
     options: { pageNumber: number; pageSize: number; search?: string },
   ) {
     const projectRef = db.collection('projects').doc(projectId);
-    const paperSnapshot = await projectRef.collection('papers').get();
+    const paperSnapshot = await papersForProject(projectRef).get();
     const includedPapers: Array<DocumentData & { id: string }> = (await hydratePapers(paperSnapshot.docs
       .map((document) => ({ ...document.data(), id: document.id } as DocumentData & { id: string }))))
       .filter((paper) => paper.status === 'INCLUDED');

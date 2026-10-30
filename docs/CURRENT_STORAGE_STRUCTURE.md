@@ -52,7 +52,7 @@ Các module khác có thêm collection/subcollection cho deduplication, template
 
 ### Paper document
 
-Đường dẫn chính: projects/{projectId}/papers/{paperId}.
+Đường dẫn chính: papers/{paperId}.
 
 Document lưu:
 
@@ -108,7 +108,7 @@ PICOC Wizard gọi OpenAlex để tạo topic suggestions. Firestore có consent
 | identifiers, primaryTopic, topicIds trên Work | Chưa có aggregate Work |
 | artifacts/{artifactId} có kind/key/checksum/version | Chưa có registry file-artifact theo Work |
 | sourceRecords/{sourceRecordId} | Chưa có; đang dùng project search sources/import batches và provenance trên paper |
-| projects/{projectId}/papers/{paperId}.workId | Chưa thấy trong Paper type hoặc create/import paths |
+| papers/{paperId}.workId | Chưa thấy trong Paper type hoặc create/import paths |
 | Project-scoped screening/QA/extraction | Đã có |
 | Generic ingestionJobs | Chưa có; hiện có PDF processing jobs |
 | Firestore research taxonomy hierarchy | Chưa thấy |
@@ -143,7 +143,7 @@ researchWorks/{workId}
 ├── storageLocation                       # placement snapshot, không đổi khi metadata đổi
 └── artifacts/{artifactId}                # checksum, version, Cloudinary public_id/type, ACL
 
-projects/{projectId}/papers/{paperId}
+papers/{paperId}
 └── workId + project-specific screening/QA/extraction/review state
 ```
 

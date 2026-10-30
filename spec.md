@@ -134,7 +134,7 @@ Còn lại:
 - `NotificationsService.send` không ai gọi. `AuditService.log` chỉ QA gọi (qua `recordQaAudit`); các module khác chưa ghi audit. Trang audit admin trả danh sách thật (rỗng khi chưa có log); log mẫu đã bỏ.
 - QA: seed `proj_ai_se_2026` có `studySelection` InProgress nhưng QA InProgress (sai thứ tự phase, chỉ là dữ liệu mẫu). Panel "My Assessment" vẫn hiện cho leader nhưng leader không được giao paper nên submit trả 403 `QA_NOT_ASSIGNED`. `reopen-phase` không kiểm tra phase sau (mở lại Study Selection khi QA đang chạy vẫn được). Chưa có "bỏ resolve". `finalScore` thủ công tính trung bình cả reviewer mới chấm một phần.
 - Import DOI/Crossref không dedupe; `cross-ref` chỉ lấy kết quả đầu. Dedup "TITLE_FUZZY" thực ra là khớp chính xác.
-- Hiệu năng: full scan (audit, users, master-source usage). Tra paper theo id là query `collectionGroup('papers').where('id')` (`papers/paper-lookup.ts`), cần index khai báo ở `firestore.indexes.json` (CI deploy index khi push `main`; emulator không cần). PDF worker in-memory → giả định 1 instance.
+- Hiệu năng: full scan (audit, users, master-source usage). Mọi paper nằm chung một collection gốc `papers/{paperId}`, mỗi doc có `projectId` (cùng một work import vào 2 project = 2 doc). Truy cập theo project qua `papersForProject(projectRef)` (`modules/papers/paper-collection.ts`); tra paper theo id là `doc(paperId).get()` (`papers/paper-lookup.ts`). Index composite `projectId + createdAt/status/isDuplicate` khai báo ở `firestore.indexes.json` (CI deploy index khi push `main`; emulator không cần). `requireProjectRole` trả 404 `PAPER_NOT_FOUND` nếu `:paperId` thuộc project khác. Di chuyển dữ liệu cũ: `npm run migrate:flat-papers` (dry-run mặc định; `--apply`, `--delete-legacy`). PDF worker in-memory → giả định 1 instance.
 - Firebase project id lệch giữa `.firebaserc`, env default, CI, deploy.
 
 **FE:**
@@ -739,7 +739,7 @@ External agent (`requireAgentToken`, see auth below):
 - `agents/{agentId}` : `{id, name, description, isActive, tokenHash?(legacy), tokenCiphertext?(legacy), createdAt, updatedAt, createdBy}`
 - `agents/{agentId}/projectAccess/{accessId}` : reviewer access includes `reviewerId` and `accessId = sha256(projectId:reviewerId)`; leader access uses `sha256(projectId)`. Both include project, active state, token hash/ciphertext, and audit timestamps.
 - `agents/{agentId}/tasks/{taskId}` : `{id, agentId, projectId, paperId, reviewerId?, taskKind, agentCapability?, stage?, protocolSnapshot?, instructions, status ('ASSIGNED'|'COMPLETED'), createdAt, createdBy, completedAt?, result?: {decision, reasoning, data?, kind?, stage?, consensusEligible?}}`
-- Read-only from this module: `projects/{id}` (name/title, researchQuestions, inclusion/exclusionCriteria fallback), `projects/{id}/protocol/main`, `projects/{id}/papers/{paperId}` (title, abstract, authors, doi, year, journal, source, pdf.processingStatus, pdf.fullText, pdf.storagePath, metadataFile.publicId).
+- Read-only from this module: `projects/{id}` (name/title, researchQuestions, inclusion/exclusionCriteria fallback), `projects/{id}/protocol/main`, `papers/{paperId}` (title, abstract, authors, doi, year, journal, source, pdf.processingStatus, pdf.fullText, pdf.storagePath, metadataFile.publicId).
 
 **Models / validation:** Zod schemas above (`createAgentSchema`, `updateAgentSchema`, `connectAgentSchema` with agentId without `/`, `updateAccessSchema`, `createTaskSchema`, `submitResultSchema`). Enum for task status: `ASSIGNED | COMPLETED`. Token format regex `^Bearer (slrp_([A-Za-z0-9]{20})\.([a-f0-9]{64})\.([A-Za-z0-9_-]{43}))$`.
 
@@ -1084,7 +1084,7 @@ Process lifecycle:
 - `POST /:processId/complete` : sets `dataExtraction.status = 2`.
 
 Paper lists and dashboards:
-- `GET /:processId/unique-papers` : query `search` (title, doi, authors), `year`, `pageNumber` (1+), `pageSize` (1-100, default 20). Reads `projects/{id}/papers`, hydrates via `hydratePapers`, filters by `isPaperPoolVisible`. Each item is `toPaperDto`: status fixed 1 'Included', finalDecision fixed 0 'Include', fullTextRetrievalStatus 1 if `pdfUrl` or `pdf` else 2. Returns `{items, totalCount, pageNumber, pageSize, totalPages, hasPreviousPage, hasNextPage}`.
+- `GET /:processId/unique-papers` : query `search` (title, doi, authors), `year`, `pageNumber` (1+), `pageSize` (1-100, default 20). Reads `papers`, hydrates via `hydratePapers`, filters by `isPaperPoolVisible`. Each item is `toPaperDto`: status fixed 1 'Included', finalDecision fixed 0 'Include', fullTextRetrievalStatus 1 if `pdfUrl` or `pdf` else 2. Returns `{items, totalCount, pageNumber, pageSize, totalPages, hasPreviousPage, hasNextPage}`.
 - `GET /:processId/dashboard` : query `pageNumber`, `pageSize` (1-100, default 10), `searchQuery|search`. Returns `{summary:{totalIncluded, inProgress: 0, awaitingConsensus: 0, completed: 0}, tasks:{items, totalCount, pageNumber, pageSize, totalPages}}`. Each task has `status: 'todo'` (hard-coded), `reviewer1Id/reviewer2Id` from `paper.assignedReviewers`, statuses 'Pending' or null. Summary counts are not computed.
 - `GET /:processId/workload-summary` : STUB `{overallProgressPercentage: 0, reviewerWorkloads: []}`.
 - `GET /:processId/export-preview` : STUB `{headers: [...], rows: []}`.
@@ -1094,7 +1094,7 @@ Paper lists and dashboards:
 - `PUT /:processId/editable-grid/cell` (alias `/grid/cell`) : STUB no-op.
 
 Reviewer workspace and consensus:
-- `GET /:processId/papers/:paperId/reviewer-workspace` (alias `/:processId/reviewer-workspace/:paperId`) : builds sections from the first template (or default). For each field, shows the current user's answer from `projects/{id}/papers/{paperId}/extractionRecords/{uid}.values[fieldId]`. Answer object: `{optionId, stringValue, numericValue, booleanValue, isNotReported, displayValue, evidenceCoordinates, comments: []}`. Returns `{paperId, templateId, reviewerId, sections}`.
+- `GET /:processId/papers/:paperId/reviewer-workspace` (alias `/:processId/reviewer-workspace/:paperId`) : builds sections from the first template (or default). For each field, shows the current user's answer from `papers/{paperId}/extractionRecords/{uid}.values[fieldId]`. Answer object: `{optionId, stringValue, numericValue, booleanValue, isNotReported, displayValue, evidenceCoordinates, comments: []}`. Returns `{paperId, templateId, reviewerId, sections}`.
 - `GET /:processId/papers/:paperId/consensus` (alias `/:processId/consensus/:paperId`) : builds the same form with empty `reviewer1Answer`, `reviewer2Answer`, `finalAnswer` (always null). `reviewer1Id` and `reviewer2Id` are always null.
 - `POST /:processId/papers/:paperId/consensus/submit` : STUB 200.
 - `POST /:processId/papers/:paperId/reopen` : STUB 200.
@@ -1108,8 +1108,8 @@ Writes:
 
 **Firestore:**
 - `projects/{id}/extractionTemplates/{templateId}` (read and write).
-- `projects/{id}/papers/{paperId}` (read for lists and dashboards, write `assignedReviewers`).
-- `projects/{id}/papers/{paperId}/extractionRecords/{reviewerUid}` (read and write, shared with canonical API).
+- `papers/{paperId}` (read for lists and dashboards, write `assignedReviewers`).
+- `papers/{paperId}/extractionRecords/{reviewerUid}` (read and write, shared with canonical API).
 - `projects/{id}` (`dataExtraction` status object, read).
 
 **Business rules / gaps:**
@@ -1165,7 +1165,7 @@ Writes:
 - Uses `db.batch()`, committed every 400 ops (2 ops per duplicate). Returns `{duplicatesFound, totalScreenable: pool size}`.
 
 **Firestore:**
-- `projects/{id}/papers/{paperId}` (read and write: status, isDuplicate, duplicateOfPaperId, updatedAt).
+- `papers/{paperId}` (read and write: status, isDuplicate, duplicateOfPaperId, updatedAt).
 - `projects/{id}/duplicatePairs/{origId__dupId}` (read and write).
 - Read-only via `hydratePapers`.
 
@@ -1573,14 +1573,14 @@ Global (mounted in `routes.ts`, `requireAuth`, membership checked in service whe
 - Paper-fulltext routes (controller here, mounted in `routes.ts`, `requireLecturerForFulltext` takes projectId from body/query): `POST /api/paper-fulltext/upload` (multipart `File`), `/upload-pdf` (`file`), `/upload-signature`, `/finalize-upload`, `/:paperId/extract-metadata` (retries GROBID job; 202).
 
 Firestore:
-- `projects/{id}/papers/{paperId}` (operational fields; see Model).
-- `projects/{id}/papers/{paperId}/candidates/{candidateId}` (candidate subcollection).
+- `papers/{paperId}` (operational fields; see Model).
+- `papers/{paperId}/candidates/{candidateId}` (candidate subcollection).
 - `candidate_papers/{candidateId}` (top-level candidate index).
 - `projects/{id}/importBatches/{batchId}` `{ id, source, count, createdAt }`.
 - `projects/{id}/members/{uid}` (role checks in assign).
 - `projects/{id}/reviewProcessPapers/{paperId}` (assignment doc; assign writes `reviewerIds`, `memberIds`, `phase`, `reviewersAssignedBy`, `reviewersAssignedAt`, `updatedAt`).
 - `projects/{id}/duplicatePairs` (duplicate detection, shared with deduplication module).
-- `collectionGroup('papers').where('id', '==', paperId)` (`findPaperById`): used by `findPaperLocation` (candidate lookups) and the global paper endpoints; needs the `papers.id` collection-group index.
+- `papers/{paperId}` read by id (`findPaperById`): used by `findPaperLocation` (candidate lookups) and the global paper endpoints; `projectId` is read from the document.
 - `users/{uid}` (assign: global role check).
 
 Model `Paper` (`papers.types.ts`):
@@ -1631,7 +1631,7 @@ Public (mount `/api/public/papers`, `requirePublicApiKey` = header `X-API-Key` c
 - `POST /api/public/papers/finalize-upload` - body `projectId, baseName, publicId, secureUrl, fileName, bytes|sizeBytes?, metadata? {title, doi, abstract, authors[], year, journal}`. Creates paper after direct upload; GROBID queued. 201.
 - `POST /api/public/papers/upload-pdf` - legacy proxy, multipart `file` (must be PDF by mimetype or `.pdf` name), body `projectId`. 201.
 
-Firestore: `projects/{id}` (existence), `projects/{id}/papers` (read for dedupe, write for import), `projects/{id}/importBatches` (via papers service). GROBID jobs go to top-level `pdfProcessingJobs`. Metadata and PDFs go to Cloudinary.
+Firestore: `projects/{id}` (existence), `papers` (read for dedupe, write for import), `projects/{id}/importBatches` (via papers service). GROBID jobs go to top-level `pdfProcessingJobs`. Metadata and PDFs go to Cloudinary.
 
 Rules:
 - Bibliography dedupe (RIS/BibTeX only) uses `DeduplicationService` against existing papers and within the batch; DOI and import paths do not.
@@ -1686,7 +1686,7 @@ Endpoints: none directly. Triggered by:
 
 Firestore:
 - `pdfProcessingJobs/{projectId}__{paperId}` (top-level; deterministic id). Fields: `id, projectId, paperId, pdfPublicId, claimToken?, status (PENDING|PROCESSING|COMPLETED|FAILED), attempts, maxAttempts, nextAttemptAt, leaseUntil?, lastError? {code, message, retryable?}, createdAt, updatedAt, startedAt?, finishedAt?`.
-- `projects/{id}/papers/{paperId}` fields updated: `pdf.processingStatus`, `pdf.processingJobId`, `pdf.processingError`, `pdf.fullText`, `pdf.grobidExtracted`. GROBID metadata merged fill-only into bibliography.
+- `papers/{paperId}` fields updated: `pdf.processingStatus`, `pdf.processingJobId`, `pdf.processingError`, `pdf.fullText`, `pdf.grobidExtracted`. GROBID metadata merged fill-only into bibliography.
 
 Rules (`pdf-processing.worker.ts` constants):
 - Enqueue resets paper's `pdf.processingStatus = PENDING` and clears error/fullText; transaction throws 409 `PDF_REPLACED` if the stored storagePath changed. Re-enqueue replaces the job (same id).
@@ -1776,8 +1776,8 @@ Firestore:
 - `projects/{id}/qualityTemplates/{projectId}__strategy` `{ id, projectId, description, checklists[{id, name, criteria[{id, question, description?, weight}]}], createdAt, updatedAt, createdBy }`. Documents from before checklists existed (`name` + flat `criteria[]`) are still read as one checklist; the first upsert replaces them (they cannot hold scores, because criteria are locked once scoring starts).
 - `qualityCriteriaTemplates/{id}` (root) `{ id, name, description, source (citation/link or null), scope ('SYSTEM'|'USER'), ownerId (null for SYSTEM), criteria[{question, description?, weight}], createdAt, updatedAt }`. Starting points only: applying one copies its questions into the project's strategy, with new criterion ids, and later edits to the template do not change existing projects.
 - `projects/{id}/qualityAssignments/{paperId}__{uid}` `{ id, projectId, paperId, userId, assignedBy, assignedAt }`.
-- `projects/{id}/papers/{paperId}/qualityAssessments/{reviewerId}` `{ id, projectId, paperId, reviewerId, reviewerName, scores{criterionId:{score (points 0|0.5|1), comment?, pdfHighlightCoordinates?}}, totalScore, maxScore, notes?, createdAt, updatedAt }`.
-- `projects/{id}/papers/{paperId}.qualityResolution` `{ id, qualityAssessmentProcessId, paperId, finalDecision (1 High | 0 Low), finalScore, resolutionNotes, resolvedBy, resolvedByName, resolvedAt, method (MANUAL|AUTO) }`.
+- `papers/{paperId}/qualityAssessments/{reviewerId}` `{ id, projectId, paperId, reviewerId, reviewerName, scores{criterionId:{score (points 0|0.5|1), comment?, pdfHighlightCoordinates?}}, totalScore, maxScore, notes?, createdAt, updatedAt }`.
+- `papers/{paperId}.qualityResolution` `{ id, qualityAssessmentProcessId, paperId, finalDecision (1 High | 0 Low), finalScore, resolutionNotes, resolvedBy, resolvedByName, resolvedAt, method (MANUAL|AUTO) }`.
 - `projects/{id}.qualityAssessment` `{status, statusText, startedAt, completedAt, updatedAt}`.
 
 Rules / gaps:
@@ -1806,7 +1806,7 @@ Endpoints:
 Firestore:
 - `projects/{id}` fields: `reviewProcess {id, projectId, name, notes, createdBy, createdAt, updatedAt, status?, statusText?, startedAt?, completedAt?}`, `studySelection`, `qualityAssessment`, `dataExtraction`, `synthesis`, `identification` (phase objects `{status, statusText, startedAt, completedAt}`), `updatedAt`.
 - `projects/{id}/reviewProcessPapers/{paperId}` `{ id, projectId, reviewProcessId, paperId, status: 'ASSIGNED', assignedBy, assignedAt, updatedAt }` (also gets reviewer fields from `papers.assignPapers`).
-- Reads: `projects/{id}/papers`, `projects/{id}/papers/{pid}/qualityAssessments`, `projects/{id}/qualityTemplates`, `projects/{id}/members/{uid}`, `projects/{id}/filterSettings/{filterId}`.
+- Reads: `papers`, `papers/{pid}/qualityAssessments`, `projects/{id}/qualityTemplates`, `projects/{id}/members/{uid}`, `projects/{id}/filterSettings/{filterId}`.
 - Orphan assignment cleanup: `getOverview` deletes assignments whose paper no longer exists (fire-and-forget batch).
 
 Model (overview, `buildReviewProcessOverview`): `id, processId ('rp_...'), projectId, name, statusText, status (0|1|2), currentPhase (1 = Screening, 2 = Extraction/Quality once studySelection completed), progressPercent (assigned / visible papers * 100), totalPapersImported, totalIncludedPapers, totalExcludedPapers, identificationProcess, studySelectionProcess {selectionStatistics, phaseStatistics {titleAbstract, fullText}}, qualityAssessmentProcess {qualityStatistics}, dataExtractionProcess, synthesisProcess, startedAt, completedAt, notes, createdAt, modifiedAt`.
@@ -1836,9 +1836,9 @@ Endpoints (canonical; mount `/api/projects/:projectId/screening`, `requireAuth`)
 Legacy (routes.ts `/api/study-selection/...`): the same logic is reached via `study-selection.controller` (see study-selection). The legacy block in routes.ts is dead.
 
 Firestore:
-- `projects/{id}/papers/{paperId}/screeningDecisions/{reviewerId}_{stage}` `ScreeningDecision` (one vote per reviewer per stage; re-voting overwrites).
-- `projects/{id}/papers/{paperId}/aiAnalysis/{'0' for TA | '1' for FT}` stores an advisory AI recommendation (0/1/2), separate from human screening votes.
-- `projects/{id}/papers/{paperId}` fields updated: `status, isConflict, screeningStage, updatedAt`; on resolve also `conflictResolvedBy, conflictResolvedReason, exclusionReasonId`.
+- `papers/{paperId}/screeningDecisions/{reviewerId}_{stage}` `ScreeningDecision` (one vote per reviewer per stage; re-voting overwrites).
+- `papers/{paperId}/aiAnalysis/{'0' for TA | '1' for FT}` stores an advisory AI recommendation (0/1/2), separate from human screening votes.
+- `papers/{paperId}` fields updated: `status, isConflict, screeningStage, updatedAt`; on resolve also `conflictResolvedBy, conflictResolvedReason, exclusionReasonId`.
 
 Model `ScreeningDecision`: `id, projectId, paperId, reviewerId, stage ('TITLE_ABSTRACT'|'FULL_TEXT'), decision ('INCLUDE'|'EXCLUDE'|'UNCERTAIN'), exclusionReasonId?, comment?, createdAt, updatedAt`.
 Business rules (state machine, per paper):
@@ -1912,7 +1912,7 @@ Checklist template endpoints:
 Firestore:
 - `projects/{id}` fields: `studySelection` (`status` 0/1/2, `statusText`, `startedAt`, `completedAt`, `updatedAt`), `ownerId`, `reviewProcess` etc. `researchQuestions`, `inclusionCriteria`, `exclusionCriteria`, `criteria` read at root for AI evaluation (see notable).
 - `projects/{id}/reviewProcessPapers/{paperId}`: reviewer assignment (`reviewerIds` or `memberIds`; owners and global/project admins are filtered out of eligibility).
-- `projects/{id}/papers/{paperId}` (and `screeningDecisions`, `aiAnalysis` subcollections).
+- `papers/{paperId}` (and `screeningDecisions`, `aiAnalysis` subcollections).
 - `projects/{id}/studySelectionExclusionReasons/{id}` `{ id, studySelectionProcessId, libraryReasonId, code, name, source (0 library, 1 custom), isActive, createdAt }`.
 - `exclusionReasonLibraries/{id}` (top-level, `isActive` must be true).
 - `projects/{id}/members/{uid}`, `users/{uid}` (reviewer name/email).
@@ -1928,7 +1928,7 @@ AI evaluation (`evaluateAi`):
 - Inputs: `paper.title`, `paper.abstract`, and `researchQuestions`, `inclusionCriteria`, `exclusionCriteria` read from the PROJECT ROOT doc (`projectData.researchQuestions`, `inclusionCriteria || criteria.inclusion`, `exclusionCriteria || criteria.exclusion`). See notable.
 - Calls `AIService.getScreeningRecommendation` (Gemini or other provider configured by env; prompt in `ai.service.ts`). On error it returns `UNCERTAIN` with confidence 0.
 - Fallback heuristic (only when confidence is 0): keywords `code, software, empirical, evaluation, model, language model, llm, copilot, repair, generation, deep learning, neural` found in title+abstract. >= 2 matches => INCLUDE with confidence `min(0.75 + 0.04*n, 0.95)` and reasoning "aligns strongly with software engineering and code generation criteria". Otherwise UNCERTAIN 0.5 "Manual reviewer judgment recommended". Domain-specific, hard-coded for one SLR topic.
-- Stored at `projects/{p}/papers/{pid}/aiAnalysis/{phase}` with `relevanceScore`, `recommendation` (0/1/2), `aiOutput` (criteriaGroupResults with hard-coded rule text "Focuses on AI/LLM in Software Engineering", reasoning), `phase`, `reviewerId` (caller), timestamps. It is advisory and does not reconcile screening status.
+- Stored at `papers/{pid}/aiAnalysis/{phase}` with `relevanceScore`, `recommendation` (0/1/2), `aiOutput` (criteriaGroupResults with hard-coded rule text "Focuses on AI/LLM in Software Engineering", reasoning), `phase`, `reviewerId` (caller), timestamps. It is advisory and does not reconcile screening status.
 
 Notable / incomplete:
 - Authorization is membership-only for every study-selection endpoint: REVIEWER can start/complete the process, add exclusion reasons, run AI, submit and resolve (cross-cutting #1). Compare canonical screening routes (REVIEWER for decisions, OWNER for resolve).

@@ -22,6 +22,7 @@ import { qualityEvidenceSchema } from './quality.schemas.js';
 import { qualityQuoteHash, validateQualityEvidence, type QualitySource } from './quality-evidence.js';
 import type { QualityCriterion } from './quality.types.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const router = Router();
 router.use(requireAgentToken);
 
@@ -90,7 +91,7 @@ const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
   return result.data;
 };
 const projectRef = (projectId: string) => db.collection('projects').doc(projectId);
-const paperRef = (projectId: string, paperId: string) => projectRef(projectId).collection('papers').doc(paperId);
+const paperRef = (projectId: string, paperId: string) => papersForProject(projectRef(projectId)).doc(paperId);
 const draftRef = (projectId: string, paperId: string, reviewerId: string) =>
   paperRef(projectId, paperId).collection('agentQualityDrafts').doc(reviewerId);
 const resolutionDraftRef = (projectId: string, paperId: string, agentId: string) =>

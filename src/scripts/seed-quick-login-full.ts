@@ -11,6 +11,7 @@ import { toProcessId as qualityProcessId } from '../modules/quality-assessment/q
 import { SynthesisSourceDataService } from '../modules/synthesis/synthesis-source-data.service.js';
 import { buildSourceValueId, toProcessId as synthesisProcessId } from '../modules/synthesis/synthesis-ids.js';
 
+import { papersForProject } from '../modules/papers/paper-collection.js';
 const PROJECT_ID = process.argv[2] || 'proj_blockchain_iot_2026';
 const SEED_ID = 'quick-login-full-v1';
 const LEADER_ID = 'leader_user';
@@ -392,7 +393,7 @@ async function seedExtraction(projectRef: FirebaseFirestore.DocumentReference, p
   let evidenceQuoteCount = 0;
 
   for (const paper of papers) {
-    const paperRef = projectRef.collection('papers').doc(paper.id);
+    const paperRef = papersForProject(projectRef).doc(paper.id);
     const sourceText = await loadFullText(paper);
     const analysis = object((await paperRef.collection('paperAiAnalyses').doc('current').get()).data()?.result);
     if (!Object.keys(analysis).length) throw new Error(`Paper ${paper.id} has no completed IMRaD/Toulmin/AIF analysis`);
@@ -426,7 +427,7 @@ async function seedExtraction(projectRef: FirebaseFirestore.DocumentReference, p
 
 async function seedStudySelection(projectRef: FirebaseFirestore.DocumentReference, papers: Dict[]) {
   for (const paper of papers) {
-    const paperRef = projectRef.collection('papers').doc(paper.id);
+    const paperRef = papersForProject(projectRef).doc(paper.id);
     for (const stage of ['TITLE_ABSTRACT', 'FULL_TEXT'] as const) {
       for (const reviewerId of REVIEWER_IDS) {
         const decisionId = `${reviewerId}_${stage}`;
@@ -468,7 +469,7 @@ async function seedQuality(projectRef: FirebaseFirestore.DocumentReference, pape
   });
 
   for (const paper of papers) {
-    const paperRef = projectRef.collection('papers').doc(paper.id);
+    const paperRef = papersForProject(projectRef).doc(paper.id);
     const evidenceMap = evidenceByPaper.get(paper.id) || new Map();
     const scoresByReviewer: number[] = [];
     for (const reviewerId of REVIEWER_IDS) {
@@ -522,7 +523,7 @@ async function seedSynthesis(projectRef: FirebaseFirestore.DocumentReference, re
       researchQuestionId: researchQuestionIds[Math.min(index, researchQuestionIds.length - 1)],
       createdById: LEADER_ID, createdAt: now, modifiedAt: now, seedFixture: SEED_ID,
     });
-    for (const paper of (await projectRef.collection('papers').get()).docs) {
+    for (const paper of (await papersForProject(projectRef).get()).docs) {
       const extractedDataValueId = buildSourceValueId(paper.id, `${theme.field}_${PROJECT_ID}`);
       const linked = source.byId.get(extractedDataValueId);
       if (!linked) continue;
@@ -566,7 +567,7 @@ async function main(): Promise<void> {
   const projectRef = db.collection('projects').doc(PROJECT_ID);
   const projectSnapshot = await projectRef.get();
   if (!projectSnapshot.exists) throw new Error(`Quick Login project ${PROJECT_ID} was not found`);
-  const papersSnapshot = await projectRef.collection('papers').get();
+  const papersSnapshot = await papersForProject(projectRef).get();
   const papers: Dict[] = papersSnapshot.docs
     .map((doc) => ({ ...doc.data(), id: doc.id } as Dict))
     .filter((paper) => paper.status === 'INCLUDED' && paper.isDuplicate !== true)
@@ -590,7 +591,7 @@ async function main(): Promise<void> {
   for (const paper of papers) {
     await verifyPdf(paper);
     const fullText = await loadFullText(paper);
-    const analysis = object((await projectRef.collection('papers').doc(paper.id).collection('paperAiAnalyses').doc('current').get()).data()?.result);
+    const analysis = object((await papersForProject(projectRef).doc(paper.id).collection('paperAiAnalyses').doc('current').get()).data()?.result);
     const graph = object(analysis.aif_graph);
     if (!Object.keys(object(analysis.imrad)).length || !array(analysis.toulmin_arguments).length || !array(graph.nodes).length || !array(graph.edges).length) {
       throw new Error(`Paper ${paper.id} is missing completed IMRaD/Toulmin/AIF nodes or edges`);
@@ -614,7 +615,7 @@ async function main(): Promise<void> {
   const { template, evidenceQuoteCount } = await seedExtraction(projectRef, papers);
   const evidenceByPaper = new Map<string, Map<string, Quote | undefined>>();
   for (const paper of papers) {
-    const paperRef = projectRef.collection('papers').doc(paper.id);
+    const paperRef = papersForProject(projectRef).doc(paper.id);
     const source = await loadFullText(paper);
     const analysis = object((await paperRef.collection('paperAiAnalyses').doc('current').get()).data()?.result);
     const map = new Map<string, Quote | undefined>();

@@ -4,6 +4,7 @@ import { buildStandardExtractionTemplate } from '../modules/data-extraction/extr
 import { extractionTemplateVersionRef } from '../modules/data-extraction/extraction.persistence.js';
 import { buildSourceValueId } from '../modules/synthesis/synthesis-ids.js';
 
+import { papersForProject } from '../modules/papers/paper-collection.js';
 const PROJECT_ID = '7p9RXz1PSkhXQHOEaIYf';
 const EXPECTED_TITLE = 'Robust, Secure and Availability-Aware Asynchronous Federated Learning for Heterogeneous Edge Systems: Protocol for a Systematic Review (retrospective registration)';
 const DEMO_KEY = 'phase-b-demo-v1';
@@ -37,7 +38,7 @@ async function main() {
     throw new Error('Project already has a different demo seed; refusing to overwrite it.');
   }
 
-  const papersSnapshot = await projectRef.collection('papers').get();
+  const papersSnapshot = await papersForProject(projectRef).get();
   const importedPapers = papersSnapshot.docs.filter((doc) => doc.data().status === 'IMPORTED');
   const alreadySeededPapers = papersSnapshot.docs.filter((doc) => doc.data().demoWalkthrough?.key === DEMO_KEY);
   if (papersSnapshot.size !== 10 && !(papersSnapshot.size === 13 && alreadySeededPapers.length === 13)) {
@@ -107,7 +108,7 @@ async function main() {
   const includedTitles: string[] = [];
   for (const study of syntheticStudies) {
     includedTitles.push(study.title);
-    const paperRef = projectRef.collection('papers').doc(study.id);
+    const paperRef = papersForProject(projectRef).doc(study.id);
     await paperRef.set({
       id: study.id, projectId: PROJECT_ID, title: study.title,
       normalizedTitle: study.title.toLowerCase(),

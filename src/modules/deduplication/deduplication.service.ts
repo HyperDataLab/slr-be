@@ -3,6 +3,7 @@ import { hydratePapers } from '../papers/paper-assets.js';
 import { Paper } from '../papers/papers.types.js';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 export interface DeduplicationMatch {
   paperId: string;
   matchedWithPaperId: string;
@@ -174,7 +175,7 @@ export class DeduplicationService {
   async listDuplicatePairs(projectId: string, options: DuplicatePairListOptions = {}): Promise<DuplicatePairPage> {
     const projectRef = db.collection('projects').doc(projectId);
     const [papersSnapshot, resolutionsSnapshot] = await Promise.all([
-      projectRef.collection('papers').get(),
+      papersForProject(projectRef).get(),
       projectRef.collection('duplicatePairs').get(),
     ]);
 
@@ -254,7 +255,7 @@ export class DeduplicationService {
     reviewedBy: string,
   ): Promise<DuplicatePairResolution> {
     const projectRef = db.collection('projects').doc(projectId);
-    const papersRef = projectRef.collection('papers');
+    const papersRef = papersForProject(projectRef);
     const papersSnapshot = await papersRef.get();
     const pair = this.detectDuplicatePairs(await hydratePapers(papersSnapshot.docs.map((doc) => doc.data() as Paper)))
       .find(({ originalPaper, duplicatePaper }) => this.getPairId(originalPaper.id, duplicatePaper.id) === pairId);
@@ -326,7 +327,7 @@ export class DeduplicationService {
    */
   async runProjectDeduplication(projectId: string): Promise<{ duplicatesFound: number; totalScreenable: number; message?: string }> {
     const projectRef = db.collection('projects').doc(projectId);
-    const papersRef = projectRef.collection('papers');
+    const papersRef = papersForProject(projectRef);
     const snapshot = await papersRef.get();
 
     if (snapshot.empty) {

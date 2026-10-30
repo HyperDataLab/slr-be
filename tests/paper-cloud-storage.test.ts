@@ -22,13 +22,7 @@ vi.mock('../src/modules/research-repository/research-repository.service.js', () 
 
 vi.mock('../src/config/firebase.js', () => ({
   db: {
-    collection: () => ({
-      doc: () => ({
-        collection: () => ({
-          doc: () => ({ id: 'paper-1', set: mocks.set }),
-        }),
-      }),
-    }),
+    collection: () => ({ doc: () => ({ id: 'paper-1', set: mocks.set }) }),
   },
 }));
 vi.mock('../src/config/cloudinary.js', () => ({

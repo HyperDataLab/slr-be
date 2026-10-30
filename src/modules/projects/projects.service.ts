@@ -5,6 +5,7 @@ import { normalizeProjectRole, ProjectRole } from '../../middleware/role.middlew
 import { mergeProjectMemberIds } from './project-membership.js';
 import type { ParsedOsfRegistration } from './osf-registration.parser.js';
 import { CoreGovernanceService } from '../core-governance/core-governance.service.js';
+import { papersForProject } from '../papers/paper-collection.js';
 import type {
   DocumentReference,
   DocumentSnapshot,
@@ -559,6 +560,9 @@ export class ProjectsService {
     await Promise.all(['picocWizard', 'picocWizardEvents', 'picocWizardConsents', 'picocWizardRecommendations'].map(
       (collection) => db.recursiveDelete(projectRef.collection(collection)),
     ));
+    // Papers live in the shared collection, so removing the project must remove its own papers explicitly.
+    const papers = await papersForProject(projectRef).select().get();
+    await Promise.all(papers.docs.map((paper) => db.recursiveDelete(paper.ref)));
     await projectRef.delete();
   }
 

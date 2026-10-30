@@ -51,7 +51,7 @@ vi.mock('../src/modules/pdf-processing/pdf-processing.worker.js', () => ({
 
 import { enqueuePdfProcessing, tryEnqueuePdfProcessing } from '../src/modules/pdf-processing/pdf-processing.service.js';
 
-const paperPath = 'projects/project-1/papers/paper-1';
+const paperPath = 'papers/paper-1';
 const jobPath = 'pdfProcessingJobs/project-1__paper-1';
 const pdfPublicId = 'slr-system/projects/project-1/papers/paper.pdf';
 

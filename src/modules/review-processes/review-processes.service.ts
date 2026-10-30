@@ -6,6 +6,7 @@ import type { Paper } from '../papers/papers.types.js';
 import { hasCriteria, normalizeStrategy } from '../quality-assessment/quality-strategy.js';
 import type { DocumentSnapshot, QueryDocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const REVIEW_PROCESS_PREFIX = 'rp_';
 const ASSIGNMENT_COLLECTION = 'reviewProcessPapers';
 
@@ -13,7 +14,7 @@ async function hasIdentificationWork(projectId: string): Promise<boolean> {
   const projectRef = db.collection('projects').doc(projectId);
   const [searchesSnapshot, papersSnapshot] = await Promise.all([
     projectRef.collection('searchExecutions').limit(1).get(),
-    projectRef.collection('papers').limit(1).get(),
+    papersForProject(projectRef).limit(1).get(),
   ]);
   return !searchesSnapshot.empty || !papersSnapshot.empty;
 }
@@ -405,7 +406,7 @@ export class ReviewProcessesService {
     );
     const [assignmentsSnapshot, papersSnapshot, templatesSnapshot, searchExecutionsSnapshot] = await Promise.all([
       projectRef.collection(ASSIGNMENT_COLLECTION).get(),
-      projectRef.collection('papers').get(),
+      papersForProject(projectRef).get(),
       projectRef.collection('qualityTemplates').get(),
       projectRef.collection('searchExecutions').limit(1).get(),
     ]);
@@ -563,7 +564,7 @@ export class ReviewProcessesService {
       throw new BadRequestError('At least one paper is required', 'EMPTY_PAPER_SELECTION');
     }
 
-    const papersRef = projectRef.collection('papers');
+    const papersRef = papersForProject(projectRef);
     const assignmentsRef = projectRef.collection(ASSIGNMENT_COLLECTION);
     const [paperSnapshots, assignmentSnapshots] = await Promise.all([
       Promise.all(uniquePaperIds.map((paperId) => papersRef.doc(paperId).get())),
