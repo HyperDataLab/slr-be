@@ -575,6 +575,7 @@ export class PapersService {
     const loadedPage = needsMetadataFilter ? page : await hydratePapers(page);
     const items = loadedPage.map((paper: Paper) => ({
       id: paper.id,
+      workId: paper.workId,
       title: paper.title,
       authors: (paper.authors || []).map((author: Paper['authors'][number]) => typeof author === 'string' ? author : author.name).join(', '),
       abstract: paper.abstract || '',
