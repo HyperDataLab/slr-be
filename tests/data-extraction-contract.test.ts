@@ -180,7 +180,7 @@ describe('data extraction Phase 1 contracts', () => {
 
   it('assigns an INCLUDED paper to exactly two project reviewers with the selected template version', async () => {
     seedProject('alpha'); member('alpha', 'r1', 'REVIEWER'); member('alpha', 'r2', 'REVIEWER');
-    state.records.set('projects/alpha/papers/p1', { title: 'Paper', status: 'INCLUDED' });
+    state.records.set('papers/p1', { projectId: 'alpha', title: 'Paper', status: 'INCLUDED' });
     state.records.set('projects/alpha/extractionTemplates/tpl_alpha', { templateId: 'tpl_alpha', name: 'Template', version: 4, sections: [] });
     const response = await request(app).put('/api/projects/alpha/extraction/papers/p1/assignment').send({ reviewerIds: ['r1', 'r2'], templateId: 'tpl_alpha' });
     expect(response.status).toBe(200);
@@ -191,7 +191,7 @@ describe('data extraction Phase 1 contracts', () => {
   it('rejects assignment to a paper not marked INCLUDED without writes', async () => {
     seedProject('alpha'); member('alpha', 'r1', 'REVIEWER'); member('alpha', 'r2', 'REVIEWER');
     state.records.set('projects/alpha/extractionTemplates/tpl_alpha', { templateId: 'tpl_alpha', name: 'Template', version: 4, sections: [] });
-    state.records.set('projects/alpha/papers/p1', { title: 'Paper', status: 'EXCLUDED' });
+    state.records.set('papers/p1', { projectId: 'alpha', title: 'Paper', status: 'EXCLUDED' });
     const before = [...state.writes];
     const response = await request(app).put('/api/projects/alpha/extraction/papers/p1/assignment').send({ reviewerIds: ['r1', 'r2'], templateId: 'tpl_alpha' });
     expect(response.status).toBeGreaterThanOrEqual(400);
@@ -201,7 +201,7 @@ describe('data extraction Phase 1 contracts', () => {
   it.each([['same reviewer twice', ['r1', 'r1']], ['non-member reviewer', ['r1', 'outsider']], ['non-reviewer member', ['r1', 'lecturer']]])('rejects invalid two-reviewer assignment (%s) without writes', async (_label, reviewerIds) => {
     seedProject('alpha'); member('alpha', 'r1', 'REVIEWER'); member('alpha', 'lecturer', 'LECTURER');
     state.records.set('projects/alpha/extractionTemplates/tpl_alpha', { templateId: 'tpl_alpha', name: 'Template', version: 4, sections: [] });
-    state.records.set('projects/alpha/papers/p1', { title: 'Paper', status: 'INCLUDED' });
+    state.records.set('papers/p1', { projectId: 'alpha', title: 'Paper', status: 'INCLUDED' });
     const before = [...state.writes];
     const response = await request(app).put('/api/projects/alpha/extraction/papers/p1/assignment').send({ reviewerIds, templateId: 'tpl_alpha' });
     expect(response.status).toBeGreaterThanOrEqual(400);

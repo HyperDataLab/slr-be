@@ -10,10 +10,11 @@ describe('findPaperById', () => {
 
   beforeAll(async () => {
     await Promise.all(projects.map((projectId, index) =>
-      db.collection('projects').doc(projectId).collection('papers').doc(paperIds[index]).set({ id: paperIds[index], status: 'IMPORTED' })));
+      db.collection('papers').doc(paperIds[index]).set({ id: paperIds[index], projectId, status: 'IMPORTED' })));
   });
 
   afterAll(async () => {
+    await Promise.all(paperIds.map((paperId) => db.recursiveDelete(db.collection('papers').doc(paperId))));
     await Promise.all(projects.map((projectId) => db.recursiveDelete(db.collection('projects').doc(projectId))));
   });
 

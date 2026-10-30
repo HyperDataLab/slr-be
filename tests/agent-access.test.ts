@@ -99,7 +99,7 @@ const assignPaper = (projectId: string, paperId: string, uid = 'reviewer-1', pap
   state.records.set(`projects/${projectId}`, { name: projectId });
   state.records.set(`projects/${projectId}/members/${uid}`, { role: 'REVIEWER' });
   state.records.set(`projects/${projectId}/reviewProcessPapers/${paperId}`, { reviewerIds: [uid] });
-  state.records.set(`projects/${projectId}/papers/${paperId}`, paper);
+  state.records.set(`papers/${paperId}`, paper);
 };
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
@@ -122,7 +122,7 @@ describe('reviewer-scoped AI agent access', () => {
       inclusionCriteria: [{ id: 'ic1', text: 'Relevant study' }],
       exclusionCriteria: [],
     });
-    state.records.set('projects/project-1/papers/paper-1', {
+    state.records.set('papers/paper-1', { projectId: 'project-1',
       id: 'paper-1', title: 'Example paper', abstract: 'Example abstract', status: 'IMPORTED',
       keywords: ['screening'],
     });
@@ -225,7 +225,7 @@ describe('reviewer-scoped AI agent access', () => {
 
     const connected = await connect(agentId, 'project-1');
     const base = `/api/projects/project-1/ai-review/agents/${agentId}/tasks`;
-    state.records.set('projects/project-1/papers/paper-1', { title: 'Paper 1' });
+    state.records.set('papers/paper-1', { projectId: 'project-1', title: 'Paper 1' });
     expect((await reviewer.post(base).send({ paperId: 'paper-1' })).status).toBe(403);
     assignPaper('project-1', 'paper-1');
     const task = await reviewer.post(base).send({ paperId: 'paper-1', stage: 'TITLE_ABSTRACT' });
@@ -320,7 +320,7 @@ describe('reviewer-scoped AI agent access', () => {
     expect(completed.status).toBe(200);
     expect(completed.body.data.status).toBe('COMPLETED');
     expect(completed.body.data.result).toMatchObject({ decision: 'INCLUDE', kind: 'ADVISORY_RECOMMENDATION', stage: 'FULL_TEXT', consensusEligible: false });
-    expect(state.records.get('projects/project-1/papers/paper-1')?.status).toBe('SCREENING_FULL_TEXT');
+    expect(state.records.get('papers/paper-1')?.status).toBe('SCREENING_FULL_TEXT');
     expect([...state.records.keys()].some(key => key.includes('/screeningDecisions/'))).toBe(false);
     const fullTextExclude = await request(app).post(`/api/agent/v1/tasks/${fullTextExcludeTask.body.data.id}/result`).set(fullTextToken)
       .send({ decision: 'EXCLUDE', reasoning: 'The completed full text clearly establishes an exclusion criterion.' });
@@ -341,14 +341,14 @@ describe('reviewer-scoped AI agent access', () => {
       .send({ decision: 'ADVANCE_TO_FULL_TEXT', reasoning: 'The title and abstract support a full-text assessment.' });
     expect(abstractRecommendation.body.data.result.decision).toBe('ADVANCE_TO_FULL_TEXT');
     expect(abstractRecommendation.body.data.result).toMatchObject({ stage: 'TITLE_ABSTRACT', consensusEligible: false });
-    expect(state.records.get('projects/project-1/papers/paper-4')?.status).toBe('IMPORTED');
+    expect(state.records.get('papers/paper-4')?.status).toBe('IMPORTED');
     const titleAbstractExclude = await request(app).post(`/api/agent/v1/tasks/${titleAbstractExcludeTask.body.data.id}/result`).set(titleAbstractToken)
       .send({ decision: 'EXCLUDE', reasoning: 'The supplied abstract clearly violates an exclusion criterion.' });
     const titleAbstractUncertain = await request(app).post(`/api/agent/v1/tasks/${titleAbstractUncertainTask.body.data.id}/result`).set(titleAbstractToken)
       .send({ decision: 'UNCERTAIN', reasoning: 'The available summary does not resolve the criterion.' });
     expect(titleAbstractExclude.body.data.result.decision).toBe('EXCLUDE');
     expect(titleAbstractUncertain.body.data.result.decision).toBe('UNCERTAIN');
-    expect(state.records.get('projects/project-1/papers/paper-4')?.status).toBe('IMPORTED');
+    expect(state.records.get('papers/paper-4')?.status).toBe('IMPORTED');
     expect((await request(app).post(`/api/agent/v1/tasks/${task4.body.data.id}/result`).set(bearer(firstAccess.body.data.accessToken)).send({ decision: 'ADVANCE_TO_FULL_TEXT', reasoning: 'Too late.' })).status).toBe(409);
     expect((await request(app).post(`/api/agent/v1/tasks/${task1.body.data.id}/result`).set(bearer(firstAccess.body.data.accessToken)).send({ decision: 'EXCLUDE', reasoning: 'Changed' })).status).toBe(409);
     expect((await reviewer.delete(`/api/projects/project-1/ai-review/agents/${agentId}/tasks/${task1.body.data.id}`)).status).toBe(409);
@@ -365,14 +365,14 @@ describe('reviewer-scoped AI agent access', () => {
     expect(tooEarly.status).toBe(409);
     expect(tooEarly.body.error.code).toBe('FULLTEXT_STAGE_NOT_READY');
 
-    state.records.set('projects/project-1/papers/paper-1', {
+    state.records.set('papers/paper-1', { projectId: 'project-1',
       id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
     });
     const missingPdf = await reviewer.post(base).send({ paperId: 'paper-1', stage: 'FULL_TEXT' });
     expect(missingPdf.status).toBe(409);
     expect(missingPdf.body.error.code).toBe('FULLTEXT_NOT_AVAILABLE');
 
-    state.records.set('projects/project-1/papers/paper-1', {
+    state.records.set('papers/paper-1', { projectId: 'project-1',
       id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
       pdf: { storagePath: 'paper.pdf', processingStatus: 'COMPLETED', fullText: { status: 'PARTIAL' } },
       metadataFile: { publicId: 'slr-system/projects/project-1/papers/partial.md' },
@@ -381,7 +381,7 @@ describe('reviewer-scoped AI agent access', () => {
     expect(partialFullText.status).toBe(409);
     expect(partialFullText.body.error.code).toBe('FULLTEXT_UNAVAILABLE');
 
-    state.records.set('projects/project-1/papers/paper-1', {
+    state.records.set('papers/paper-1', { projectId: 'project-1',
       id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
       pdf: { storagePath: 'paper.pdf', processingStatus: 'PENDING' },
     });
@@ -393,7 +393,7 @@ describe('reviewer-scoped AI agent access', () => {
     expect(prematureResult.status).toBe(409);
     expect(prematureResult.body.error.code).toBe('FULLTEXT_PROCESSING');
 
-    state.records.set('projects/project-1/papers/paper-1', {
+    state.records.set('papers/paper-1', { projectId: 'project-1',
       id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'INCLUDED',
       pdf: { storagePath: 'paper.pdf', processingStatus: 'COMPLETED', fullText: { status: 'COMPLETED' } },
     });
@@ -444,7 +444,7 @@ describe('reviewer-scoped AI agent access', () => {
     expect(pending.status).toBe(202);
     expect(pending.headers['retry-after']).toBe('10');
     expect(JSON.stringify(pending.body)).not.toContain('provisional.md');
-    state.records.set('projects/project-1/papers/paper-1', {
+    state.records.set('papers/paper-1', { projectId: 'project-1',
       id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
       pdf: { storagePath: 'paper.pdf', processingStatus: 'PENDING', fullText: { status: 'COMPLETED' } },
       metadataFile: { publicId: 'provisional.md' },
@@ -453,7 +453,7 @@ describe('reviewer-scoped AI agent access', () => {
     expect(queued.status).toBe(202);
     expect(queued.headers['retry-after']).toBe('10');
 
-    state.records.set('projects/project-1/papers/paper-1', {
+    state.records.set('papers/paper-1', { projectId: 'project-1',
       id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
       pdf: { storagePath: 'paper.pdf', processingStatus: 'COMPLETED', fullText: { status: 'PARTIAL' } },
       metadataFile: { publicId: 'slr-system/projects/project-1/papers/partial.md' },
@@ -468,7 +468,7 @@ describe('reviewer-scoped AI agent access', () => {
     expect(partialResult.status).toBe(409);
     expect(partialResult.body.error.code).toBe('FULLTEXT_UNAVAILABLE');
 
-    state.records.set('projects/project-1/papers/paper-1', {
+    state.records.set('papers/paper-1', { projectId: 'project-1',
       id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
       pdf: { storagePath: 'paper.pdf', processingStatus: 'FAILED' },
       metadataFile: { publicId: 'slr-system/projects/project-1/papers/failed.md' },
@@ -487,7 +487,7 @@ describe('reviewer-scoped AI agent access', () => {
     expect(failedUncertain.status).toBe(200);
     expect(failedUncertain.body.data.result.decision).toBe('UNCERTAIN');
 
-    state.records.set('projects/project-1/papers/paper-1', {
+    state.records.set('papers/paper-1', { projectId: 'project-1',
       id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
       pdf: { storagePath: 'paper.pdf', processingStatus: 'COMPLETED' },
       metadataFile: { publicId: 'slr-system/projects/project-1/papers/unavailable.md' },
@@ -498,7 +498,7 @@ describe('reviewer-scoped AI agent access', () => {
     const unavailableStatus = await request(app).get(`/api/agent/v1/tasks/${task.body.data.id}`).set(bearer(connected.body.data.accessToken));
     expect(unavailableStatus.body.data.paper.fullTextStatus).toBe('UNAVAILABLE');
 
-    state.records.set('projects/project-1/papers/paper-1', {
+    state.records.set('papers/paper-1', { projectId: 'project-1',
       id: 'paper-1', title: 'Paper 1', abstract: 'Abstract', status: 'SCREENING_FULL_TEXT',
       pdf: { storagePath: 'paper.pdf', processingStatus: 'COMPLETED', fullText: { status: 'COMPLETED' } },
       metadataFile: { publicId: 'slr-system/projects/project-1/papers/current.md', url: 'https://example.com/untrusted.md' },
@@ -516,7 +516,7 @@ describe('reviewer-scoped AI agent access', () => {
     const agentId = await createAgent();
     const connected = await connect(agentId, 'project-1');
     state.records.set('projects/project-1/members/reviewer-1', { role: 'REVIEWER' });
-    state.records.set('projects/project-1/papers/paper-1', {
+    state.records.set('papers/paper-1', { projectId: 'project-1',
       id: 'paper-1', title: 'Extraction paper', abstract: 'Abstract', status: 'INCLUDED', updatedAt: '2026-10-13T00:00:00.000Z',
       pdf: { storagePath: 'paper.pdf', processingStatus: 'COMPLETED', fullText: { status: 'COMPLETED', extractedAt: '2026-10-13T00:00:00.000Z' } },
       metadataFile: { publicId: 'slr-system/projects/project-1/papers/current.md' },
@@ -565,7 +565,7 @@ describe('reviewer-scoped AI agent access', () => {
     });
     expect(draft.status).toBe(200);
     expect(draft.body.data.canonicalRecordUntouched).toBe(true);
-    state.records.set(`projects/project-1/papers/paper-1/extractionRecords/reviewer-1`, {
+    state.records.set(`papers/paper-1/extractionRecords/reviewer-1`, {
       id: 'reviewer-1', projectId: 'project-1', paperId: 'paper-1', reviewerId: 'reviewer-1',
       templateId: 'template-1', templateVersion: 1, values: {}, evidence: [], status: 'DRAFT', version: 1,
       createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T01:00:00.000Z',
@@ -610,8 +610,8 @@ describe('reviewer-scoped AI agent access', () => {
     expect(submitted.body.data.status).toBe('SUBMITTED');
     expect(submitted.body.data.directSubmission).toBe(true);
     expect(submitted.body.data.canonicalRecordUntouched).toBe(false);
-    expect(state.records.get(`projects/project-1/papers/paper-1/extractionRecords/reviewer-1`)?.status).toBe('SUBMITTED');
-    expect(state.records.get(`projects/project-1/papers/paper-1/agentExtractionProposals/${challenge.body.data.challengeId}`)).toBeUndefined();
+    expect(state.records.get(`papers/paper-1/extractionRecords/reviewer-1`)?.status).toBe('SUBMITTED');
+    expect(state.records.get(`papers/paper-1/agentExtractionProposals/${challenge.body.data.challengeId}`)).toBeUndefined();
     expect(state.records.get(`agents/${agentId}/tasks/${task.body.data.id}`)?.status).toBe('COMPLETED');
     const replay = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit`).set(bearerToken)
       .send({ challengeId: challenge.body.data.challengeId, payloadDigest: challenge.body.data.payloadDigest, idempotencyKey: 'submit-1' });
@@ -623,7 +623,7 @@ describe('reviewer-scoped AI agent access', () => {
   it('keeps leader consensus separate from reviewer tokens and blocks official submit until both agree', async () => {
     const agentId = await createAgent();
     const reviewerAccess = await connect(agentId, 'project-1', 'reviewer-1');
-    state.records.set('projects/project-1/papers/paper-1', {
+    state.records.set('papers/paper-1', { projectId: 'project-1',
       id: 'paper-1', title: 'Consensus paper', status: 'INCLUDED', updatedAt: '2026-10-13T00:00:00.000Z',
       pdf: { storagePath: 'paper.pdf', processingStatus: 'COMPLETED', fullText: { status: 'COMPLETED', extractedAt: '2026-10-13T00:00:00.000Z' } },
       metadataFile: { publicId: 'slr-system/projects/project-1/papers/current.md' },
@@ -640,7 +640,7 @@ describe('reviewer-scoped AI agent access', () => {
     };
     state.records.set('projects/project-1/extractionTemplates/template-1/versions/1', template);
     state.records.set('projects/project-1/extractionTemplates/template-1', template);
-    state.records.set('projects/project-1/papers/paper-1/extractionRecords/reviewer-1', {
+    state.records.set('papers/paper-1/extractionRecords/reviewer-1', {
       id: 'reviewer-1', projectId: 'project-1', paperId: 'paper-1', reviewerId: 'reviewer-1', templateId: 'template-1', templateVersion: 1,
       citation: { title: 'Consensus paper', authors: [] }, values: { required: { stringValue: 'same result' } }, evidence: [],
       status: 'SUBMITTED', version: 1, createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z', submittedAt: '2026-10-13T01:00:00.000Z',
@@ -675,7 +675,7 @@ describe('reviewer-scoped AI agent access', () => {
     expect(waiting.body.data.status).toBe('WAITING_FOR_REVIEWERS');
     expect(waiting.body.data.missingReviewerIds).toEqual(['reviewer-2']);
 
-    state.records.set('projects/project-1/papers/paper-1/extractionRecords/reviewer-2', {
+    state.records.set('papers/paper-1/extractionRecords/reviewer-2', {
       id: 'reviewer-2', projectId: 'project-1', paperId: 'paper-1', reviewerId: 'reviewer-2', templateId: 'template-1', templateVersion: 1,
       citation: { title: 'Consensus paper', authors: [] }, values: { required: { stringValue: 'same result' } }, evidence: [],
       status: 'SUBMITTED', version: 2, createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z', submittedAt: '2026-10-13T01:01:00.000Z',
@@ -713,7 +713,7 @@ describe('reviewer-scoped AI agent access', () => {
     });
     expect(draftSaved.status).toBe(200);
     expect(draftSaved.body.data.status).toBe('DRAFT');
-    expect(state.records.get('projects/project-1/papers/paper-1/extractionRecords/consensus')).toMatchObject({
+    expect(state.records.get('papers/paper-1/extractionRecords/consensus')).toMatchObject({
       sourceAssetId,
       sourceRevision,
       sourceHash,
@@ -726,7 +726,7 @@ describe('reviewer-scoped AI agent access', () => {
     expect(staleOfficialChallenge.body.error.code).toBe('SOURCE_REVISION_MISMATCH');
 
     vi.spyOn(axios, 'get').mockResolvedValue({ data: fullText });
-    const consensusRef = 'projects/project-1/papers/paper-1/extractionRecords/consensus';
+    const consensusRef = 'papers/paper-1/extractionRecords/consensus';
     const savedConsensus = state.records.get(consensusRef) as Record<string, unknown>;
     state.records.set(consensusRef, {
       ...savedConsensus,
@@ -755,7 +755,7 @@ describe('reviewer-scoped AI agent access', () => {
     });
     expect(official.status).toBe(200);
     expect(official.body.data.canonicalConsensusFinalized).toBe(true);
-    expect(state.records.get('projects/project-1/papers/paper-1/extractionRecords/consensus')?.status).toBe('COMPLETED');
+    expect(state.records.get('papers/paper-1/extractionRecords/consensus')?.status).toBe('COMPLETED');
     const replayOfficial = await request(app).post(`/api/agent/v1/extraction/tasks/${provisionedTaskId}/consensus-submit`).set(leaderToken).send({
       challengeId: submitChallenge.body.data.challengeId,
       payloadDigest: submitChallenge.body.data.payloadDigest,

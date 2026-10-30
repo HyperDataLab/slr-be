@@ -8,6 +8,7 @@ import { env } from './config/env.js';
 import swaggerUi from 'swagger-ui-express';
 import { openApiDocument } from './config/openapi.js';
 import { repositoryOpenApiDocument } from './config/repository-openapi.js';
+import { repositoryApiDocsCss, repositoryApiDocsHtml, repositoryApiDocsJs } from './config/repository-api-docs-portal.js';
 import { requestLogger } from './middleware/request-logger.middleware.js';
 
 export const createApp = () => {
@@ -29,7 +30,9 @@ export const createApp = () => {
   app.get('/api-docs.json', (_req, res) => res.json(openApiDocument));
   app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
   app.get('/repository-api-docs.json', (_req, res) => res.json(repositoryOpenApiDocument));
-  app.use('/repository-api-docs', swaggerUi.serve, swaggerUi.setup(repositoryOpenApiDocument));
+  app.get('/repository-api-docs-ui.css', (_req, res) => res.type('text/css').send(repositoryApiDocsCss));
+  app.get('/repository-api-docs-ui.js', (_req, res) => res.type('application/javascript').send(repositoryApiDocsJs));
+  app.get('/repository-api-docs', (_req, res) => res.type('html').send(repositoryApiDocsHtml));
 
 
   // API Routes

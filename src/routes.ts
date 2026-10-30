@@ -35,6 +35,7 @@ import publicPaperImportRoutes from './modules/paper-import/public-paper-import.
 import publicPaperAnalysisRoutes from './modules/paper-analysis/public-paper-analysis.routes.js';
 import publicRepositoryRoutes from './modules/repository-api/repository-api.routes.js';
 import repositoryApiAdminRoutes from './modules/repository-api/repository-api.admin.routes.js';
+import adminPaperAssetsRoutes from './modules/admin-paper-assets/admin-paper-assets.routes.js';
 import paperDiscoveryRoutes from './modules/papers/paper-discovery.routes.js';
 import candidatePapersRoutes, { paperCandidateRouter } from './modules/papers/candidate-papers.routes.js';
 import paperPoolRoutes, { paperPoolTopLevelRoutes } from './modules/paper-pool/paper-pool.routes.js';
@@ -82,6 +83,7 @@ router.use('/public/v1/repository', publicRepositoryRoutes);
 router.use('/public', publicPaperAnalysisRoutes);
 router.use('/admin/agents', adminAgentRoutes);
 router.use('/admin/repository-api-clients', repositoryApiAdminRoutes);
+router.use('/admin/paper-assets', adminPaperAssetsRoutes);
 router.use('/agent/v1', externalAgentRoutes);
 router.use('/agent/v1/extraction', agentExtractionRoutes);
 router.use('/agent/v1/quality', qualityAgentRoutes);

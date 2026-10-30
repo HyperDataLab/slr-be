@@ -27,6 +27,7 @@ import {
 } from './slr-artifacts.types.js';
 import { contentHash, isRecord, jsonSafe, text } from './slr-artifacts.utils.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 type Data = Record<string, unknown>;
 export type StoredPayloadKey = SlrArtifactType | 'corpus';
 
@@ -105,7 +106,7 @@ export class SlrArtifactsService {
 
   private async loadPaper(projectId: string, paperId: string, rawPaper: Data): Promise<CorpusPaperSource> {
     const projectRef = this.projectRef(projectId);
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
     const [paper, assignmentSnapshot, consensusSnapshot, qualitySnapshot] = await Promise.all([
       hydratePaper(rawPaper),
       projectRef.collection('extractionAssignments').doc(paperId).get(),
@@ -141,7 +142,7 @@ export class SlrArtifactsService {
     const [projectSnapshot, protocolSnapshot, paperSnapshot, themeSnapshot, strategySnapshot] = await Promise.all([
       projectRef.get(),
       projectRef.collection('protocol').doc('main').get(),
-      projectRef.collection('papers').where('status', '==', 'INCLUDED').get(),
+      papersForProject(projectRef).where('status', '==', 'INCLUDED').get(),
       projectRef.collection('synthesisThemes').get(),
       projectRef.collection('qualityTemplates').get(),
     ]);
@@ -177,7 +178,7 @@ export class SlrArtifactsService {
       this.listRuns(projectId),
     ]);
     const auditLogs = await Promise.all(corpus.studies.map(async (study) => {
-      const snapshot = await projectRef.collection('papers').doc(study.study_id).collection('extractionAuditLogs').get();
+      const snapshot = await papersForProject(projectRef).doc(study.study_id).collection('extractionAuditLogs').get();
       return snapshot.docs.map((document) => ({ paperId: study.study_id, data: extractionData(document.data()) }));
     }));
     const latestReport = reports.docs

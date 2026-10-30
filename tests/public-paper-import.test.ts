@@ -33,6 +33,8 @@ vi.mock('../src/config/firebase.js', () => ({
         limit: () => ({ get: vi.fn().mockResolvedValue({ docs: [] }) }),
       }),
       doc: () => ({
+        id: 'paper-pub-1',
+        set: mocks.set,
         get: vi.fn().mockResolvedValue({ exists: true, data: () => ({ name: 'Test Project 1' }) }),
         collection: () => ({
           doc: () => ({ id: 'paper-pub-1', set: mocks.set }),

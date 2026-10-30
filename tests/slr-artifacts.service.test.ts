@@ -68,8 +68,8 @@ function seed(mutate?: (source: ReturnType<typeof fixtureSource>) => void) {
   state.records.set(`${project}/protocol/main`, source.protocol!);
   state.records.set(`${project}/extractionTemplates/tpl_fx/versions/1`, JSON.parse(JSON.stringify(source.papers[0].template)));
   for (const paper of source.papers) {
-    const paperPath = `${project}/papers/${paper.paperId}`;
-    state.records.set(paperPath, paper.paper);
+    const paperPath = `papers/${paper.paperId}`;
+    state.records.set(paperPath, { ...paper.paper, projectId: PROJECT_ID });
     const reviewerIds = paper.reviewerRecords.map((record) => String(record.reviewerId));
     state.records.set(`${project}/extractionAssignments/${paper.paperId}`, {
       reviewerIds: reviewerIds.length === 2 ? reviewerIds : ['rev_fx_1', 'rev_fx_2'], templateId: 'tpl_fx', templateVersion: 1,
@@ -210,7 +210,7 @@ describe('SLR artifacts service', () => {
     const { run } = await service.generateRun(PROJECT_ID, 'owner_fx', options());
     expect((await service.validateA3Graph(PROJECT_ID, fixtureGraph(), run.run_id)).status).toBe('valid');
     // A later change to the live data does not affect validation against the snapshot.
-    state.records.delete(`${project}/papers/paper_fx_2`);
+    state.records.delete('papers/paper_fx_2');
     expect((await service.validateA3Graph(PROJECT_ID, fixtureGraph(), run.run_id)).status).toBe('valid');
     expect((await service.validateA3Graph(PROJECT_ID, fixtureGraph())).status).toBe('invalid');
   });

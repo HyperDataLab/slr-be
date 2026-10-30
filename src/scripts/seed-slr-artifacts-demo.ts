@@ -2,6 +2,7 @@ import { db } from '../config/firebase.js';
 import { extractionTemplateVersionRef } from '../modules/data-extraction/extraction.persistence.js';
 import type { ExtractionField, ExtractionTemplate } from '../modules/data-extraction/extraction.types.js';
 
+import { papersForProject } from '../modules/papers/paper-collection.js';
 /**
  * Dev helper: creates a small demo project in the Firestore emulator so the SLR artifacts (A1-A10)
  * can be tried in the UI. It writes the project, its members, a protocol with research questions
@@ -169,7 +170,7 @@ const seedQuality = async (projectRef: FirebaseFirestore.DocumentReference) => {
         id: `${paper.id}__${reviewer.userId}`, projectId: PROJECT_ID, paperId: paper.id, userId: reviewer.userId,
         assignedBy: 'leader_user', assignedAt: now,
       });
-      await projectRef.collection('papers').doc(paper.id).collection('qualityAssessments').doc(reviewer.userId).set({
+      await papersForProject(projectRef).doc(paper.id).collection('qualityAssessments').doc(reviewer.userId).set({
         id: reviewer.userId, projectId: PROJECT_ID, paperId: paper.id, reviewerId: reviewer.userId,
         reviewerName: reviewer.fullName, scores, totalScore, maxScore: criteria.length, createdAt: now, updatedAt: now,
       });
@@ -236,7 +237,7 @@ const main = async () => {
   });
 
   for (const paper of papers) {
-    await projectRef.collection('papers').doc(paper.id).set({
+    await papersForProject(projectRef).doc(paper.id).set({
       id: paper.id,
       projectId: PROJECT_ID,
       title: paper.title,

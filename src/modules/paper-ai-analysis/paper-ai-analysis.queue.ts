@@ -3,10 +3,11 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
 import { PAPER_AI_ANALYSIS_COLLECTION, type PaperAiAnalysisStatus } from './paper-ai-analysis.types.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 type Data = Record<string, unknown>;
 
 const paperRef = (projectId: string, paperId: string) =>
-  db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+  papersForProject(db.collection('projects').doc(projectId)).doc(paperId);
 
 export function paperSourceRevision(paper: Data): string {
   const pdf = paper.pdf && typeof paper.pdf === 'object' ? paper.pdf as Data : {};
@@ -100,7 +101,7 @@ export async function enqueueProjectPaperAiAnalysis(
   projectId: string,
   options: { requestedBy?: string | null; force?: boolean } = {},
 ): Promise<{ total: number; queued: number; waiting_for_source: number; already_current: number }> {
-  const papers = await db.collection('projects').doc(projectId).collection('papers').get();
+  const papers = await papersForProject(db.collection('projects').doc(projectId)).get();
   const candidates = papers.docs.filter((paper) => paper.get('isDuplicate') !== true && paper.get('status') !== 'DUPLICATE');
   const results: EnqueuePaperAnalysisResult[] = new Array(candidates.length);
   let next = 0;

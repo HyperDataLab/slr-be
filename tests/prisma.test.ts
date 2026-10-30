@@ -70,10 +70,11 @@ describe('PrismaService', () => {
       ['in-2', { status: 'INCLUDED', isDuplicate: false, pdf: { storagePath: 'y.pdf' } }],
       ['waiting', { status: 'SCREENING_FULL_TEXT', isDuplicate: false }],
     ];
-    await Promise.all(papers.map(([id, data]) => projectRef.collection('papers').doc(id).set({ id, title: id, ...data })));
+    await Promise.all(papers.map(([id, data]) => db.collection('papers').doc(id).set({ id, projectId, title: id, ...data })));
   });
 
   afterAll(async () => {
+    await Promise.all((await db.collection('papers').where('projectId', '==', projectId).get()).docs.map((paper) => db.recursiveDelete(paper.ref)));
     await db.recursiveDelete(projectRef);
   });
 
@@ -116,7 +117,7 @@ describe('PrismaService', () => {
 
   it('saves the next version once the numbers change, keeping the older snapshot as it was', async () => {
     const [first] = await service.listReports(projectId);
-    await projectRef.collection('papers').doc('waiting').update({ status: 'INCLUDED', pdfUrl: 'https://example.org/w.pdf' });
+    await db.collection('papers').doc('waiting').update({ status: 'INCLUDED', pdfUrl: 'https://example.org/w.pdf' });
 
     const next = await service.generateReport(projectId, actor, { generatedBy: 'Dr. Lecturer' });
     expect(next).toMatchObject({ version: '1.1', generatedBy: 'Dr. Lecturer' });
@@ -129,7 +130,7 @@ describe('PrismaService', () => {
   });
 
   it('uses the version the caller names', async () => {
-    await projectRef.collection('papers').doc('ta-out').update({ status: 'IMPORTED' });
+    await db.collection('papers').doc('ta-out').update({ status: 'IMPORTED' });
     expect(await service.generateReport(projectId, actor, { version: 'final' })).toMatchObject({ version: 'final' });
   });
 

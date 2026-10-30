@@ -27,6 +27,7 @@ import {
   type PdfProcessingJob,
 } from './pdf-processing.types.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const logger = createLogger('PDF_WORKER');
 
 const RETRY_BASE_DELAY_MS = 30_000;
@@ -38,7 +39,7 @@ const deduplicationService = new DeduplicationService();
 
 const jobsCollection = () => db.collection(PDF_JOBS_COLLECTION);
 const paperDocRef = (projectId: string, paperId: string) =>
-  db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+  papersForProject(db.collection('projects').doc(projectId)).doc(paperId);
 
 const isoNow = () => new Date().toISOString();
 

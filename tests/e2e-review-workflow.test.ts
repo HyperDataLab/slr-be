@@ -58,7 +58,7 @@ describe('systematic review, end to end', { timeout: STEP_TIMEOUT_MS }, () => {
     expect(response.status, JSON.stringify(response.body)).toBe(status);
     return response.body.data;
   };
-  const paperStatus = async (paperId: string) => (await db.collection('projects').doc(projectId).collection('papers').doc(paperId).get()).data()?.status;
+  const paperStatus = async (paperId: string) => (await db.collection('papers').doc(paperId).get()).data()?.status;
 
   const processIds = () => ({ studySelection: `sp_${projectId}`, quality: `qa_${projectId}`, synthesis: `sy_${projectId}` });
 
@@ -75,6 +75,7 @@ describe('systematic review, end to end', { timeout: STEP_TIMEOUT_MS }, () => {
 
   afterAll(async () => {
     if (projectId) {
+      await Promise.all((await db.collection('papers').where('projectId', '==', projectId).get()).docs.map((paper) => db.recursiveDelete(paper.ref)));
       await db.recursiveDelete(db.collection('projects').doc(projectId));
       const logs = await db.collection('auditLogs').where('projectId', '==', projectId).get();
       const invitations = await db.collection('invitations').where('projectId', '==', projectId).get();
@@ -193,7 +194,7 @@ describe('systematic review, end to end', { timeout: STEP_TIMEOUT_MS }, () => {
     for (const paper of ['u1', 'u2', 'u3', 'u4', 'u5', 'u6']) expect(await paperStatus(ids[paper]), paper).toBe('SCREENING_FULL_TEXT');
     for (const paper of ['u7', 'u8']) expect(await paperStatus(ids[paper]), paper).toBe('EXCLUDED');
     for (const paper of ['u9', 'u10']) {
-      const data = (await db.collection('projects').doc(projectId).collection('papers').doc(ids[paper]).get()).data();
+      const data = (await db.collection('papers').doc(ids[paper]).get()).data();
       expect([paper, data?.isConflict]).toEqual([paper, true]);
     }
   });
@@ -216,7 +217,7 @@ describe('systematic review, end to end', { timeout: STEP_TIMEOUT_MS }, () => {
     const awaiting = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u10'];
     // Five of the seven have their PDF; the other two are still to be retrieved.
     await Promise.all(awaiting.slice(0, 5).map((paper) =>
-      db.collection('projects').doc(projectId).collection('papers').doc(ids[paper]).update({ pdfUrl: `https://cloudinary.test/${paper}.pdf` })));
+      db.collection('papers').doc(ids[paper]).update({ pdfUrl: `https://cloudinary.test/${paper}.pdf` })));
 
     expect(ok(await call.get(users.owner, `/api/projects/${projectId}/prisma`))).toEqual({
       recordsIdentified: 12,
@@ -235,7 +236,7 @@ describe('systematic review, end to end', { timeout: STEP_TIMEOUT_MS }, () => {
 
   it('will not complete while papers wait for a full text decision', async () => {
     await Promise.all(['u6', 'u10'].map((paper) =>
-      db.collection('projects').doc(projectId).collection('papers').doc(ids[paper]).update({ pdfUrl: `https://cloudinary.test/${paper}.pdf` })));
+      db.collection('papers').doc(ids[paper]).update({ pdfUrl: `https://cloudinary.test/${paper}.pdf` })));
 
     const early = await call.post(users.owner, `/api/study-selection/sp_${projectId}/complete`);
     expect([early.status, early.body.error.code]).toEqual([409, 'SCREENING_INCOMPLETE']);
@@ -407,7 +408,7 @@ describe('systematic review, end to end', { timeout: STEP_TIMEOUT_MS }, () => {
     expect(resolved).toMatchObject({ resolved: included.length, skipped: 0 });
 
     for (const paper of included) {
-      const verdict = (await db.collection('projects').doc(projectId).collection('papers').doc(ids[paper]).get()).data()?.qualityResolution;
+      const verdict = (await db.collection('papers').doc(ids[paper]).get()).data()?.qualityResolution;
       expect([paper, verdict.finalDecision, verdict.finalScore]).toEqual(paper === 'u6' ? [paper, 0, 0] : [paper, 1, QUESTIONS]);
     }
     expect(ok(await call.post(users.owner, `${quality()}/complete`))).toMatchObject({ statusText: 'Completed' });

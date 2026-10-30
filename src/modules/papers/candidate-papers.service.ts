@@ -22,6 +22,7 @@ import { researchRepository } from '../research-repository/research-repository.s
 import { createLogger } from '../../config/logger.js';
 import { enqueuePaperAiAnalysis } from '../paper-ai-analysis/paper-ai-analysis.queue.js';
 
+import { papersForProject } from './paper-collection.js';
 const logger = createLogger('CANDIDATE_PAPERS');
 
 /** Candidates are read by any member of the project and changed by its owner or lecturers. */
@@ -51,10 +52,9 @@ export class CandidatePapersService {
     const pageNumber = Math.max(Number(options.pageNumber) || 1, 1);
     const pageSize = Math.min(Math.max(Number(options.pageSize) || 10, 1), 100);
 
-    const snapshot = await db
+    const snapshot = await papersForProject(db
       .collection('projects')
-      .doc(projectId)
-      .collection('papers')
+      .doc(projectId))
       .get();
 
     let papers = await hydratePapers(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() } as Paper)));
@@ -89,10 +89,9 @@ export class CandidatePapersService {
 
     const items: PaperWithCandidateDto[] = await Promise.all(
       paginatedPapers.map(async (paper) => {
-        const subColSnapshot = await db
+        const subColSnapshot = await papersForProject(db
           .collection('projects')
-          .doc(projectId)
-          .collection('papers')
+          .doc(projectId))
           .doc(paper.id)
           .collection('candidates')
           .get();
@@ -176,7 +175,7 @@ export class CandidatePapersService {
 
     // Candidates are stored under the paper and mirrored in a root collection; the root copy wins.
     const [subSnapshot, topSnapshot] = await Promise.all([
-      db.collection('projects').doc(projectId).collection('papers').doc(paperId).collection('candidates').get(),
+      papersForProject(db.collection('projects').doc(projectId)).doc(paperId).collection('candidates').get(),
       db.collection('candidate_papers').where('originPaperId', '==', paperId).where('projectId', '==', projectId).get(),
     ]);
     const candidatesMap = new Map<string, CandidatePaperDto>();
@@ -236,7 +235,7 @@ export class CandidatePapersService {
     }
     const references = await this.readReferences(pdfId, paper.pdf?.deliveryType || 'upload');
 
-    const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+    const paperRef = papersForProject(db.collection('projects').doc(projectId)).doc(paperId);
     const known = await this.knownPapers(projectId, paperId);
     const candidates = buildCandidates({ id: paperId, title: paper.title || '' }, references, known);
 
@@ -280,7 +279,7 @@ export class CandidatePapersService {
 
   /** DOIs and titles of the project's other papers. */
   private async knownPapers(projectId: string, exceptPaperId: string) {
-    const snapshot = await db.collection('projects').doc(projectId).collection('papers').get();
+    const snapshot = await papersForProject(db.collection('projects').doc(projectId)).get();
     const papers = await hydratePapers(snapshot.docs
       .filter((doc) => doc.id !== exceptPaperId)
       .map((doc) => ({ ...doc.data(), id: doc.id }) as Paper));
@@ -338,10 +337,9 @@ export class CandidatePapersService {
         }
 
         if (candData.originPaperId) {
-          const subRef = db
+          const subRef = papersForProject(db
             .collection('projects')
-            .doc(projectId)
-            .collection('papers')
+            .doc(projectId))
             .doc(candData.originPaperId)
             .collection('candidates')
             .doc(candidateId);
@@ -359,7 +357,7 @@ export class CandidatePapersService {
           );
 
           // Add as a new paper in the project repository
-          const newPaperRef = db.collection('projects').doc(projectId).collection('papers').doc();
+          const newPaperRef = papersForProject(db.collection('projects').doc(projectId)).doc();
           promotedPaperIds.push(newPaperRef.id);
           const paper: Paper = {
             id: newPaperRef.id,
@@ -445,10 +443,9 @@ export class CandidatePapersService {
         );
 
         if (candData.projectId && candData.originPaperId) {
-          const subRef = db
+          const subRef = papersForProject(db
             .collection('projects')
-            .doc(candData.projectId)
-            .collection('papers')
+            .doc(candData.projectId))
             .doc(candData.originPaperId)
             .collection('candidates')
             .doc(candidateId);

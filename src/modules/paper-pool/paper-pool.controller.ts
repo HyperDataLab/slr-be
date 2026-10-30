@@ -3,6 +3,7 @@ import { db } from '../../config/firebase.js';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const availableMasterSources = [
   { id: 'crossref', name: 'Crossref' },
   { id: 'semantic-scholar', name: 'Semantic Scholar' },
@@ -51,7 +52,7 @@ export class PaperPoolController {
       const [sourcesSnapshot, batchesSnapshot, papersSnapshot] = await Promise.all([
         db.collection('projects').doc(projectId).collection('searchSources').get(),
         db.collection('projects').doc(projectId).collection('importBatches').get(),
-        db.collection('projects').doc(projectId).collection('papers').get(),
+        papersForProject(db.collection('projects').doc(projectId)).get(),
       ]);
 
       const searchSources = sourcesSnapshot.docs.map((doc) => ({
