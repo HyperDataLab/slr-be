@@ -7,6 +7,7 @@ import { NotFoundError } from './shared/errors/app-error.js';
 import { env } from './config/env.js';
 import swaggerUi from 'swagger-ui-express';
 import { openApiDocument } from './config/openapi.js';
+import { repositoryOpenApiDocument } from './config/repository-openapi.js';
 import { requestLogger } from './middleware/request-logger.middleware.js';
 
 export const createApp = () => {
@@ -27,6 +28,8 @@ export const createApp = () => {
 
   app.get('/api-docs.json', (_req, res) => res.json(openApiDocument));
   app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
+  app.get('/repository-api-docs.json', (_req, res) => res.json(repositoryOpenApiDocument));
+  app.use('/repository-api-docs', swaggerUi.serve, swaggerUi.setup(repositoryOpenApiDocument));
 
 
   // API Routes

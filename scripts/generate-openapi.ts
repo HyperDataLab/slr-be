@@ -31,14 +31,16 @@ const repositoryPathDescriptions: Record<string, string> = {
   '/public/v1/repository/taxonomy/{level}/{taxonId}': 'Get one cached taxonomy node. Requires repository:read.',
   '/public/v1/repository/taxonomy/{level}/{taxonId}/children': 'List direct children of a cached taxonomy node. Requires repository:read.',
   '/public/v1/repository/works': 'Search Works already stored in the repository. This endpoint does not search the public Internet. Requires repository:read.',
+  '/public/v1/repository/works/import': 'Import a paper and its artifacts into the shared SYSTEM_WIDE repository without creating project membership. Requires repository:write.',
   '/public/v1/repository/works/{workId}': 'Get canonical metadata, identifiers, classification, availability, and metadata provenance. Requires repository:read and resource access.',
   '/public/v1/repository/works/{workId}/metadata': 'Export canonical metadata as JSON, RIS, or BibTeX. Requires repository:read and resource access.',
   '/public/v1/repository/works/{workId}/artifacts': 'List READY artifacts available to this client. Requires repository:read and resource access.',
   '/public/v1/repository/works/{workId}/artifacts/{artifactId}': 'Get an artifact manifest including version and checksum information. Requires repository:read and resource access.',
   '/public/v1/repository/works/{workId}/artifacts/{artifactId}/download': 'Download an authorized artifact through the SLR API. Requires repository:read, artifacts:download, and resource access.',
   '/public/v1/repository/works/{workId}/analysis-runs': 'List recent READY analysis runs that have at least one readable artifact. Requires analysis:read and resource access.',
+  '/public/v1/repository/works/{workId}/analysis': 'Return the newest analysis JSON directly for this Work, without the standard response envelope. Requires analysis:read, artifacts:download, and resource access.',
   '/public/v1/repository/works/{workId}/analysis-runs/{runId}': 'Get one READY analysis run, review status, schema version, provenance, and readable artifact links. Requires analysis:read and resource access.',
-  '/public/v1/repository/works/{workId}/analysis-runs/{runId}/artifacts/{artifactType}': 'Download an analysis JSON, full-text Markdown, or source PDF attached to a readable run. Requires analysis:read, artifacts:download, and resource access.',
+  '/public/v1/repository/works/{workId}/analysis-runs/{runId}/artifacts/{artifactType}': 'Download analysis JSON, full-text Markdown, full-text mapping JSON, or source PDF attached to a readable run. Requires analysis:read, artifacts:download, and resource access.',
   '/public/v1/repository/analysis-schemas': 'List analysis payload schema versions supported by the repository API. Requires analysis:read.',
   '/public/v1/repository/analysis-schemas/{schemaVersion}': 'Get the JSON Schema for one supported analysis version. Requires analysis:read.',
   '/public/v1/repository/analysis-schemas/{schemaVersion}/example': 'Get a synthetic, non-sensitive example payload for one supported analysis version. Requires analysis:read.',
@@ -71,7 +73,7 @@ const repositoryQueryParameters: Record<string, Array<Record<string, unknown>>> 
     { name: 'format', in: 'query', required: false, schema: { type: 'string', enum: ['json', 'ris', 'bibtex'], default: 'json' } },
   ],
   '/public/v1/repository/works/{workId}/artifacts': [
-    { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['SOURCE_PDF', 'METADATA_SNAPSHOT', 'GROBID_TEI', 'FULLTEXT_MARKDOWN', 'STRUCTURED_SECTIONS', 'REFERENCES', 'TABLES', 'FIGURES', 'PAPER_ANALYSIS_JSON', 'FETCHER_FULLTEXT_MARKDOWN'] } },
+    { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['SOURCE_PDF', 'METADATA_SNAPSHOT', 'GROBID_TEI', 'FULLTEXT_MARKDOWN', 'STRUCTURED_SECTIONS', 'REFERENCES', 'TABLES', 'FIGURES', 'PAPER_ANALYSIS_JSON', 'FETCHER_FULLTEXT_MARKDOWN', 'FETCHER_FULLTEXT_MAPPING'] } },
     { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 50, description: 'The service considers at most the 500 most recent artifact records before filtering.' } },
   ],
   '/public/v1/repository/works/{workId}/analysis-runs': [
@@ -125,11 +127,25 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
     const ownerScreeningTask = method === 'post' && /\/agents\/\{agentId\}\/screening-tasks$/.test(openApiPath);
     const ownerScreeningTaskDelete = method === 'delete' && openApiPath === '/projects/{projectId}/agents/{agentId}/tasks/{taskId}';
     const reviewerTaskDelete = method === 'delete' && openApiPath === '/projects/{projectId}/ai-review/agents/{agentId}/tasks/{taskId}';
+    const repositoryImport = method === 'post' && openApiPath === '/public/v1/repository/works/import';
+    const publicProjectList = method === 'get' && openApiPath === '/public/papers/projects';
+    const publicProjectUpload = openApiPath === '/public/papers/upload-signature' || openApiPath === '/public/papers/finalize-upload' || openApiPath === '/public/papers/upload-pdf';
+    const projectAnalysisRun = openApiPath.startsWith('/public/projects/') && openApiPath.includes('/analysis-runs');
+    const publicKeyPermissionDescription = publicProjectList
+      ? 'Repository API client keys require project:read and return only allowedProjectIds. Legacy PUBLIC_UPLOAD_API_KEY remains supported.'
+      : publicProjectUpload
+        ? 'Repository API client keys require project:write and the requested projectId must be in allowedProjectIds. Legacy PUBLIC_UPLOAD_API_KEY remains supported.'
+        : projectAnalysisRun && method === 'post'
+          ? 'Repository API client keys require analysis:write and the projectId must be in allowedProjectIds. Legacy public keys use PUBLIC_ANALYSIS_PROJECT_IDS.'
+          : projectAnalysisRun
+            ? 'Repository API client keys require analysis:read and the projectId must be in allowedProjectIds. Legacy public keys use PUBLIC_ANALYSIS_PROJECT_IDS.'
+            : undefined;
     const ownerScreeningToken = method === 'get' && openApiPath === '/projects/{projectId}/agents/{agentId}/token';
     const repositoryApiPath = openApiPath.startsWith('/public/v1/repository');
     const repositoryParameters = repositoryApiPath ? [
       ...[...openApiPath.matchAll(/\{([^}]+)\}/g)].map(([, name]) => ({ name, in: 'path', required: true, schema: { type: 'string' } })),
       ...(method === 'get' ? repositoryQueryParameters[openApiPath] || [] : []),
+      ...(repositoryImport ? [{ name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', maxLength: 200 }, description: 'Stable key for deduplicating an identical import from this API client.' }] : []),
     ] : [];
     const repositorySummary = repositoryApiPath
       ? `${method.toUpperCase()} ${openApiPath.split('/public/v1/repository')[1] || '/'}`
@@ -151,6 +167,27 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
       ...(repositoryApiPath ? {
         description: repositoryPathDescriptions[openApiPath] || 'Read-only Research Repository API endpoint. Requires X-API-Key and the scope indicated for the operation.',
         ...(repositoryParameters.length ? { parameters: repositoryParameters } : {}),
+      } : {}),
+      ...(publicKeyPermissionDescription ? { description: publicKeyPermissionDescription } : {}),
+      ...(repositoryImport ? {
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['metadata', 'pdf'],
+                properties: {
+                  doi: { type: 'string', description: 'DOI identifier; it may also be supplied in metadata or the analysis payload.' },
+                  metadata: { type: 'string', description: 'JSON string containing title, abstract, authors, publication fields, sourceUrl, sourceProvider, and external identifiers.' },
+                  pdf: { type: 'string', format: 'binary' },
+                  analysis: { type: 'string', format: 'binary', description: 'Optional Paper Fetcher response envelope as JSON. Supply with fullTextMapping.' },
+                  fullTextMapping: { type: 'string', format: 'binary', description: 'Optional sibling .fulltext.json mapping. Requires analysis.' },
+                },
+              },
+            },
+          },
+        },
       } : {}),
       ...(agentTaskList ? {
         description: 'Returns paginated tasks scoped to the agent token, including paper title, abstract, and keywords (string array or null when unavailable). Optional stage=TITLE_ABSTRACT|FULL_TEXT filters tasks by round. Round 1 treats insufficient summary evidence as unclear; Round 2 requires completed full-text evidence. AI recommendations are advisory and never count as human votes.',

@@ -8353,6 +8353,36 @@
         }
       }
     },
+    "/projects/{projectId}/paper-ai-analysis/cross-paper/relations/{relationId}/review": {
+      "post": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "POST /projects/{projectId}/paper-ai-analysis/cross-paper/relations/{relationId}/review",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/projects/{projectId}/paper-ai-analysis/generate": {
       "post": {
         "tags": [
@@ -8419,6 +8449,96 @@
           "Projects & Members"
         ],
         "summary": "GET /projects/{projectId}/paper-ai-analysis/papers/{paperId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/paper-ai-analysis/papers/{paperId}/edge-review": {
+      "post": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "POST /projects/{projectId}/paper-ai-analysis/papers/{paperId}/edge-review",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/paper-ai-analysis/papers/{paperId}/evidence-review": {
+      "post": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "POST /projects/{projectId}/paper-ai-analysis/papers/{paperId}/evidence-review",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/paper-ai-analysis/papers/{paperId}/review": {
+      "post": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "POST /projects/{projectId}/paper-ai-analysis/papers/{paperId}/review",
         "security": [
           {
             "bearerAuth": []
@@ -11156,6 +11276,7 @@
           "Papers & Full Text"
         ],
         "summary": "POST /public/papers/finalize-upload",
+        "description": "Repository API client keys require project:write and the requested projectId must be in allowedProjectIds. Legacy PUBLIC_UPLOAD_API_KEY remains supported.",
         "security": [
           {
             "publicApiKey": []
@@ -11186,6 +11307,7 @@
           "Papers & Full Text"
         ],
         "summary": "GET /public/papers/projects",
+        "description": "Repository API client keys require project:read and return only allowedProjectIds. Legacy PUBLIC_UPLOAD_API_KEY remains supported.",
         "security": [
           {
             "publicApiKey": []
@@ -11216,6 +11338,7 @@
           "Papers & Full Text"
         ],
         "summary": "POST /public/papers/upload-pdf",
+        "description": "Repository API client keys require project:write and the requested projectId must be in allowedProjectIds. Legacy PUBLIC_UPLOAD_API_KEY remains supported.",
         "security": [
           {
             "publicApiKey": []
@@ -11246,6 +11369,7 @@
           "Papers & Full Text"
         ],
         "summary": "POST /public/papers/upload-signature",
+        "description": "Repository API client keys require project:write and the requested projectId must be in allowedProjectIds. Legacy PUBLIC_UPLOAD_API_KEY remains supported.",
         "security": [
           {
             "publicApiKey": []
@@ -11276,6 +11400,7 @@
           "Paper Analysis"
         ],
         "summary": "POST /public/projects/{projectId}/analysis-runs",
+        "description": "Repository API client keys require analysis:write and the projectId must be in allowedProjectIds. Legacy public keys use PUBLIC_ANALYSIS_PROJECT_IDS.",
         "security": [
           {
             "publicApiKey": []
@@ -11306,6 +11431,7 @@
           "Paper Analysis"
         ],
         "summary": "POST /public/projects/{projectId}/papers/{paperId}/analysis-runs",
+        "description": "Repository API client keys require analysis:write and the projectId must be in allowedProjectIds. Legacy public keys use PUBLIC_ANALYSIS_PROJECT_IDS.",
         "security": [
           {
             "publicApiKey": []
@@ -11334,6 +11460,7 @@
           "Paper Analysis"
         ],
         "summary": "GET /public/projects/{projectId}/papers/{paperId}/analysis-runs",
+        "description": "Repository API client keys require analysis:read and the projectId must be in allowedProjectIds. Legacy public keys use PUBLIC_ANALYSIS_PROJECT_IDS.",
         "security": [
           {
             "publicApiKey": []
@@ -11364,6 +11491,7 @@
           "Paper Analysis"
         ],
         "summary": "GET /public/projects/{projectId}/papers/{paperId}/analysis-runs/{runId}",
+        "description": "Repository API client keys require analysis:read and the projectId must be in allowedProjectIds. Legacy public keys use PUBLIC_ANALYSIS_PROJECT_IDS.",
         "security": [
           {
             "publicApiKey": []
@@ -11394,6 +11522,7 @@
           "Paper Analysis"
         ],
         "summary": "GET /public/projects/{projectId}/papers/{paperId}/analysis-runs/{runId}/artifacts/{artifactType}",
+        "description": "Repository API client keys require analysis:read and the projectId must be in allowedProjectIds. Legacy public keys use PUBLIC_ANALYSIS_PROJECT_IDS.",
         "security": [
           {
             "publicApiKey": []
@@ -12227,6 +12356,61 @@
         }
       }
     },
+    "/public/v1/repository/works/{workId}/analysis": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /works/{workId}/analysis",
+        "description": "Return the newest analysis JSON directly for this Work, without the standard response envelope. Requires analysis:read, artifacts:download, and resource access.",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
     "/public/v1/repository/works/{workId}/analysis-runs": {
       "get": {
         "tags": [
@@ -12363,7 +12547,7 @@
           "Research Repository"
         ],
         "summary": "GET /works/{workId}/analysis-runs/{runId}/artifacts/{artifactType}",
-        "description": "Download an analysis JSON, full-text Markdown, or source PDF attached to a readable run. Requires analysis:read, artifacts:download, and resource access.",
+        "description": "Download analysis JSON, full-text Markdown, full-text mapping JSON, or source PDF attached to a readable run. Requires analysis:read, artifacts:download, and resource access.",
         "parameters": [
           {
             "name": "workId",
@@ -12383,6 +12567,61 @@
           },
           {
             "name": "artifactType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/public/v1/repository/works/{workId}/analysis-summary": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /works/{workId}/analysis-summary",
+        "description": "Read-only Research Repository API endpoint. Requires X-API-Key and the scope indicated for the operation.",
+        "parameters": [
+          {
+            "name": "workId",
             "in": "path",
             "required": true,
             "schema": {
@@ -12460,7 +12699,8 @@
                 "TABLES",
                 "FIGURES",
                 "PAPER_ANALYSIS_JSON",
-                "FETCHER_FULLTEXT_MARKDOWN"
+                "FETCHER_FULLTEXT_MARKDOWN",
+                "FETCHER_FULLTEXT_MAPPING"
               ]
             }
           },
@@ -12672,6 +12912,101 @@
             }
           }
         ],
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/public/v1/repository/works/import": {
+      "post": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "POST /works/import",
+        "description": "Import a paper and its artifacts into the shared SYSTEM_WIDE repository without creating project membership. Requires repository:write.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "Stable key for deduplicating an identical import from this API client."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "metadata",
+                  "pdf"
+                ],
+                "properties": {
+                  "doi": {
+                    "type": "string",
+                    "description": "DOI identifier; it may also be supplied in metadata or the analysis payload."
+                  },
+                  "metadata": {
+                    "type": "string",
+                    "description": "JSON string containing title, abstract, authors, publication fields, sourceUrl, sourceProvider, and external identifiers."
+                  },
+                  "pdf": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "analysis": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Optional Paper Fetcher response envelope as JSON. Supply with fullTextMapping."
+                  },
+                  "fullTextMapping": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Optional sibling .fulltext.json mapping. Requires analysis."
+                  }
+                }
+              }
+            }
+          }
+        },
         "security": [
           {
             "publicApiKey": []

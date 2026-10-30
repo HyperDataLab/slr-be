@@ -180,6 +180,9 @@ export class ResearchRepositoryService {
       if (record.status === 'READY' && input.kind === 'FULLTEXT_MARKDOWN') {
         patch['contentAvailability.hasFullText'] = true; patch['contentAvailability.currentFullTextArtifactId'] = artifactId; patch['currentArtifactIds.fullTextMarkdown'] = artifactId;
       }
+      if (record.status === 'READY' && input.kind === 'FETCHER_FULLTEXT_MAPPING') {
+        patch['contentAvailability.hasFullText'] = true;
+      }
       if (record.status === 'READY' && ['PAPER_ANALYSIS_JSON', 'FETCHER_FULLTEXT_MARKDOWN'].includes(input.kind)) {
         patch['contentAvailability.hasAnalysis'] = true;
       }

@@ -94,6 +94,47 @@ Keep `DEV_AUTH_ENABLED=false` in production. The seed command also requires `SEE
 ### Public PDF upload API
 
 Swagger UI is available at `/api-docs` and the OpenAPI document is available at `/api-docs.json`.
+The partner-facing Research Repository API has a separate Swagger UI at
+`/repository-api-docs` and OpenAPI document at `/repository-api-docs.json`.
+Use a repository client key in `X-API-Key`; available operations depend on the
+key's scopes and project access list.
+
+### Paper Fetcher analysis ingest
+
+The Paper Fetcher sender uploads its PDF through the public paper upload API,
+then posts the completed run to
+`POST /api/public/projects/{projectId}/analysis-runs` as multipart fields
+`analysis` (`.json`) and `fullTextMapping` (`.json`), plus `doi` and `metadata`.
+The mapping keeps the original text, sections, paragraphs, offsets, page spans,
+and extraction metadata together as one checksummed artifact linked to that
+run's source PDF. The analysis artifact retains the run's prompt/model
+provenance, validation, propositions, relations, AIF graph, and review history.
+
+The ingest endpoint requires the same `X-API-Key` configured for public upload,
+and the target project must be listed in `PUBLIC_ANALYSIS_PROJECT_IDS`. A
+Paper Fetcher client also needs a stable `Idempotency-Key`; retries of the same
+analysis and mapping are deduplicated. Completed analysis runs and their
+artifacts are readable by third parties through Repository API analysis-run
+and artifact endpoints, subject to each repository key's scopes and access.
+Third parties can list stored papers with `GET /api/public/v1/repository/works`
+and fetch the latest complete analysis JSON directly, without the standard
+response envelope, from `GET /api/public/v1/repository/works/{workId}/analysis`.
+To import from Paper Fetcher without a project, provision a Repository API
+client with `repository:write` and call
+`POST /api/public/v1/repository/works/import` with `Idempotency-Key`, multipart
+`metadata` (JSON string), and `pdf`; include `analysis` and `fullTextMapping`
+together when a completed analysis is available. The new Work is system-wide
+and visible to authorized Repository readers. Existing restricted Works remain
+restricted. Project uploads continue through the public project upload API.
+Paper Fetcher exposes this as the **Shared Research Repository (no project)**
+destination in its upload dialog and uses one API client key for both upload
+destinations. A global administrator grants `project:read` to list projects,
+`project:write` plus allowed project IDs to upload project PDFs, `analysis:write`
+to sync project analysis, and `repository:write` to import into the shared
+repository. Read permissions such as `repository:read`, `analysis:read`, and
+`artifacts:download` can be added to the same client as needed. Paper Fetcher
+stores the one value as `SLR_API_KEY`; the legacy `PUBLIC_UPLOAD_API_KEY`
+continues to work for existing integrations.
 To upload directly from Swagger, open `POST /api/public/papers/upload-pdf`, click
 `Try it out`, enter `projectId`, choose the PDF in the `file` field, and click
 `Execute`. Use the `Authorize` button first and enter the value of

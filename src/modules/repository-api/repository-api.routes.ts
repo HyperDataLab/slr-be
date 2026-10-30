@@ -1,14 +1,32 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import multer from 'multer';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 import { requireRepositoryApiKey, requireRepositoryScope, repositoryRateLimit, type RepositoryApiRequest } from './repository-api.auth.js';
-import { analysisArtifactTypeSchema, analysisSchemaVersionSchema, artifactKindSchema, artifactListQuerySchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
+import { analysisArtifactTypeSchema, analysisSchemaVersionSchema, analysisSummaryQuerySchema, artifactKindSchema, artifactListQuerySchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
 import { getAnalysisSchema, listAnalysisSchemas } from '../paper-analysis/analysis-schema-registry.js';
 import { repositoryApiService } from './repository-api.service.js';
 import { buildArtifactManifest } from './repository-api.manifest.js';
 import { getArtifactSchema, listArtifactSchemas, structuredSectionsExample } from '../structured-sections/structured-sections.registry.js';
+import { repositoryImportService } from './repository-import.service.js';
 
 const router = Router();
 router.use(requireRepositoryApiKey, repositoryRateLimit);
+
+const repositoryImportUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024, files: 3, fields: 4, fieldSize: 256 * 1024 },
+}).fields([
+  { name: 'pdf', maxCount: 1 },
+  { name: 'analysis', maxCount: 1 },
+  { name: 'fullTextMapping', maxCount: 1 },
+]);
+
+const parseRepositoryImport = (req: Request, res: Response, next: NextFunction) => {
+  repositoryImportUpload(req, res, (error) => {
+    if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') return next(new BadRequestError('An uploaded file exceeds the 50 MB request limit', 'UPLOAD_TOO_LARGE'));
+    next(error);
+  });
+};
 
 router.get('/artifact-schemas', requireRepositoryScope('repository:read'), (_req, res, next) => {
   try {
@@ -82,10 +100,32 @@ router.get('/works', requireRepositoryScope('repository:read'), async (req, res,
   } catch (error) { return next(error); }
 });
 
+router.post('/works/import', requireRepositoryScope('repository:write'), parseRepositoryImport, async (req, res, next) => {
+  try {
+    const files = req.files as Record<string, Express.Multer.File[]> | undefined;
+    const pdf = files?.pdf?.[0];
+    if (!pdf) throw new BadRequestError('pdf (.pdf) is required', 'SOURCE_PDF_REQUIRED');
+    const idempotencyKey = req.header('Idempotency-Key')?.trim();
+    if (!idempotencyKey || idempotencyKey.length > 200) throw new BadRequestError('Idempotency-Key header is required and must be at most 200 characters', 'IDEMPOTENCY_KEY_REQUIRED');
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const result = await repositoryImportService.importPaper({
+      clientId: client.clientId,
+      idempotencyKey,
+      doi: typeof req.body.doi === 'string' ? req.body.doi.trim() : undefined,
+      metadata: req.body.metadata,
+      pdfFile: pdf,
+      ...(files?.analysis?.[0] ? { analysisFile: files.analysis[0] } : {}),
+      ...(files?.fullTextMapping?.[0] ? { fullTextMappingFile: files.fullTextMapping[0] } : {}),
+    });
+    return res.status(201).json({ isSuccess: true, data: result, errors: null });
+  } catch (error) { return next(error); }
+});
+
 router.get('/works/:workId', requireRepositoryScope('repository:read'), async (req, res, next) => {
   try {
     const client = (req as RepositoryApiRequest).repositoryApiClient!;
-    const work = await repositoryApiService.getWork(req.params.workId, client);
+    const work = await repositoryApiService.getWorkDetails(req.params.workId, client);
+    const metadataSources = await repositoryApiService.getWorkMetadataSources(req.params.workId, client);
     const data = {
       workId: req.params.workId,
       metadata: work.canonicalMetadata,
@@ -93,6 +133,7 @@ router.get('/works/:workId', requireRepositoryScope('repository:read'), async (r
       classification: work.classification,
       availability: work.contentAvailability,
       metadataProvenance: work.metadataProvenance,
+      metadataSources,
       createdAt: work.createdAt,
       updatedAt: work.updatedAt,
       links: {
@@ -200,6 +241,31 @@ router.get('/works/:workId/analysis-runs', requireRepositoryScope('analysis:read
     if (schemaVersion && !schemaVersion.success) throw new BadRequestError('schemaVersion is invalid', 'INVALID_SCHEMA_VERSION');
     const client = (req as RepositoryApiRequest).repositoryApiClient!;
     const data = await repositoryApiService.getAnalysisRuns(req.params.workId, client, limitResult, { schemaVersion: schemaVersion?.data });
+    return res.status(200).json({ isSuccess: true, data, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/works/:workId/analysis', requireRepositoryScope('analysis:read'), requireRepositoryScope('artifacts:download'), async (req, res, next) => {
+  try {
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const file = await repositoryApiService.downloadLatestAnalysisJson(req.params.workId, client);
+    res.status(200).setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (file.contentLength !== undefined) res.setHeader('Content-Length', String(file.contentLength));
+    file.stream.on('error', (error) => {
+      if (res.headersSent) res.destroy(error as Error);
+      else next(error);
+    });
+    return file.stream.pipe(res);
+  } catch (error) { return next(error); }
+});
+
+router.get('/works/:workId/analysis-summary', requireRepositoryScope('analysis:read'), requireRepositoryScope('artifacts:download'), async (req, res, next) => {
+  try {
+    const parsed = analysisSummaryQuerySchema.safeParse(req.query);
+    if (!parsed.success) throw new BadRequestError('Invalid analysis summary query', 'INVALID_ANALYSIS_SUMMARY_QUERY');
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const data = await repositoryApiService.getAnalysisSummary(req.params.workId, client, parsed.data);
     return res.status(200).json({ isSuccess: true, data, errors: null });
   } catch (error) { return next(error); }
 });

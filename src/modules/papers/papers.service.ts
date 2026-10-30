@@ -207,6 +207,14 @@ export class PapersService {
       volume?: string;
       issue?: string;
       pages?: string;
+      publicationDate?: string;
+      publisher?: string;
+      language?: string;
+      publicationType?: string;
+      keywords?: string[];
+      externalIdentifiers?: Record<string, string>;
+      sourceUrl?: string;
+      originalMetadata?: Record<string, unknown>;
       classification?: { primaryTopicId?: string; topicIds?: string[]; subfieldIds?: string[]; fieldIds?: string[]; domainIds?: string[]; taxonomyVersion?: string };
       source?: string;
       sourceId?: string;
@@ -256,9 +264,9 @@ export class PapersService {
     };
 
     const work = await researchRepository.resolveOrCreateWork({
-      metadata: { title: paper.title, normalizedTitle: paper.normalizedTitle, abstract: paper.abstract, authors: paper.authors, doi: paper.doi, normalizedDoi: paper.normalizedDoi, openAlexId: data.openAlexId, publicationYear: paper.year, venue: paper.journal, journal: paper.journal, journalIssn: data.journalIssn, volume: data.volume, issue: data.issue, pages: data.pages },
-      identifier: { doi: paper.normalizedDoi, openAlexId: data.openAlexId },
-      source: { provider: paper.source, externalId: paper.sourceId, originalMetadata: paperBibliography(paper), priority: data.sourcePriority },
+      metadata: { title: paper.title, normalizedTitle: paper.normalizedTitle, abstract: paper.abstract, authors: paper.authors, doi: paper.doi, normalizedDoi: paper.normalizedDoi, openAlexId: data.openAlexId, publicationYear: paper.year, publicationDate: data.publicationDate, venue: paper.journal, journal: paper.journal, journalIssn: data.journalIssn, volume: data.volume, issue: data.issue, pages: data.pages, publisher: data.publisher, language: data.language, publicationType: data.publicationType, keywords: data.keywords, externalIdentifiers: data.externalIdentifiers },
+      identifier: { doi: paper.normalizedDoi, openAlexId: data.openAlexId, external: data.externalIdentifiers },
+      source: { provider: paper.source, externalId: data.sourceId || paper.sourceId, sourceUrl: data.sourceUrl, originalMetadata: data.originalMetadata || paperBibliography(paper), priority: data.sourcePriority },
       projectId,
       internalIdentity: `${projectId}:${paper.id}`,
       classification: data.classification,

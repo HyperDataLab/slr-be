@@ -29,6 +29,9 @@ vi.mock('../src/modules/research-repository/research-repository.service.js', () 
 vi.mock('../src/config/firebase.js', () => ({
   db: {
     collection: () => ({
+      where: () => ({
+        limit: () => ({ get: vi.fn().mockResolvedValue({ docs: [] }) }),
+      }),
       doc: () => ({
         get: vi.fn().mockResolvedValue({ exists: true, data: () => ({ name: 'Test Project 1' }) }),
         collection: () => ({
