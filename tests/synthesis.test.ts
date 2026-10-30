@@ -59,9 +59,9 @@ describe('synthesis', () => {
   const sourceId = (paperId: string) => buildSourceValueId(paperId, textField.fieldId as string);
 
   const addPaper = async (paperId: string, overrides: Record<string, unknown>, consensus?: Record<string, unknown>) => {
-    await projectRef.collection('papers').doc(paperId).set({ id: paperId, status: 'INCLUDED', isDuplicate: false, title: `Title of ${paperId}`, ...overrides });
+    await db.collection('papers').doc(paperId).set({ id: paperId, projectId, status: 'INCLUDED', isDuplicate: false, title: `Title of ${paperId}`, ...overrides });
     if (consensus) {
-      await projectRef.collection('papers').doc(paperId).collection('extractionRecords').doc('consensus').set({
+      await db.collection('papers').doc(paperId).collection('extractionRecords').doc('consensus').set({
         id: 'consensus', templateId: template.templateId, templateVersion: template.version, findings: [], ...consensus,
       });
     }
@@ -90,6 +90,7 @@ describe('synthesis', () => {
   });
 
   afterAll(async () => {
+    await Promise.all((await db.collection('papers').where('projectId', '==', projectId).get()).docs.map((paper) => db.recursiveDelete(paper.ref)));
     await db.recursiveDelete(projectRef);
   });
 
@@ -201,7 +202,7 @@ describe('synthesis', () => {
     await expect(service.addEvidence(projectId, themeId, actor, { extractedDataValueId: sourceId('paper-a') }))
       .rejects.toMatchObject({ statusCode: 409, code: 'SYNTHESIS_EVIDENCE_EXISTS' });
 
-    await projectRef.collection('papers').doc('paper-a').collection('extractionRecords').doc('consensus')
+    await db.collection('papers').doc('paper-a').collection('extractionRecords').doc('consensus')
       .update({ [`values.${textField.fieldId}`]: { stringValue: 'Corrected' } });
     const [reloaded] = await service.listThemes(projectId);
     expect(reloaded.evidences).toHaveLength(1);
@@ -210,12 +211,12 @@ describe('synthesis', () => {
 
   it('keeps cited evidence readable after the extraction no longer has the value', async () => {
     const [theme] = await service.listThemes(projectId);
-    await projectRef.collection('papers').doc('paper-a').collection('extractionRecords').doc('consensus').update({ status: 'REOPENED' });
+    await db.collection('papers').doc('paper-a').collection('extractionRecords').doc('consensus').update({ status: 'REOPENED' });
 
     const [reloaded] = await service.listThemes(projectId);
     expect(reloaded.evidences[0]).toMatchObject({ id: theme.evidences[0].id, paperTitle: 'Title of paper-a', displayValue: 'Finding A' });
 
-    await projectRef.collection('papers').doc('paper-a').collection('extractionRecords').doc('consensus').update({ status: 'COMPLETED' });
+    await db.collection('papers').doc('paper-a').collection('extractionRecords').doc('consensus').update({ status: 'COMPLETED' });
   });
 
   it('builds the workspace from live data', async () => {

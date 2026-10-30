@@ -13,6 +13,7 @@ import {
 } from './prisma.types.js';
 import { generatePrismaDocxReport } from './prisma-report.generator.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 /** The only paper fields the flow numbers depend on, so counting reads little more than ids. */
 // Select the PDF map as a whole instead of projecting `pdf.storagePath`. The latter is
 // valid in production Firestore but has returned an incomplete projection in some emulator
@@ -84,10 +85,9 @@ export class PrismaService {
   }
 
   async calculateLiveStatistics(projectId: string): Promise<PrismaStatistics> {
-    const snapshot = await db
+    const snapshot = await papersForProject(db
       .collection('projects')
-      .doc(projectId)
-      .collection('papers')
+      .doc(projectId))
       .select(...FLOW_FIELDS)
       .get();
     return PrismaCalculator.fromPapers(snapshot.docs.map((doc: QueryDocumentSnapshot) => doc.data() as PrismaPaperFacts));
@@ -98,7 +98,7 @@ export class PrismaService {
     const projectRef = db.collection('projects').doc(projectId);
     const [projectDoc, paperSnapshot, reasonSnapshot, sourceSnapshot, batchSnapshot] = await Promise.all([
       projectRef.get(),
-      projectRef.collection('papers').get(),
+      papersForProject(projectRef).get(),
       projectRef.collection('studySelectionExclusionReasons').get(),
       projectRef.collection('searchSources').get(),
       projectRef.collection('importBatches').get(),

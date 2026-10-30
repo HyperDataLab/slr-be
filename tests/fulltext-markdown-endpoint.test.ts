@@ -6,9 +6,7 @@ const mocks = vi.hoisted(() => ({ getPaper: vi.fn() }));
 
 vi.mock('../src/config/firebase.js', () => ({
   db: {
-    collection: () => ({
-      doc: () => ({ collection: () => ({ doc: () => ({ get: mocks.getPaper }) }) }),
-    }),
+    collection: () => ({ doc: () => ({ get: mocks.getPaper }) }),
   },
 }));
 vi.mock('../src/modules/papers/papers.service.js', () => ({ PapersService: class {} }));

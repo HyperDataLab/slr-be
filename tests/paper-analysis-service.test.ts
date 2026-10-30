@@ -23,15 +23,22 @@ function reference(path: string) {
   };
 }
 
+function query(path: string, filters: Array<[string, unknown]> = []): any {
+  const docs = () => [...mocks.data.entries()]
+    .filter(([key, valueDoc]) => key.startsWith(`${path}/`) && !key.slice(path.length + 1).includes('/') && filters.every(([field, value]) => valueDoc[field] === value))
+    .map(([key, valueDoc]) => ({ id: key.split('/').pop(), data: () => valueDoc }));
+  return {
+    where: (field: string, _operator: string, value: unknown) => query(path, [...filters, [field, value]]),
+    limit: (_count: number) => query(path, filters),
+    orderBy: (_field: string) => query(path, filters),
+    get: async () => ({ docs: docs(), size: docs().length }),
+  };
+}
+
 function collection(path: string) {
   return {
+    ...query(path),
     doc: (id = `generated-${Math.random().toString(36).slice(2)}`) => reference(`${path}/${id}`),
-    where: (field: string, _operator: string, value: unknown) => ({
-      limit: (_count: number) => ({ get: async () => ({ docs: [...mocks.data.entries()].filter(([key, valueDoc]) => key.startsWith(`${path}/`) && !key.slice(path.length + 1).includes('/') && valueDoc[field] === value).map(([key, valueDoc]) => ({ id: key.split('/').pop(), data: () => valueDoc })) }) }),
-      get: async () => ({ docs: [...mocks.data.entries()].filter(([key, valueDoc]) => key.startsWith(`${path}/`) && !key.slice(path.length + 1).includes('/') && valueDoc[field] === value).map(([key, valueDoc]) => ({ id: key.split('/').pop(), data: () => valueDoc })) }),
-    }),
-    get: async () => ({ docs: [...mocks.data.entries()].filter(([key]) => key.startsWith(`${path}/`) && !key.slice(path.length + 1).includes('/')).map(([key, valueDoc]) => ({ id: key.split('/').pop(), data: () => valueDoc })) }),
-    orderBy: (_field: string) => ({ limit: (_count: number) => ({ get: async () => ({ docs: [...mocks.data.entries()].filter(([key]) => key.startsWith(`${path}/`) && !key.slice(path.length + 1).includes('/')).map(([key, valueDoc]) => ({ id: key.split('/').pop(), data: () => valueDoc })) }) }) }),
   };
 }
 
@@ -96,7 +103,7 @@ describe('Paper Analysis run persistence', () => {
     mocks.failAfterUploads = null;
     mocks.transactionQueue = Promise.resolve();
     mocks.data.set('projects/project-a', { name: 'Project A' });
-    mocks.data.set('projects/project-a/papers/paper-a', {
+    mocks.data.set('papers/paper-a', {
       id: 'paper-a', projectId: 'project-a', workId: 'work-a', title: 'Paper A', doi: '10.1000/example',
       authors: [], normalizedTitle: 'paper a', source: 'MANUAL', status: 'IMPORTED', isDuplicate: false,
       pdf: { storagePath: 'work/source.pdf', fileName: 'source.pdf', sizeBytes: 100, processingStatus: 'COMPLETED' },
@@ -177,7 +184,7 @@ describe('Paper Analysis run persistence', () => {
 
   it('creates a DOI paper once from metadata and its uploaded PDF when no project paper exists', async () => {
     const service = new PaperAnalysisService();
-    mocks.data.delete('projects/project-a/papers/paper-a');
+    mocks.data.delete('papers/paper-a');
     const input = {
       ...uploadInput(), paperId: undefined, doi: '10.1000/example',
       metadata: { title: 'Paper A', authors: ['Author A'], year: 2025 },
@@ -189,7 +196,7 @@ describe('Paper Analysis run persistence', () => {
         authors: data.authors, normalizedTitle: 'paper a', status: 'IMPORTED', isDuplicate: false,
         pdf: { storagePath: 'work/source.pdf', fileName: 'source.pdf', sizeBytes: pdf.size, processingStatus: 'PENDING' },
       };
-      mocks.data.set(`projects/${projectId}/papers/${paper.id}`, paper);
+      mocks.data.set(`papers/${paper.id}`, paper);
       mocks.artifacts = [...mocks.artifacts, { artifactId: 'pdf-artifact', kind: 'SOURCE_PDF', publicId: paper.pdf.storagePath, version: 1, accessPolicy: { allowedProjectIds: [projectId] } }];
       return paper;
     });

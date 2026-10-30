@@ -13,6 +13,7 @@ import {
   type PdfProcessingTicket,
 } from './pdf-processing.types.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 /**
  * Queues full-text processing for the paper's current PDF. The job id is deterministic,
  * so queueing again for the same paper replaces the previous job.
@@ -36,7 +37,7 @@ export async function enqueuePdfProcessing(
     createdAt: now,
     updatedAt: now,
   };
-  const paperRef = db.collection('projects').doc(projectId).collection('papers').doc(paperId);
+  const paperRef = papersForProject(db.collection('projects').doc(projectId)).doc(paperId);
   const jobRef = db.collection(PDF_JOBS_COLLECTION).doc(jobId);
   await db.runTransaction(async (transaction) => {
     const paperSnapshot = await transaction.get(paperRef);
@@ -75,7 +76,7 @@ export async function tryEnqueuePdfProcessing(
 }
 
 export async function retryPdfProcessing(projectId: string, paperId: string): Promise<PdfProcessingTicket> {
-  const paperSnapshot = await db.collection('projects').doc(projectId).collection('papers').doc(paperId).get();
+  const paperSnapshot = await papersForProject(db.collection('projects').doc(projectId)).doc(paperId).get();
   if (!paperSnapshot.exists) throw new NotFoundError('Paper not found');
   const pdf = (paperSnapshot.data() as Paper).pdf;
   if (!pdf?.storagePath) {

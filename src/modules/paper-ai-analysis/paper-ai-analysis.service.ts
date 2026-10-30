@@ -35,6 +35,7 @@ import {
 } from './paper-ai-analysis.types.js';
 import { paperSourceRevision } from './paper-ai-analysis.queue.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 type Data = Record<string, unknown>;
 const logger = createLogger('PAPER_AI_ANALYSIS');
 const MAX_SOURCE_CHARS = 220_000;
@@ -43,7 +44,7 @@ const MAX_CROSS_PROMPT_CHARS = 120_000;
 const MAX_INACTIVE_LEASE = Number.MAX_SAFE_INTEGER;
 
 const projectRef = (projectId: string) => db.collection('projects').doc(projectId);
-const paperRef = (projectId: string, paperId: string) => projectRef(projectId).collection('papers').doc(paperId);
+const paperRef = (projectId: string, paperId: string) => papersForProject(projectRef(projectId)).doc(paperId);
 const analysisRef = (projectId: string, paperId: string) => paperRef(projectId, paperId).collection(PAPER_AI_ANALYSIS_COLLECTION).doc('current');
 const crossAnalysisRef = (projectId: string) => projectRef(projectId).collection('paperAiCrossAnalyses').doc('current');
 const isRecord = (value: unknown): value is Data => Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -355,7 +356,7 @@ export class PaperAiAnalysisService {
   private readonly llm = new ProviderLlmClient({ timeoutMs: 120_000, maxRetries: 0 });
 
   async listProjectPapers(projectId: string): Promise<PaperAiAnalysisListItem[]> {
-    const snapshot = await projectRef(projectId).collection('papers').get();
+    const snapshot = await papersForProject(projectRef(projectId)).get();
     const papers = await hydratePapers(snapshot.docs.map((document) => ({
       ...(document.data() as Paper),
       id: String(document.get('id') || document.id),
@@ -695,7 +696,7 @@ export class PaperAiAnalysisService {
   }
 
   async generateCrossPaperAnalysis(projectId: string): Promise<CrossPaperAnalysisResult> {
-    const paperSnapshot = await projectRef(projectId).collection('papers').get();
+    const paperSnapshot = await papersForProject(projectRef(projectId)).get();
     const papers = await hydratePapers(paperSnapshot.docs.map((document) => ({
       ...(document.data() as Paper), id: String(document.get('id') || document.id), projectId,
     })));

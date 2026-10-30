@@ -5,6 +5,7 @@ import { hydratePaper, paperArtifactDeliveryUrl } from '../modules/papers/paper-
 import type { Paper } from '../modules/papers/papers.types.js';
 import { identifierKey, normalizeDoi, ResearchRepositoryService } from '../modules/research-repository/research-repository.service.js';
 
+import { papersForProject } from '../modules/papers/paper-collection.js';
 const apply = process.argv.includes('--apply');
 const verify = process.argv.includes('--verify');
 const projectIndex = process.argv.indexOf('--project');
@@ -20,7 +21,7 @@ const projects = projectFilter
   : (await db.collection('projects').get()).docs;
 
 for (const project of projects) {
-  const papers = await project.ref.collection('papers').get();
+  const papers = await papersForProject(project.ref).get();
   for (const paperDoc of papers.docs) {
     report.scanned++;
     const raw = paperDoc.data() as Paper;

@@ -28,6 +28,7 @@ import type {
   ExtractionConsensusFieldAnalysis,
 } from './extraction.types.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const router = Router();
 router.use(requireAgentToken);
 const extractionWorkflow = new ExtractionWorkflowService();
@@ -176,19 +177,15 @@ function canonicalDigestValue(value: unknown): unknown {
 }
 
 const stablePayloadDigest = (value: unknown) => sha256(JSON.stringify(canonicalDigestValue(value)));
-const draftRef = (projectId: string, paperId: string, taskId: string, agentId: string) => db.collection('projects').doc(projectId)
-  .collection('papers').doc(paperId).collection('agentExtractionDrafts').doc(taskId).collection('agents').doc(agentId);
+const draftRef = (projectId: string, paperId: string, taskId: string, agentId: string) => papersForProject(db.collection('projects').doc(projectId)).doc(paperId).collection('agentExtractionDrafts').doc(taskId).collection('agents').doc(agentId);
 const projectRef = (projectId: string) => db.collection('projects').doc(projectId);
-const paperRef = (projectId: string, paperId: string) => projectRef(projectId).collection('papers').doc(paperId);
+const paperRef = (projectId: string, paperId: string) => papersForProject(projectRef(projectId)).doc(paperId);
 const assignmentRef = (projectId: string, paperId: string) => projectRef(projectId).collection('extractionAssignments').doc(paperId);
 const reviewerRecordRef = (projectId: string, paperId: string, reviewerId: string) => paperRef(projectId, paperId).collection('extractionRecords').doc(reviewerId);
 const consensusRecordRef = (projectId: string, paperId: string) => paperRef(projectId, paperId).collection('extractionRecords').doc('consensus');
-const proposalRef = (projectId: string, paperId: string, proposalId: string) => db.collection('projects').doc(projectId)
-  .collection('papers').doc(paperId).collection('agentExtractionProposals').doc(proposalId);
-const idempotencyRef = (projectId: string, paperId: string, agentId: string, action: Challenge['action'], key: string) => db.collection('projects').doc(projectId)
-  .collection('papers').doc(paperId).collection('agentExtractionReceipts').doc(sha256(`${agentId}:${action}:${key}`));
-const challengeRef = (projectId: string, paperId: string, challengeId: string) => db.collection('projects').doc(projectId)
-  .collection('papers').doc(paperId).collection('agentExtractionChallenges').doc(challengeId);
+const proposalRef = (projectId: string, paperId: string, proposalId: string) => papersForProject(db.collection('projects').doc(projectId)).doc(paperId).collection('agentExtractionProposals').doc(proposalId);
+const idempotencyRef = (projectId: string, paperId: string, agentId: string, action: Challenge['action'], key: string) => papersForProject(db.collection('projects').doc(projectId)).doc(paperId).collection('agentExtractionReceipts').doc(sha256(`${agentId}:${action}:${key}`));
+const challengeRef = (projectId: string, paperId: string, challengeId: string) => papersForProject(db.collection('projects').doc(projectId)).doc(paperId).collection('agentExtractionChallenges').doc(challengeId);
 
 type LeaderConsensusInput = z.infer<typeof leaderConsensusDraftBody>;
 
@@ -540,7 +537,7 @@ function validateEvidence(evidence: Evidence[], markdown: string, sourceAssetId:
 }
 
 async function currentCanonicalVersion(projectId: string, paperId: string, reviewerId: string): Promise<number> {
-  const snapshot = await db.collection('projects').doc(projectId).collection('papers').doc(paperId)
+  const snapshot = await papersForProject(db.collection('projects').doc(projectId)).doc(paperId)
     .collection('extractionRecords').doc(reviewerId).get();
   const value = extractionData(snapshot.data());
   return typeof value.version === 'number' ? value.version : 0;

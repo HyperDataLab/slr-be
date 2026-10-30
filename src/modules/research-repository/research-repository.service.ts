@@ -4,6 +4,7 @@ import { db } from '../../config/firebase.js';
 import { canonicalMetadataSchema, type ArtifactKind, type ArtifactProvenance, type ArtifactRecord, type CanonicalMetadata, type DocumentStructureRecord, type ResearchWorkRecord } from './repository.types.js';
 import { buildRepositoryStorageLocation } from './repository-storage-location.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const nowIso = () => new Date().toISOString();
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -139,10 +140,10 @@ export class ResearchRepositoryService {
   }
 
   async linkProjectPaper(projectId: string, paperId: string, workId: string, sourceId?: string, importBatchId?: string): Promise<void> {
-    const membershipRef = this.firestore.collection('projects').doc(projectId).collection('papers').doc(paperId);
+    const membershipRef = papersForProject(projectId, this.firestore).doc(paperId);
     await this.firestore.runTransaction(async (tx) => {
       const [membership, work] = await Promise.all([tx.get(membershipRef), tx.get(this.firestore.collection('researchWorks').doc(workId))]);
-      if (!membership.exists) throw new Error(`Project paper ${projectId}/${paperId} was not found`);
+      if (!membership.exists || membership.data()?.projectId !== projectId) throw new Error(`Project paper ${projectId}/${paperId} was not found`);
       if (!work.exists) throw new Error(`Research Work ${workId} was not found`);
       tx.update(membershipRef, { workId, ...(sourceId ? { sourceId } : {}), ...(importBatchId ? { importBatchId } : {}), updatedAt: nowIso() });
     });

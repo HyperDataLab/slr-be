@@ -1,5 +1,6 @@
 import { db } from '../config/firebase.js';
 
+import { papersForProject } from '../modules/papers/paper-collection.js';
 /**
  * Dev helper: put a project's papers into the state Quality Assessment expects, without running
  * Identification and Study Selection by hand. The first `INCLUDED_COUNT` papers become INCLUDED and
@@ -21,7 +22,7 @@ const main = async () => {
     throw new Error(`Project ${projectId} does not exist`);
   }
 
-  const papers = (await projectRef.collection('papers').orderBy('createdAt').get()).docs;
+  const papers = (await papersForProject(projectRef).orderBy('createdAt').get()).docs;
   if (papers.length === 0) {
     throw new Error('Project has no papers; import some first');
   }

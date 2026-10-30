@@ -7,6 +7,7 @@ import { enqueuePaperAiAnalysis, paperSourceRevision } from './paper-ai-analysis
 import { PaperAiAnalysisService, MAX_INACTIVE_LEASE } from './paper-ai-analysis.service.js';
 import { PAPER_AI_ANALYSIS_COLLECTION } from './paper-ai-analysis.types.js';
 
+import { PAPERS_COLLECTION, papersForProject } from '../papers/paper-collection.js';
 const logger = createLogger('PAPER_AI_ANALYSIS_WORKER');
 const POLL_INTERVAL_MS = 5_000;
 const LEASE_MS = 180_000;
@@ -43,7 +44,7 @@ export class PaperAiAnalysisWorker {
 
   /** Run one queued analysis synchronously for the local emulator corpus seeder. */
   async processPaperOnce(projectId: string, paperId: string): Promise<void> {
-    await this.processDocument(`projects/${projectId}/papers/${paperId}/${PAPER_AI_ANALYSIS_COLLECTION}/current`);
+    await this.processDocument(`${PAPERS_COLLECTION}/${paperId}/${PAPER_AI_ANALYSIS_COLLECTION}/current`, projectId);
   }
 
   private async scan(): Promise<void> {
@@ -75,11 +76,12 @@ export class PaperAiAnalysisWorker {
     }
   }
 
-  private async processDocument(path: string): Promise<void> {
+  private async processDocument(path: string, knownProjectId?: string): Promise<void> {
     const segments = path.split('/');
-    if (segments.length !== 6 || segments[0] !== 'projects' || segments[2] !== 'papers' || segments[4] !== PAPER_AI_ANALYSIS_COLLECTION) return;
-    const projectId = segments[1];
-    const paperId = segments[3];
+    if (segments.length !== 4 || segments[0] !== PAPERS_COLLECTION || segments[2] !== PAPER_AI_ANALYSIS_COLLECTION) return;
+    const paperId = segments[1];
+    const projectId = knownProjectId ?? String((await db.collection(PAPERS_COLLECTION).doc(paperId).get()).data()?.projectId ?? '');
+    if (!projectId) return;
     const ref = db.doc(path);
     const leaseToken = randomUUID();
     const claimed = await db.runTransaction(async (transaction) => {
@@ -109,7 +111,7 @@ export class PaperAiAnalysisWorker {
     if (!claimed) return;
 
     try {
-      const sourcePaper = await db.collection('projects').doc(projectId).collection('papers').doc(paperId).get();
+      const sourcePaper = await papersForProject(db.collection('projects').doc(projectId)).doc(paperId).get();
       if (!sourcePaper.exists) throw new AppError('Paper no longer exists', 404, 'PAPER_NOT_FOUND');
       const currentRevision = paperSourceRevision(sourcePaper.data() ?? {});
       const queued = await ref.get();

@@ -1,5 +1,6 @@
 import type { DocumentReference } from 'firebase-admin/firestore';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const REVIEW_PROCESS_PAPERS = 'reviewProcessPapers';
 
 export interface EligiblePaper {
@@ -13,7 +14,7 @@ export interface EligiblePaper {
  */
 export const listEligiblePapers = async (projectRef: DocumentReference): Promise<EligiblePaper[]> => {
   const [papersSnapshot, processPapersSnapshot] = await Promise.all([
-    projectRef.collection('papers').get(),
+    papersForProject(projectRef).get(),
     projectRef.collection(REVIEW_PROCESS_PAPERS).get(),
   ]);
 
@@ -37,7 +38,7 @@ export const findEligiblePaper = async (
   paperId: string,
 ): Promise<Record<string, unknown> | null> => {
   const [paper, processPaper] = await Promise.all([
-    projectRef.collection('papers').doc(paperId).get(),
+    papersForProject(projectRef).doc(paperId).get(),
     projectRef.collection(REVIEW_PROCESS_PAPERS).doc(paperId).get(),
   ]);
   const data = paper.data();

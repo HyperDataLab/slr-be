@@ -19,6 +19,7 @@ import type {
   QualityStrategyDto,
 } from './quality.types.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const TEMPLATES_COLLECTION = 'qualityTemplates';
 const DEFAULT_STRATEGY_DESCRIPTION = 'Quality Assessment Strategy';
 
@@ -88,7 +89,7 @@ export class QualityStrategyService {
     const projectRef = this.projectRef(projectId);
     await loadOpenProject(projectRef, 'change its criteria');
 
-    const papers = await projectRef.collection('papers').select().get();
+    const papers = await papersForProject(projectRef).select().get();
     const scored = await Promise.all(papers.docs.map((paper) =>
       paper.ref.collection('qualityAssessments').limit(1).get()));
     if (scored.some((snapshot) => !snapshot.empty)) {

@@ -4,6 +4,7 @@ import { buildStandardExtractionTemplate } from '../modules/data-extraction/extr
 import { extractionTemplateVersionRef } from '../modules/data-extraction/extraction.persistence.js';
 import { buildSourceValueId } from '../modules/synthesis/synthesis-ids.js';
 
+import { papersForProject } from '../modules/papers/paper-collection.js';
 const PROJECT_ID = '7T9sjF0mapqW40EN1FHS';
 const DEMO_KEY = 'prisma-2020-walkthrough-v1';
 const COMPLETED = { status: 2, statusText: 'Completed' };
@@ -53,7 +54,7 @@ async function main() {
   }, { merge: true });
 
   for (const paper of papers) {
-    const paperRef = projectRef.collection('papers').doc(paper.id);
+    const paperRef = papersForProject(projectRef).doc(paper.id);
     await paperRef.set({
       id: paper.id,
       projectId: PROJECT_ID,
@@ -131,7 +132,7 @@ async function seedIncludedPaper(projectRef: FirebaseFirestore.DocumentReference
   }));
   const base = { projectId: PROJECT_ID, paperId, templateId: template.templateId, templateVersion: template.version, citation: { title, authors: ['Demo Research Group'], year: 2024 }, version: 1, createdAt: now, updatedAt: now, demoWalkthrough: DEMO_KEY };
   await projectRef.collection('extractionAssignments').doc(paperId).set({ ...base, reviewerIds: REVIEWERS, assignedBy: OWNER, assignedAt: now });
-  const paperRef = projectRef.collection('papers').doc(paperId);
+  const paperRef = papersForProject(projectRef).doc(paperId);
   for (const reviewerId of REVIEWERS) await paperRef.collection('extractionRecords').doc(reviewerId).set({ ...base, id: reviewerId, reviewerId, draftValues: values, values, status: 'SUBMITTED', submittedAt: now });
   await paperRef.collection('extractionRecords').doc('consensus').set({ ...base, id: 'consensus', reviewerIds: REVIEWERS, values, findings: [], status: 'COMPLETED', completedAt: now });
 }

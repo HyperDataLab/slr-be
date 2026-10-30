@@ -17,6 +17,7 @@ import type {
   ExtractionTemplate,
 } from './extraction.types.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 interface PaperStatusRow {
   paperId: string;
   title: string;
@@ -187,7 +188,7 @@ export class ExtractionReportingService {
     const projectRef = db.collection('projects').doc(projectId);
     const [projectSnapshot, paperSnapshot] = await Promise.all([
       projectRef.get(),
-      projectRef.collection('papers').where('status', '==', 'INCLUDED').get(),
+      papersForProject(projectRef).where('status', '==', 'INCLUDED').get(),
     ]);
     const project = extractionData(projectSnapshot.data());
     const phase = extractionData(project.dataExtraction);
@@ -202,7 +203,7 @@ export class ExtractionReportingService {
         : null;
       if (role === 'REVIEWER' && (!assignment || !assignment.reviewerIds.includes(viewerId))) return null;
 
-      const paperRef = projectRef.collection('papers').doc(paperId);
+      const paperRef = papersForProject(projectRef).doc(paperId);
       const reviewerStatuses = assignment
         ? await Promise.all(assignment.reviewerIds.map(async (reviewerId) => {
           const record = await paperRef.collection('extractionRecords').doc(reviewerId).get();
@@ -292,7 +293,7 @@ export class ExtractionReportingService {
     let completedAssignments = 0;
     let totalAssignments = 0;
     for (const assignment of assignments) {
-      const paperRef = projectRef.collection('papers').doc(assignment.paperId);
+      const paperRef = papersForProject(projectRef).doc(assignment.paperId);
       const paperSnapshot = await paperRef.get();
       if (!paperSnapshot.exists || paperSnapshot.data()?.status !== 'INCLUDED') continue;
       for (const reviewerId of assignment.reviewerIds) {
@@ -325,14 +326,14 @@ export class ExtractionReportingService {
 
   async getEditableGrid(projectId: string, viewerId: string, role: string) {
     const projectRef = db.collection('projects').doc(projectId);
-    const paperSnapshot = await projectRef.collection('papers').where('status', '==', 'INCLUDED').get();
+    const paperSnapshot = await papersForProject(projectRef).where('status', '==', 'INCLUDED').get();
     const rows = await Promise.all(paperSnapshot.docs.map(async (paperDocument) => {
       const assignmentSnapshot = await projectRef.collection('extractionAssignments').doc(paperDocument.id).get();
       const assignment = assignmentSnapshot.exists
         ? readExtractionAssignment(projectId, paperDocument.id, assignmentSnapshot.data())
         : null;
       if (!assignment || (role === 'REVIEWER' && !assignment.reviewerIds.includes(viewerId))) return null;
-      const paperRef = projectRef.collection('papers').doc(paperDocument.id);
+      const paperRef = papersForProject(projectRef).doc(paperDocument.id);
       const [templateSnapshot, consensusSnapshot] = await Promise.all([
         extractionTemplateVersionRef(projectRef.collection('extractionTemplates').doc(assignment.templateId), assignment.templateVersion).get(),
         paperRef.collection('extractionRecords').doc('consensus').get(),
@@ -415,10 +416,10 @@ export class ExtractionReportingService {
   async getAuditLogs(projectId: string, viewerId: string, role: string, options: { paperId?: string; fieldId?: string; pageSize: number }) {
     const projectRef = db.collection('projects').doc(projectId);
     const papers = options.paperId
-      ? [await projectRef.collection('papers').doc(options.paperId).get()]
-      : (await projectRef.collection('papers').get()).docs;
+      ? [await papersForProject(projectRef).doc(options.paperId).get()]
+      : (await papersForProject(projectRef).get()).docs;
     const logs = await Promise.all(papers.filter((paper) => paper.exists).map(async (paper) => {
-      const snapshot = await projectRef.collection('papers').doc(paper.id).collection('extractionAuditLogs').get();
+      const snapshot = await papersForProject(projectRef).doc(paper.id).collection('extractionAuditLogs').get();
       return snapshot.docs.map((document) => extractionData(document.data()));
     }));
     const visible = logs.flat().filter((entry) => {
@@ -431,7 +432,7 @@ export class ExtractionReportingService {
 
   async getExportProjection(projectId: string, search?: string): Promise<ExtractionExportProjection> {
     const projectRef = db.collection('projects').doc(projectId);
-    const papers = await projectRef.collection('papers').where('status', '==', 'INCLUDED').get();
+    const papers = await papersForProject(projectRef).where('status', '==', 'INCLUDED').get();
     const normalizedSearch = search?.toLocaleLowerCase();
     const candidates = await Promise.all(papers.docs.map(async (paperDocument): Promise<ExtractionExportItem | null> => {
       const paper = extractionData(await hydratePaper(paperDocument.data()));
@@ -439,7 +440,7 @@ export class ExtractionReportingService {
       const citation = buildExtractionCitation(paper);
       if (normalizedSearch && ![citation.title, citation.doi, citation.authors.map((author) => typeof author === 'string' ? author : author.name).join(' ')]
         .some((value) => String(value || '').toLocaleLowerCase().includes(normalizedSearch))) return null;
-      const paperRef = projectRef.collection('papers').doc(paperId);
+      const paperRef = papersForProject(projectRef).doc(paperId);
       const [assignmentSnapshot, consensusSnapshot] = await Promise.all([
         projectRef.collection('extractionAssignments').doc(paperId).get(),
         paperRef.collection('extractionRecords').doc('consensus').get(),

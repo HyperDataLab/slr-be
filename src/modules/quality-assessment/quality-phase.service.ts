@@ -13,6 +13,7 @@ import {
 import { papersMissingReviewerCoverage, unresolvedPaperIds } from './quality-resolution.js';
 import { QualityStrategyService } from './quality-strategy.service.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const STATUS_TEXT: Record<number, string> = {
   [QA_NOT_STARTED_STATUS]: 'NotStarted',
   [QA_IN_PROGRESS_STATUS]: 'InProgress',
@@ -111,7 +112,7 @@ export class QualityPhaseService {
         .filter((assignment) => assignment.paperId === paperId)
         .map((assignment) => assignment.userId))];
       const snapshots = await Promise.all(assignedReviewerIds.map((reviewerId) =>
-        this.projectRef(projectId).collection('papers').doc(paperId).collection('qualityAssessments').doc(reviewerId).get()));
+        papersForProject(this.projectRef(projectId)).doc(paperId).collection('qualityAssessments').doc(reviewerId).get()));
       const completedReviewerIds = snapshots.flatMap((snapshot, index) => {
         if (!snapshot.exists) return [];
         const data = snapshot.data() ?? {};

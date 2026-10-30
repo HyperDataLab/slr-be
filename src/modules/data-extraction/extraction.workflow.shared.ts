@@ -8,6 +8,7 @@ import {
   readExtractionTemplate,
 } from './extraction.persistence.js';
 import type { ExtractionAssignment, ExtractionField, ExtractionSection, ExtractionTemplate } from './extraction.types.js';
+import { papersForProject } from '../papers/paper-collection.js';
 export type ExtractionData = Record<string, unknown>;
 
 export interface ExtractionFieldContext {
@@ -172,7 +173,7 @@ export async function loadExtractionPaperContext(
   paperId: string,
 ): Promise<LoadedExtractionPaperContext> {
   const projectRef = db.collection('projects').doc(projectId);
-  const paperSnapshot = await projectRef.collection('papers').doc(paperId).get();
+  const paperSnapshot = await papersForProject(projectRef).doc(paperId).get();
   if (!paperSnapshot.exists) throw new NotFoundError('Extraction paper not found');
   const paper = extractionData(await hydratePaper(paperSnapshot.data() ?? {}));
   if (paper.status !== 'INCLUDED') throw new NotFoundError('Extraction paper not found');

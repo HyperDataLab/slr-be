@@ -15,6 +15,7 @@ import { downloadPaperPdf } from '../pdf-processing/pdf-download.js';
 import type { PdfProcessingTicket } from '../pdf-processing/pdf-processing.types.js';
 import { SearchService } from '../search/search.service.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 const logger = createLogger('PAPER_IMPORT');
 
 export interface CrossrefAuthor {
@@ -561,10 +562,9 @@ export class PaperImportService {
       throw new BadRequestError(`No valid papers found in the ${format} file`, 'NO_IMPORTABLE_PAPERS');
     }
 
-    const existingSnapshot = await db
+    const existingSnapshot = await papersForProject(db
       .collection('projects')
-      .doc(projectId)
-      .collection('papers')
+      .doc(projectId))
       .get();
     const seenPapers = (await hydratePapers(existingSnapshot.docs.map((doc) => ({
       ...(doc.data() as Paper),
@@ -849,7 +849,7 @@ export class PaperImportService {
 
       const importedDois = new Set<string>();
       if (projectId) {
-        const papers = await db.collection('projects').doc(projectId).collection('papers').get();
+        const papers = await papersForProject(db.collection('projects').doc(projectId)).get();
         for (const paper of await hydratePapers(papers.docs.map((doc) => doc.data() as Paper))) {
           const doi = deduplicationService.normalizeDoi(paper.doi);
           if (doi) importedDois.add(doi);
@@ -879,7 +879,7 @@ export class PaperImportService {
 
     if (projectId) {
       const normalizedDoi = normalizeDoiInput(work.DOI || doi);
-      const papers = await db.collection('projects').doc(projectId).collection('papers').get();
+      const papers = await papersForProject(db.collection('projects').doc(projectId)).get();
       isImported = (await hydratePapers(papers.docs.map((doc) => doc.data() as Paper)))
         .some((paper) => deduplicationService.normalizeDoi(paper.doi) === normalizedDoi);
     }

@@ -52,6 +52,7 @@ export function isPaperPoolVisible(paper: Pick<Paper, 'status' | 'isDuplicate'>)
 }
 import { PaginatedResult } from '../../shared/types/common.types.js';
 
+import { papersForProject } from './paper-collection.js';
 export class PapersService {
   private deduplicationService = new DeduplicationService();
 
@@ -108,7 +109,7 @@ export class PapersService {
       throw new BadRequestError('Exactly two project contributors are required', 'TWO_REVIEWERS_REQUIRED');
     }
 
-    const papersRef = projectRef.collection('papers');
+    const papersRef = papersForProject(projectRef);
     const assignmentsRef = projectRef.collection('reviewProcessPapers');
     const [paperSnapshots, memberSnapshots, userSnapshots, assignmentSnapshots] = await Promise.all([
       Promise.all(paperIds.map((paperId) => papersRef.doc(paperId).get())),
@@ -226,7 +227,7 @@ export class PapersService {
     pdfFile?: { buffer: Buffer; originalName: string; size: number; grobidExtracted?: boolean; provisionalTitle?: boolean },
     directPdfAsset?: DirectPdfAssetInput,
   ): Promise<Paper> {
-    const papersRef = db.collection('projects').doc(projectId).collection('papers');
+    const papersRef = papersForProject(db.collection('projects').doc(projectId));
     const paperDoc = data.paperId ? papersRef.doc(data.paperId) : papersRef.doc();
     if (data.paperId) {
       const existing = await paperDoc.get();
@@ -369,7 +370,7 @@ export class PapersService {
     const now = new Date().toISOString();
 
     const batch = db.batch();
-    const papersRef = projectRef.collection('papers');
+    const papersRef = papersForProject(projectRef);
     const paperRefs = papersList.map(() => papersRef.doc());
     const linkedPaperIds = Array.from(new Set([
       ...paperRefs.map((paperRef) => paperRef.id),
@@ -459,10 +460,9 @@ export class PapersService {
     projectId: string,
     options: { status?: PaperStatus; limit?: number; cursor?: string }
   ): Promise<PaginatedResult<Paper>> {
-    let query: Query = db
+    let query: Query = papersForProject(db
       .collection('projects')
-      .doc(projectId)
-      .collection('papers')
+      .doc(projectId))
       .orderBy('createdAt', 'desc');
 
     if (options.status) {
@@ -473,10 +473,9 @@ export class PapersService {
     query = query.limit(pageSize + 1);
 
     if (options.cursor) {
-      const cursorDoc = await db
+      const cursorDoc = await papersForProject(db
         .collection('projects')
-        .doc(projectId)
-        .collection('papers')
+        .doc(projectId))
         .doc(options.cursor)
         .get();
 
@@ -514,10 +513,9 @@ export class PapersService {
     pageNumber?: number;
     pageSize?: number;
   }) {
-    const snapshot = await db
+    const snapshot = await papersForProject(db
       .collection('projects')
-      .doc(projectId)
-      .collection('papers')
+      .doc(projectId))
       .orderBy('createdAt', 'desc')
       .get();
 
@@ -607,10 +605,9 @@ export class PapersService {
   }
 
   async getPaper(projectId: string, paperId: string): Promise<Paper> {
-    const doc = await db
+    const doc = await papersForProject(db
       .collection('projects')
-      .doc(projectId)
-      .collection('papers')
+      .doc(projectId))
       .doc(paperId)
       .get();
 
@@ -637,10 +634,9 @@ export class PapersService {
   }
 
   async updatePaperStatus(projectId: string, paperId: string, status: PaperStatus): Promise<void> {
-    const paperRef = db
+    const paperRef = papersForProject(db
       .collection('projects')
-      .doc(projectId)
-      .collection('papers')
+      .doc(projectId))
       .doc(paperId);
 
     const doc = await paperRef.get();
@@ -662,10 +658,9 @@ export class PapersService {
     fileSize: number,
     extracted?: ParsedGrobidHeader | null,
   ): Promise<Paper> {
-    const paperRef = db
+    const paperRef = papersForProject(db
       .collection('projects')
-      .doc(projectId)
-      .collection('papers')
+      .doc(projectId))
       .doc(paperId);
 
     const doc = await paperRef.get();
@@ -735,10 +730,9 @@ export class PapersService {
     directAsset: DirectPdfAssetInput,
     extracted?: ParsedGrobidHeader | null,
   ): Promise<Paper> {
-    const paperRef = db
+    const paperRef = papersForProject(db
       .collection('projects')
-      .doc(projectId)
-      .collection('papers')
+      .doc(projectId))
       .doc(paperId);
 
     const doc = await paperRef.get();
@@ -824,7 +818,7 @@ export class PapersService {
 
   async deletePaper(projectId: string, paperId: string): Promise<void> {
     const projectRef = db.collection('projects').doc(projectId);
-    const paperRef = projectRef.collection('papers').doc(paperId);
+    const paperRef = papersForProject(projectRef).doc(paperId);
 
     const doc = await paperRef.get();
     if (!doc.exists) {

@@ -13,6 +13,7 @@ import { ReviewProcessesService } from '../review-processes/review-processes.ser
 import { z } from 'zod';
 import { validate } from '../../middleware/validation.middleware.js';
 
+import { papersForProject } from '../papers/paper-collection.js';
 export { stripPhaseProcessPrefix };
 
 const IN_PROGRESS = { status: 1, statusText: 'InProgress' } as const;
@@ -47,7 +48,7 @@ const hasIdentificationWork = async (projectId: string): Promise<boolean> => {
   const projectRef = db.collection('projects').doc(projectId);
   const [searchesSnapshot, papersSnapshot] = await Promise.all([
     projectRef.collection('searchExecutions').limit(1).get(),
-    projectRef.collection('papers').limit(1).get(),
+    papersForProject(projectRef).limit(1).get(),
   ]);
   return !searchesSnapshot.empty || !papersSnapshot.empty;
 };
@@ -225,7 +226,7 @@ const deleteSearchExecution = async (req: Request, res: Response, next: NextFunc
     const paperIdsToDelete = new Set<string>();
 
     for (const batchSnapshot of batchesSnapshot.docs) {
-      const importedPapers = await projectRef.collection('papers')
+      const importedPapers = await papersForProject(projectRef)
         .where('importBatchId', '==', batchSnapshot.id)
         .get();
       for (const paperSnapshot of importedPapers.docs) {
@@ -234,7 +235,7 @@ const deleteSearchExecution = async (req: Request, res: Response, next: NextFunc
     }
 
     for (const paperId of paperIdsToDelete) {
-      const paperRef = projectRef.collection('papers').doc(paperId);
+      const paperRef = papersForProject(projectRef).doc(paperId);
       await papersService.deletePaper(req.params.projectId, paperId);
       await db.recursiveDelete(paperRef);
     }
@@ -292,7 +293,7 @@ const getIdentificationStatistics = async (req: Request, res: Response, next: Ne
     const projectRef = db.collection('projects').doc(req.params.projectId);
     const [batchesSnapshot, papersSnapshot, assignmentsSnapshot] = await Promise.all([
       projectRef.collection('importBatches').get(),
-      projectRef.collection('papers').get(),
+      papersForProject(projectRef).get(),
       projectRef.collection('reviewProcessPapers').get(),
     ]);
 
@@ -340,7 +341,7 @@ const listImportBatchPapers = async (req: Request, res: Response, next: NextFunc
     const batchRef = projectRef.collection('importBatches').doc(req.params.batchId);
     const [batchSnapshot, papersSnapshot] = await Promise.all([
       batchRef.get(),
-      projectRef.collection('papers').where('importBatchId', '==', req.params.batchId).get(),
+      papersForProject(projectRef).where('importBatchId', '==', req.params.batchId).get(),
     ]);
     const rawPaperIds: unknown = batchSnapshot.data()?.paperIds;
     const paperIds = Array.isArray(rawPaperIds)
@@ -350,7 +351,7 @@ const listImportBatchPapers = async (req: Request, res: Response, next: NextFunc
     for (let index = 0; index < paperIds.length; index += 25) {
       linkedPaperSnapshots.push(...await Promise.all(
         paperIds.slice(index, index + 25)
-          .map((paperId) => projectRef.collection('papers').doc(paperId).get()),
+          .map((paperId) => papersForProject(projectRef).doc(paperId).get()),
       ));
     }
     const paperRecords = new Map<string, Paper>();
@@ -394,7 +395,7 @@ const deleteImportBatch = async (req: Request, res: Response, next: NextFunction
       throw new NotFoundError('Import batch not found', 'IMPORT_BATCH_NOT_FOUND');
     }
 
-    const importedPapers = await projectRef.collection('papers')
+    const importedPapers = await papersForProject(projectRef)
       .where('importBatchId', '==', req.params.batchId)
       .get();
     for (const paperSnapshot of importedPapers.docs) {
@@ -419,7 +420,7 @@ const listReadyPapers = async (req: Request, res: Response, next: NextFunction) 
     const searchSourceId = String(req.query.searchSourceId || '').trim();
     const projectRef = db.collection('projects').doc(req.params.projectId);
     const [papersSnapshot, assignmentsSnapshot] = await Promise.all([
-      projectRef.collection('papers').get(),
+      papersForProject(projectRef).get(),
       projectRef.collection('reviewProcessPapers').get(),
     ]);
     const assignedPaperIds = new Set(assignmentsSnapshot.docs.map((doc) => {
@@ -494,7 +495,7 @@ const listSnapshotPapers = async (req: Request, res: Response, next: NextFunctio
     const searchSourceId = String(req.query.searchSourceId || '').trim();
     const projectRef = db.collection('projects').doc(req.params.projectId);
     const [papersSnapshot, assignmentsSnapshot] = await Promise.all([
-      projectRef.collection('papers').get(),
+      papersForProject(projectRef).get(),
       projectRef.collection('reviewProcessPapers').get(),
     ]);
     const snapshotPaperIds = new Set(assignmentsSnapshot.docs.map((doc) => {
