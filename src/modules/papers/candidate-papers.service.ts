@@ -21,6 +21,7 @@ import { mapCrossrefWorkToPaper, PaperImportService } from '../paper-import/pape
 import { researchRepository } from '../research-repository/research-repository.service.js';
 import { createLogger } from '../../config/logger.js';
 import { enqueuePaperAiAnalysis } from '../paper-ai-analysis/paper-ai-analysis.queue.js';
+import { enqueuePaperReferenceExtraction, referenceExtractionJobRef, toPaperReferenceExtractionJobStatus, type PaperReferenceExtractionJob, type PaperReferenceExtractionJobStatus } from './paper-reference-extraction.jobs.js';
 
 import { papersForProject } from './paper-collection.js';
 const logger = createLogger('CANDIDATE_PAPERS');
@@ -225,14 +226,51 @@ export class CandidatePapersService {
    * Reads the reference list of the paper's PDF with GROBID and stores each reference as a candidate.
    * References found earlier are left as they are, so a decision made on them is never reset.
    */
+  async startReferenceExtraction(paperId: string, user: AuthenticatedUser) {
+    const { projectId, doc } = await findPaperById(paperId);
+    await requireContributor(projectId, user);
+    const paper = doc.data() as Paper;
+    if (!paper.pdf?.storagePath) {
+      throw new ConflictError('Upload the full text of this paper before extracting its references', 'PAPER_PDF_REQUIRED');
+    }
+    return enqueuePaperReferenceExtraction(paperId, projectId);
+  }
+
+  async getReferenceExtractionJob(paperId: string, jobId: string, user: AuthenticatedUser): Promise<PaperReferenceExtractionJobStatus> {
+    const { projectId } = await findPaperById(paperId);
+    await requireMember(projectId, user);
+    const snapshot = await referenceExtractionJobRef(paperId).get();
+    const job = snapshot.data() as PaperReferenceExtractionJob | undefined;
+    if (!job || job.jobId !== jobId || job.projectId !== projectId) {
+      throw new NotFoundError('Reference extraction job not found', 'REFERENCE_EXTRACTION_JOB_NOT_FOUND');
+    }
+    return toPaperReferenceExtractionJobStatus(job);
+  }
+
+  /** Called only by the background worker after the request has returned 202. */
+  async processReferenceExtraction(paperId: string) {
+    const { projectId, paper } = await this.findPaperLocation(paperId);
+    if (!paper.pdf?.storagePath) {
+      throw new ConflictError('Upload the full text of this paper before extracting its references', 'PAPER_PDF_REQUIRED');
+    }
+    return this.persistExtractedReferences(paperId, projectId, paper);
+  }
+
+  /** Retained as the synchronous domain operation for internal callers. */
   async extractReferences(paperId: string, user: AuthenticatedUser) {
     const { projectId, paper } = await this.findPaperLocation(paperId);
     await requireContributor(projectId, user);
-
     const pdfId = paper.pdf?.storagePath;
     if (!pdfId) {
       throw new ConflictError('Upload the full text of this paper before extracting its references', 'PAPER_PDF_REQUIRED');
     }
+
+    return this.persistExtractedReferences(paperId, projectId, paper);
+  }
+
+  private async persistExtractedReferences(paperId: string, projectId: string, paper: Paper) {
+    const pdfId = paper.pdf?.storagePath;
+    if (!pdfId) throw new ConflictError('Upload the full text of this paper before extracting its references', 'PAPER_PDF_REQUIRED');
     const references = await this.readReferences(pdfId, paper.pdf?.deliveryType || 'upload');
 
     const paperRef = papersForProject(db.collection('projects').doc(projectId)).doc(paperId);

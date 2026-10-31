@@ -117,10 +117,118 @@ export const openApiDocument: OpenAPIV3.Document = {
           retryToken: { type: 'string', nullable: true },
         },
       },
+      PaperReferenceExtractionJob: {
+        type: 'object',
+        required: ['jobId', 'paperId', 'projectId', 'status', 'createdAt', 'updatedAt'],
+        properties: {
+          jobId: { type: 'string' },
+          paperId: { type: 'string' },
+          projectId: { type: 'string' },
+          status: { type: 'string', enum: ['QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED'] },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+          startedAt: { type: 'string', format: 'date-time', nullable: true },
+          completedAt: { type: 'string', format: 'date-time', nullable: true },
+          found: { type: 'integer', nullable: true },
+          added: { type: 'integer', nullable: true },
+          error: {
+            type: 'object',
+            nullable: true,
+            properties: { code: { type: 'string' }, message: { type: 'string' } },
+          },
+        },
+      },
     },
   },
   paths: {
     ...generatedDocument.paths,
+    '/papers/{paperId}/extract-references': {
+      post: {
+        tags: ['Papers & Full Text'],
+        summary: 'Queue snowballing reference extraction',
+        description: 'Queues GROBID reference extraction and returns immediately. Open the authenticated eventsUrl with fetch streaming to receive QUEUED, PROCESSING, COMPLETED, or FAILED status events.',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'paperId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          '202': {
+            description: 'Reference extraction queued or an existing active job returned',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    isSuccess: { type: 'boolean' },
+                    message: { type: 'string' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        jobId: { type: 'string' },
+                        status: { type: 'string', enum: ['QUEUED', 'PROCESSING'] },
+                        eventsUrl: { type: 'string' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+          '403': { description: 'User cannot extract references in this project' },
+          '404': { description: 'Paper not found' },
+          '409': { description: 'Paper has no uploaded PDF' },
+        },
+      },
+    },
+    '/papers/{paperId}/extract-references/{jobId}': {
+      get: {
+        tags: ['Papers & Full Text'],
+        summary: 'Get snowballing reference extraction status',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'paperId', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'jobId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: {
+          '200': {
+            description: 'Current extraction job status',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    isSuccess: { type: 'boolean' },
+                    data: { $ref: '#/components/schemas/PaperReferenceExtractionJob' },
+                  },
+                },
+              },
+            },
+          },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+          '403': { description: 'User is not a member of this project' },
+          '404': { description: 'Paper or job not found' },
+        },
+      },
+    },
+    '/papers/{paperId}/extract-references/{jobId}/events': {
+      get: {
+        tags: ['Papers & Full Text'],
+        summary: 'Stream snowballing reference extraction status',
+        description: 'Authenticated Server-Sent Events stream. Each status event carries the latest job state; the stream closes after COMPLETED or FAILED. Send the Firebase ID token in the Authorization header using fetch streaming.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'paperId', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'jobId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: {
+          '200': { description: 'Status event stream', content: { 'text/event-stream': { schema: { type: 'string' } } } },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+          '403': { description: 'User is not a member of this project' },
+          '404': { description: 'Paper or job not found' },
+        },
+      },
+    },
     '/projects/from-osf-file': {
       post: {
         tags: ['Projects & Members'],

@@ -570,6 +570,96 @@
         }
       }
     },
+    "/admin/paper-assets/repository": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /admin/paper-assets/repository",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/admin/paper-assets/repository/{workId}/analysis": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /admin/paper-assets/repository/{workId}/analysis",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/admin/paper-assets/repository/{workId}/details": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /admin/paper-assets/repository/{workId}/details",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/admin/repository-api-clients": {
       "get": {
         "tags": [
@@ -2114,6 +2204,66 @@
           "Papers & Full Text"
         ],
         "summary": "POST /candidate-papers/{paperId}/extract-references",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/candidate-papers/{paperId}/extract-references/{jobId}": {
+      "get": {
+        "tags": [
+          "Papers & Full Text"
+        ],
+        "summary": "GET /candidate-papers/{paperId}/extract-references/{jobId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/candidate-papers/{paperId}/extract-references/{jobId}/events": {
+      "get": {
+        "tags": [
+          "Papers & Full Text"
+        ],
+        "summary": "GET /candidate-papers/{paperId}/extract-references/{jobId}/events",
         "security": [
           {
             "bearerAuth": []
@@ -4584,6 +4734,66 @@
           "Papers & Full Text"
         ],
         "summary": "POST /papers/{paperId}/extract-references",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/papers/{paperId}/extract-references/{jobId}": {
+      "get": {
+        "tags": [
+          "Papers & Full Text"
+        ],
+        "summary": "GET /papers/{paperId}/extract-references/{jobId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/papers/{paperId}/extract-references/{jobId}/events": {
+      "get": {
+        "tags": [
+          "Papers & Full Text"
+        ],
+        "summary": "GET /papers/{paperId}/extract-references/{jobId}/events",
         "security": [
           {
             "bearerAuth": []
