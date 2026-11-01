@@ -36,6 +36,8 @@ const metadataSchema: OpenAPIV3.SchemaObject = {
     abstract: { type: 'string' },
     authors: { type: 'array', items: { oneOf: [{ type: 'string' }, { type: 'object', required: ['name'], properties: { name: { type: 'string' }, affiliation: { type: 'string' }, orcid: { type: 'string' } } }] } },
     doi: { type: 'string' }, normalizedDoi: { type: 'string' }, openAlexId: { type: 'string' },
+    isOpenAccess: { type: 'boolean', description: 'OpenAlex open_access.is_oa value. Missing when OpenAlex could not confirm the status.' },
+    openAccessUrl: { type: 'string', description: 'Preferred OpenAlex open-access landing page or PDF URL.' },
     externalIdentifiers: { type: 'object', additionalProperties: { type: 'string' } },
     publicationYear: { type: 'integer' }, publicationDate: { type: 'string' }, venue: { type: 'string' }, journal: { type: 'string' },
     journalIssn: { type: 'string' }, volume: { type: 'string' }, issue: { type: 'string' }, pages: { type: 'string' },

@@ -5,6 +5,7 @@ import { assertUploadablePdf } from '../grobid/pdf-validation.js';
 import { researchWorkFolder, researchWorkProcessingFolder } from '../papers/paper-storage-paths.js';
 import { researchRepository, normalizeDoi } from '../research-repository/research-repository.service.js';
 import type { ArtifactRecord } from '../research-repository/repository.types.js';
+import { taxonomyLabelsFromProvenance } from '../research-repository/taxonomy-labels.js';
 import { fullTextMappingSchema, newPaperMetadataSchema, paperFetcherAnalysisSchema } from '../paper-analysis/paper-analysis.schemas.js';
 import { resolveAnalysisSchemaVersion } from '../paper-analysis/analysis-schema-registry.js';
 import type { AnalysisUploadFile, PaperAnalysisRun } from '../paper-analysis/paper-analysis.service.js';
@@ -59,6 +60,11 @@ export class RepositoryImportService {
       throw new BadRequestError(`Metadata is invalid: ${metadataResult.error.issues.map((issue) => issue.path.join('.')).join(', ')}`, 'INVALID_PAPER_METADATA');
     }
     const metadata = metadataResult.data;
+    const classification = metadata.classification ? {
+      ...metadata.classification,
+      taxonomyLabels: metadata.classification.taxonomyLabels
+        || taxonomyLabelsFromProvenance(metadata.classificationProvenance, metadata.classification.primaryTopicId),
+    } : undefined;
 
     let parsedAnalysis: ReturnType<typeof paperFetcherAnalysisSchema.parse> | undefined;
     if (input.analysisFile) {
@@ -119,7 +125,14 @@ export class RepositoryImportService {
       tx.create(idempotencyRef, { clientId: input.clientId, importId, runId, requestHash, status: 'RECEIVING', createdAt: nowIso(), updatedAt: nowIso() });
       return { ready: false as const };
     });
-    if (prior.ready) return { ...prior.result, idempotentReplay: true };
+    if (prior.ready) {
+      // An older importer version accepted taxonomy in the payload but failed to
+      // persist it. Replayed requests can safely fill missing hierarchy levels.
+      if (classification && prior.result.workId) {
+        await researchRepository.mergeWorkClassification(prior.result.workId, classification);
+      }
+      return { ...prior.result, idempotentReplay: true };
+    }
 
     let resolvedWorkId: string | undefined;
     let runRef: FirebaseFirestore.DocumentReference | undefined;
@@ -155,8 +168,11 @@ export class RepositoryImportService {
           language: metadata.language,
           publicationType: metadata.publicationType,
           keywords,
+          isOpenAccess: metadata.isOpenAccess,
+          openAccessUrl: metadata.openAccessUrl,
           externalIdentifiers: metadata.externalIdentifiers,
         },
+        classification,
         identifier: { doi, openAlexId: metadata.openAlexId, external: metadata.externalIdentifiers },
         source: { provider: sourceProvider, externalId: sourceId, sourceUrl: metadata.sourceUrl, originalMetadata: metadata, priority: metadata.sourcePriority ?? 10 },
       });
@@ -169,6 +185,9 @@ export class RepositoryImportService {
       const existingWorkDoi = normalizeDoi(workSnapshot.data()?.identifiers?.doi || workSnapshot.data()?.canonicalMetadata?.doi);
       if (input.workId && doi && existingWorkDoi && doi !== existingWorkDoi) {
         throw new ConflictError('Request DOI does not match the target Work', 'DOI_MISMATCH');
+      }
+      if (input.workId && classification) {
+        await researchRepository.mergeWorkClassification(work.workId, classification);
       }
       await idempotencyRef.update({ workId: work.workId, updatedAt: nowIso() });
 

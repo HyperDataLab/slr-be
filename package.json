@@ -13,6 +13,7 @@
     "emulators": "node scripts/start-emulators.js",
     "seed": "tsx src/scripts/seed.ts",
     "seed:ui-demo": "tsx src/scripts/seed-slr-artifacts-demo.ts rich",
+    "seed:phase-b-steps": "tsx src/scripts/seed-phase-b-steps.ts",
     "seed:prisma-demo": "tsx src/scripts/seed-prisma-demo.ts",
     "seed:synthesis-ready": "tsx src/scripts/seed-synthesis-ready.ts",
     "seed:quick-login-full": "tsx src/scripts/seed-quick-login-full.ts",

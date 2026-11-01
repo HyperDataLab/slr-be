@@ -216,4 +216,21 @@ router.get('/repository/:workId/details', async (req: Request, res: Response, ne
     return next(error);
   }
 });
+
+router.post('/repository/:workId/enrich-metadata', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const workId = req.params.workId;
+    const client = await createGlobalAdminRepositoryClient(workId);
+    const before = await repositoryApiService.getWork(workId, client);
+    const after = await repositoryApiService.getWorkDetails(workId, client, { forceEnrichment: true });
+    const metadataFields = Object.keys(after.canonicalMetadata) as Array<keyof typeof after.canonicalMetadata>;
+    const updatedFields = metadataFields.filter((field) =>
+      JSON.stringify(before.canonicalMetadata[field]) !== JSON.stringify(after.canonicalMetadata[field]),
+    );
+
+    return send(res, { workId, updatedFields });
+  } catch (error) {
+    return next(error);
+  }
+});
 export default router;

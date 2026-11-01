@@ -28,6 +28,7 @@ export const workSearchQuerySchema = z.object({
   hasFullText: booleanQuery,
   hasAnalysis: booleanQuery,
   hasClassification: booleanQuery,
+  openAccessOnly: booleanQuery,
   needsFetcherProcessing: booleanQuery,
   limit: z.coerce.number().int().min(1).max(100).default(25),
   cursor: z.string().max(512).optional(),

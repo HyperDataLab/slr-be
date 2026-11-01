@@ -2,14 +2,17 @@ import { Router } from 'express';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { requireAuth } from '../../middleware/auth.middleware.js';
+import { requireGlobalAdmin } from '../../middleware/global-admin.middleware.js';
 import { upload } from '../../middleware/upload.middleware.js';
-import { BadRequestError, ForbiddenError } from '../../shared/errors/app-error.js';
+import { AppError, BadRequestError, ForbiddenError } from '../../shared/errors/app-error.js';
 import type { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { db } from '../../config/firebase.js';
+import { createLogger } from '../../config/logger.js';
 import { uploadToCloudinary } from '../../config/cloudinary.js';
 import { researchRepository, normalizeDoi } from '../research-repository/research-repository.service.js';
 import { assertUploadablePdf } from '../grobid/pdf-validation.js';
 import { researchWorkFolder } from '../papers/paper-storage-paths.js';
+import { paperArtifactDeliveryUrl } from '../papers/paper-assets.js';
 import { repositoryApiService } from '../repository-api/repository-api.service.js';
 import { buildArtifactManifest } from '../repository-api/repository-api.manifest.js';
 import type { RepositoryApiClient } from '../repository-api/repository-api.auth.js';
@@ -19,6 +22,7 @@ import { taxonomyQuerySchema } from '../picoc-wizard/openalex-taxonomy.schemas.j
 import { workSearchQuerySchema } from '../repository-api/repository-api.schemas.js';
 
 const router = Router();
+const logger = createLogger('SHARED_REPOSITORY');
 const taxonomyService = new CachedOpenAlexTaxonomyService(new OpenAlexTaxonomyService());
 const canonicalId = z.string().regex(/^https:\/\/openalex\.org\/(?:domains\/[1-4]|fields\/\d+|subfields\/\d+|T\d+)$/);
 const classificationSchema = z.object({
@@ -115,11 +119,16 @@ router.post('/works/upload', upload.single('file'), async (req: AuthenticatedReq
         provenance: { producer: { type: 'USER_UPLOAD', name: 'SLR Shared Repository', version: null, model: null, promptVersions: null }, parserVersion: null },
       });
     }
+    try {
+      await repositoryApiService.getWorkDetails(work.workId, clientForUser());
+    } catch (error) {
+      logger.warn({ workId: work.workId, err: error instanceof Error ? error.message : String(error) }, 'OpenAlex metadata enrichment failed after shared repository upload');
+    }
     return res.status(201).json({ isSuccess: true, data: { workId: work.workId, title, doi: doi || null, artifactId, kind }, errors: null });
   } catch (error) { return next(error); }
 });
 
-router.patch('/works/:workId/classification', async (req, res, next) => {
+router.patch('/works/:workId/classification', requireGlobalAdmin, async (req, res, next) => {
   const parsed = classificationSchema.safeParse(req.body);
   if (!parsed.success) return next(new BadRequestError('Classification must use canonical OpenAlex IDs', 'INVALID_CLASSIFICATION'));
   try {
@@ -141,6 +150,81 @@ router.get('/works/:workId', async (req, res, next) => {
   try {
     const work = await repositoryApiService.getWorkDetails(req.params.workId, clientForUser());
     return res.json({ isSuccess: true, data: { workId: req.params.workId, metadata: work.canonicalMetadata, classification: work.classification, availability: work.contentAvailability }, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/works/:workId/details', async (req, res, next) => {
+  try {
+    const workId = req.params.workId;
+    const client = clientForUser();
+    const work = await repositoryApiService.getWorkDetails(workId, client);
+    const [metadataSources, artifacts] = await Promise.all([
+      repositoryApiService.getWorkMetadataSources(workId, client),
+      repositoryApiService.getWorkArtifacts(workId, client, undefined, 100),
+    ]);
+    const artifactById = new Map(artifacts.map((artifact) => [artifact.artifactId, artifact]));
+    const pdf = work.currentArtifactIds?.sourcePdf ? artifactById.get(work.currentArtifactIds.sourcePdf) : undefined;
+    const markdown = work.currentArtifactIds?.fullTextMarkdown ? artifactById.get(work.currentArtifactIds.fullTextMarkdown) : undefined;
+    const readyPdf = pdf?.status === 'READY' ? pdf : undefined;
+    const readyMarkdown = markdown?.status === 'READY' ? markdown : undefined;
+    const fileName = (artifact: NonNullable<typeof readyPdf>, fallback: string) => {
+      const stored = artifact.publicId.split('/').pop()?.split('?')[0];
+      return stored && stored.includes('.') ? stored : fallback;
+    };
+    const pdfFileName = readyPdf ? fileName(readyPdf, 'paper.pdf') : undefined;
+    const markdownFileName = readyMarkdown ? fileName(readyMarkdown, 'full-text.md') : undefined;
+
+    return res.json({ isSuccess: true, data: {
+      workId,
+      metadata: work.canonicalMetadata,
+      identifiers: work.identifiers,
+      classification: work.classification,
+      metadataProvenance: work.metadataProvenance,
+      metadataEnrichmentAttemptedAt: work.metadataEnrichmentAttemptedAt || null,
+      metadataSources: metadataSources.map(({ provider, externalId, sourceUrl, retrievedAt }) => ({ provider, externalId, sourceUrl, retrievedAt })),
+      contentAvailability: work.contentAvailability,
+      createdAt: work.createdAt,
+      updatedAt: work.updatedAt,
+      assets: {
+        pdfUrl: readyPdf ? paperArtifactDeliveryUrl({ publicId: readyPdf.publicId, deliveryType: readyPdf.deliveryType, fileName: pdfFileName! }) : undefined,
+        pdfFileName,
+        pdfSizeBytes: readyPdf?.sizeBytes || undefined,
+        markdownUrl: readyMarkdown ? paperArtifactDeliveryUrl({ publicId: readyMarkdown.publicId, deliveryType: readyMarkdown.deliveryType, fileName: markdownFileName! }) : undefined,
+        markdownFileName,
+        markdownSizeBytes: readyMarkdown?.sizeBytes || undefined,
+      },
+    }, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/works/:workId/analysis', async (req, res, next) => {
+  try {
+    const workId = req.params.workId;
+    const client = clientForUser();
+    const runs = await repositoryApiService.getAnalysisRuns(workId, client, 100);
+    const run = runs.find((candidate) => candidate.recommended && candidate.artifacts.analysisJson)
+      ?? runs.find((candidate) => candidate.artifacts.analysisJson);
+    const artifactId = run?.artifacts.analysisJson?.artifactId;
+    if (!run || !artifactId) return res.json({ isSuccess: true, data: null, errors: null });
+
+    const file = await repositoryApiService.downloadWorkArtifact(workId, artifactId, client);
+    const maxBytes = 10 * 1024 * 1024;
+    if (file.contentLength && file.contentLength > maxBytes) throw new AppError('Analysis JSON exceeds the supported size limit', 413, 'ANALYSIS_TOO_LARGE');
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    for await (const chunk of file.stream as AsyncIterable<Buffer | string>) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buffer.byteLength;
+      if (totalBytes > maxBytes) throw new AppError('Analysis JSON exceeds the supported size limit', 413, 'ANALYSIS_TOO_LARGE');
+      chunks.push(buffer);
+    }
+    let analysis: unknown;
+    try { analysis = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+    catch { throw new AppError('Stored analysis artifact is not valid JSON', 502, 'INVALID_STORED_ANALYSIS'); }
+    return res.json({ isSuccess: true, data: {
+      run: { runId: run.runId, schemaVersion: run.schemaVersion, reviewStatus: run.reviewStatus, provenance: run.provenance, createdAt: run.createdAt, completedAt: run.completedAt || null },
+      analysis,
+    }, errors: null });
   } catch (error) { return next(error); }
 });
 

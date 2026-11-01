@@ -660,6 +660,36 @@
         }
       }
     },
+    "/admin/paper-assets/repository/{workId}/enrich-metadata": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "POST /admin/paper-assets/repository/{workId}/enrich-metadata",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/admin/repository-api-clients": {
       "get": {
         "tags": [
@@ -12685,6 +12715,15 @@
             }
           },
           {
+            "name": "openAccessOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only include works OpenAlex confirms as open access; records with unknown status are checked from DOI or an exact title match."
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -13579,7 +13618,7 @@
                   },
                   "metadata": {
                     "type": "string",
-                    "description": "JSON string containing title, abstract, authors, publication fields, sourceUrl, sourceProvider, and external identifiers."
+                    "description": "JSON string containing title, abstract, authors, publication fields, canonical OpenAlex classification IDs (topic, subfield, field, domain), isOpenAccess/openAccessUrl, sourceUrl, sourceProvider, and external identifiers."
                   },
                   "pdf": {
                     "type": "string",
@@ -14355,6 +14394,36 @@
         }
       }
     },
+    "/repository/works/{workId}/analysis": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /repository/works/{workId}/analysis",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/repository/works/{workId}/artifacts": {
       "get": {
         "tags": [
@@ -14421,6 +14490,36 @@
           "System"
         ],
         "summary": "PATCH /repository/works/{workId}/classification",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/repository/works/{workId}/details": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /repository/works/{workId}/details",
         "security": [
           {
             "bearerAuth": []

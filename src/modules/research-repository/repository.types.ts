@@ -14,6 +14,8 @@ export const canonicalMetadataSchema = z.object({
   doi: z.string().optional(),
   normalizedDoi: z.string().optional(),
   openAlexId: z.string().optional(),
+  isOpenAccess: z.boolean().optional(),
+  openAccessUrl: z.string().optional(),
   externalIdentifiers: z.record(z.string(), z.string()).default({}),
   publicationYear: z.number().int().optional(),
   publicationDate: z.string().optional(),
@@ -37,7 +39,7 @@ export interface ResearchWorkRecord {
   schemaVersion: 2;
   canonicalMetadata: CanonicalMetadata;
   identifiers: { doi?: string; openAlexId?: string; external: Record<string, string>; aliases: string[] };
-  classification: { primaryTopicId?: string; topicIds: string[]; subfieldIds: string[]; fieldIds: string[]; domainIds: string[]; taxonomyVersion?: string };
+  classification: { primaryTopicId?: string; topicIds: string[]; subfieldIds: string[]; fieldIds: string[]; domainIds: string[]; taxonomyVersion?: string; taxonomyLabels?: { domain?: string; field?: string; subfield?: string; topic?: string } };
   /** Immutable Cloudinary namespace snapshot. Metadata changes do not move existing files. */
   storageLocation: string;
   currentArtifactIds: { sourcePdf?: string; metadataSnapshot?: string; fullTextMarkdown?: string; grobidTei?: string; structuredSections?: string; references?: string; tables?: string; figures?: string };
@@ -46,6 +48,9 @@ export interface ResearchWorkRecord {
   metadataProvenance: { source: string; sourcePriority: number; retrievedAt: string; schemaVersion: number };
   /** Last DOI enrichment attempt against Crossref and OpenAlex, used to limit repeated provider calls. */
   metadataEnrichmentAttemptedAt?: string;
+  /** Last OpenAlex taxonomy enrichment attempt, kept separate so older metadata attempts do not suppress taxonomy backfills. */
+  taxonomyEnrichmentAttemptedAt?: string;
+  taxonomyLabelsEnrichmentAttemptedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
