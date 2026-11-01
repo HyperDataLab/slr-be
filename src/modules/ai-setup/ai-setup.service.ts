@@ -1,7 +1,7 @@
 import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
 import { AIService } from '../ai/ai.service.js';
-import { getProviderApiKey } from '../ai/provider-llm.client.js';
+import { isProviderConfigured } from '../ai/provider-llm.client.js';
 
 export class AISetupService {
   private aiService = new AIService();
@@ -43,6 +43,7 @@ export class AISetupService {
       questionText: rq.questionText || rq.question || '',
     }));
 
+    const providerConfigured = isProviderConfigured();
     return {
       researchTopic,
       researchObjective,
@@ -50,10 +51,10 @@ export class AISetupService {
       language,
       picoc,
       researchQuestions,
-      isConfigured: Boolean(getProviderApiKey()),
+      isConfigured: providerConfigured,
       provider: env.AI_PROVIDER,
       model: env.AI_MODEL,
-      activeFeatures: getProviderApiKey()
+      activeFeatures: providerConfigured
         ? ['ScreeningAssistance', 'DataExtraction', 'SummarySynthesis']
         : [],
     };

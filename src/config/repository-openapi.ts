@@ -304,6 +304,12 @@ const responseDefinitions: Record<string, { success: OpenAPIV3.ResponseObject; e
       { code: 'INVALID_TAXONOMY_ID', message: 'Taxonomy ID must be an OpenAlex Domain, Field, Subfield, or Topic ID', summary: 'Invalid parentId' },
     ] },
   },
+  'POST /public/v1/repository/taxonomy/sync': {
+    success: successResponse(anyObject, { state: { status: 'running', phase: 'Fetching domains', counts: { domains: 0, fields: 0, subfields: 0, topics: 0 }, taxonomyVersion: null, synchronizedAt: null, error: null } }, 'Starts the full OpenAlex taxonomy synchronization, or returns the current running job. Poll the GET operation until status is completed or failed.'),
+  },
+  'GET /public/v1/repository/taxonomy/sync': {
+    success: successResponse(anyObject, { state: { status: 'running', phase: 'Fetching topics', counts: { domains: 4, fields: 26, subfields: 12, topics: 0 }, taxonomyVersion: null, synchronizedAt: null, error: null } }, 'Returns the current process-local taxonomy sync status and hierarchy counts.'),
+  },
   'GET /public/v1/repository/taxonomy/{level}/{taxonId}': {
     success: successResponse({ $ref: '#/components/schemas/RepositoryTaxonomyNode' }, { id: 'F17', openAlexId: 'https://openalex.org/F17', label: 'Computer science', level: 'field', parentId: 'D2', parentOpenAlexId: 'https://openalex.org/D2', taxonomyVersion: '2025-01', synchronizedAt: '2025-01-10T12:00:00.000Z' }, 'Returns one cached taxonomy node.'),
     errors: { badRequestDescription: 'Returned for an unsupported level or invalid derived query. Note that level=topic returns an empty successful response before validating limit/cursor.', badRequest: [
@@ -330,24 +336,29 @@ const responseDefinitions: Record<string, { success: OpenAPIV3.ResponseObject; e
       extra500: 'Unexpected server or storage error. Note: a cursor that is malformed or bound to different filters currently throws a plain Error in the service, so the error middleware returns HTTP 500 (sanitized in production), not HTTP 400.',
     },
   },
+  'PATCH /public/v1/repository/works/{workId}/classification': {
+    success: successResponse({ type: 'object', required: ['workId', 'classification'], properties: { workId: { type: 'string' }, classification: { $ref: '#/components/schemas/RepositoryClassification' } } }, { workId: 'work_abc123', classification: { primaryTopicId: 'https://openalex.org/T123', topicIds: ['https://openalex.org/T123'], subfieldIds: ['https://openalex.org/subfields/12'], fieldIds: ['https://openalex.org/fields/17'], domainIds: ['https://openalex.org/domains/2'], taxonomyVersion: 'openalex-2026-10' } }, 'Updates canonical OpenAlex IDs on an existing Work. Requires repository:write.'),
+    errors: { badRequest: { description: 'IDs must be canonical OpenAlex IDs at their matching taxonomy levels.', code: 'INVALID_CLASSIFICATION', message: 'Classification must use canonical OpenAlex IDs' }, notFound: { description: 'The Work does not exist or is not visible to this API client.', code: 'WORK_NOT_FOUND', message: 'Research Work not found' } },
+  },
   'POST /public/v1/repository/works/import': {
     successStatus: 201,
     success: successResponse(
-      { type: 'object', required: ['workId', 'doi', 'sourcePdfArtifactId', 'analysisStatus', 'analysisRunId', 'artifactIds', 'links'], properties: {
-        workId: { type: 'string' }, doi: { type: 'string' }, sourcePdfArtifactId: { type: 'string' },
+      { type: 'object', required: ['workId', 'doi', 'sourcePdfArtifactId', 'sourceArtifactId', 'analysisStatus', 'analysisRunId', 'artifactIds', 'links'], properties: {
+        workId: { type: 'string' }, doi: { type: 'string' }, sourcePdfArtifactId: nullableString, sourceArtifactId: { type: 'string' },
         analysisStatus: { type: 'string', enum: ['READY', 'NOT_AVAILABLE'] }, analysisRunId: nullableString,
-        artifactIds: { type: 'object', required: ['sourcePdf', 'analysisJson', 'fullTextMapping'], properties: { sourcePdf: { type: 'string' }, analysisJson: nullableString, fullTextMapping: nullableString } },
+        artifactIds: { type: 'object', required: ['sourcePdf', 'source', 'analysisJson', 'fullTextMapping'], properties: { sourcePdf: nullableString, source: { type: 'string' }, analysisJson: nullableString, fullTextMapping: nullableString } },
         links: { type: 'object', properties: { work: { type: 'string' }, analysis: nullableString } }, idempotentReplay: { type: 'boolean' },
       } },
-      { workId: 'work_example', doi: '10.1234/example', sourcePdfArtifactId: 'artifact_pdf_example', analysisStatus: 'READY', analysisRunId: 'analysis_example', artifactIds: { sourcePdf: 'artifact_pdf_example', analysisJson: 'artifact_analysis_example', fullTextMapping: 'artifact_mapping_example' }, links: { work: '/api/public/v1/repository/works/work_example', analysis: '/api/public/v1/repository/works/work_example/analysis-runs/analysis_example' } },
-      'Creates or resolves a system-wide Research Work without a project membership. The PDF is required; analysis and fullTextMapping are optional as a pair. When present, analysis is saved as a READY run with checksummed artifacts. The success body is the standard isSuccess/data/errors envelope.',
+      { workId: 'work_example', doi: '', sourcePdfArtifactId: null, sourceArtifactId: 'artifact_markdown_example', analysisStatus: 'READY', analysisRunId: 'analysis_example', artifactIds: { sourcePdf: null, source: 'artifact_markdown_example', analysisJson: 'artifact_analysis_example', fullTextMapping: 'artifact_mapping_example' }, links: { work: '/api/public/v1/repository/works/work_example', analysis: '/api/public/v1/repository/works/work_example/analysis-runs/analysis_example' } },
+      'Creates or resolves a system-wide Research Work without project membership. Import accepts a PDF, or a ready sourceArtifactId on the target workId (PDF or Markdown); DOI is optional when workId is provided. Analysis and fullTextMapping are optional as a pair. When present, analysis is saved as a READY run with checksummed artifacts.',
     ),
     errors: {
-      badRequestDescription: 'Metadata must be valid JSON with a title, DOI must be valid, PDF must be valid, and analysis/fullTextMapping must be supplied together and pass validation.',
+      badRequestDescription: 'Metadata must be valid JSON with a title. Provide a valid PDF or workId plus a ready sourceArtifactId. DOI is optional for an existing Work. Analysis/fullTextMapping must be supplied together and pass validation.',
       badRequest: [
         { code: 'INVALID_PAPER_METADATA', message: 'Metadata is invalid', summary: 'Invalid metadata' },
-        { code: 'DOI_REQUIRED', message: 'A valid DOI is required for a repository import', summary: 'Missing or invalid DOI' },
-        { code: 'SOURCE_PDF_REQUIRED', message: 'pdf (.pdf) is required', summary: 'PDF file is missing' },
+        { code: 'DOI_REQUIRED', message: 'A valid DOI or target Work ID is required for a repository import', summary: 'Missing DOI or Work ID' },
+        { code: 'SOURCE_ARTIFACT_REQUIRED', message: 'A PDF or source artifact on a target Work is required', summary: 'Source artifact is missing' },
+        { code: 'SOURCE_ARTIFACT_NOT_FOUND', message: 'Ready PDF or Markdown source artifact was not found on the target Work', summary: 'Source artifact not found' },
         { code: 'INVALID_PDF_FILE_TYPE', message: 'Source file must be a .pdf with a supported MIME type', summary: 'Unsupported PDF' },
         { code: 'INVALID_ANALYSIS_SCHEMA', message: 'Analysis JSON does not match the Paper Fetcher response envelope', summary: 'Analysis payload invalid' },
         { code: 'INVALID_MAPPING_SCHEMA', message: 'Full-text mapping is invalid', summary: 'Mapping payload invalid' },
@@ -480,6 +491,18 @@ function updateRepositoryOperation(path: string, operation: OpenAPIV3.OperationO
   const definition = responseDefinitions[`${method.toUpperCase()} ${path}`];
   if (!definition) return operation;
   operation.responses = responses(definition.success, definition.errors, definition.successStatus);
+  if (method === 'patch' && path === `${repositoryApiPrefix}/works/{workId}/classification`) {
+    operation.requestBody = { required: true, content: { 'application/json': { schema: {
+      type: 'object', anyOf: [{ required: ['primaryTopicId'] }, { required: ['topicIds'] }], additionalProperties: false,
+      properties: {
+        primaryTopicId: { type: 'string', pattern: '^https://openalex\\.org/T[0-9]+$' },
+        topicIds: { type: 'array', maxItems: 50, items: { type: 'string', pattern: '^https://openalex\\.org/T[0-9]+$' } },
+        subfieldIds: { type: 'array', maxItems: 50, items: { type: 'string', pattern: '^https://openalex\\.org/subfields/[0-9]+$' } },
+        fieldIds: { type: 'array', maxItems: 50, items: { type: 'string', pattern: '^https://openalex\\.org/fields/[0-9]+$' } },
+        domainIds: { type: 'array', maxItems: 10, items: { type: 'string', pattern: '^https://openalex\\.org/domains/[1-4]$' } },
+      },
+    }, example: { primaryTopicId: 'https://openalex.org/T123', topicIds: ['https://openalex.org/T123'], subfieldIds: ['https://openalex.org/subfields/12'], fieldIds: ['https://openalex.org/fields/17'], domainIds: ['https://openalex.org/domains/2'] } } } };
+  }
   const details = [
     operation.description,
     'Responses below show the exact success envelope and the JSON error envelope returned by this backend. Empty lists are successful responses with an empty data array; missing or inaccessible resources return 404.',
@@ -495,7 +518,7 @@ function updateRepositoryOperation(path: string, operation: OpenAPIV3.OperationO
   if (path === `${repositoryApiPrefix}/works/{workId}/analysis-summary`) {
     const parameters = (operation.parameters || []) as OpenAPIV3.ParameterObject[];
     const summaryParameters: OpenAPIV3.ParameterObject[] = [
-      { name: 'include', in: 'query', required: false, schema: { type: 'string', example: 'keywords,outline,writingStyle,toulmin,aif,craftOfResearch' }, description: 'Comma-separated sections: keywords, outline, writingStyle, toulmin, aif, craftOfResearch. Defaults to all sections.' },
+      { name: 'include', in: 'query', required: false, schema: { type: 'string', example: 'terms' }, description: 'Comma-separated sections: terms (alias of keywords), keywords, outline, writingStyle, toulmin, aif, craftOfResearch. Defaults to all sections when omitted.' },
       { name: 'includeEvidence', in: 'query', required: false, schema: { type: 'boolean', default: false }, description: 'When false, source quotes, source anchors, evidence objects, evidence IDs, and paragraph text are omitted.' },
       { name: 'maxItemsPerSection', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 }, description: 'Maximum number of items in each returned list, including AIF nodes and edges.' },
     ];

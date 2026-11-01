@@ -28,10 +28,12 @@ for (const match of rootSource.matchAll(/import\s+([\s\S]*?)\s+from\s+['"](\.[^'
 const paths = new Map<string, Record<string, unknown>>();
 const repositoryPathDescriptions: Record<string, string> = {
   '/public/v1/repository/taxonomy': 'List the cached OpenAlex taxonomy. Requires repository:read.',
+  '/public/v1/repository/taxonomy/sync': 'Start or inspect a full OpenAlex taxonomy sync for the shared repository. Requires repository:write.',
   '/public/v1/repository/taxonomy/{level}/{taxonId}': 'Get one cached taxonomy node. Requires repository:read.',
   '/public/v1/repository/taxonomy/{level}/{taxonId}/children': 'List direct children of a cached taxonomy node. Requires repository:read.',
   '/public/v1/repository/works': 'Search Works already stored in the repository. This endpoint does not search the public Internet. Requires repository:read.',
-  '/public/v1/repository/works/import': 'Import a paper and its artifacts into the shared SYSTEM_WIDE repository without creating project membership. Requires repository:write.',
+  '/public/v1/repository/works/{workId}/classification': 'Update the canonical OpenAlex Topic hierarchy for an existing Work. IDs are validated by taxonomy level. Requires repository:write and resource access.',
+  '/public/v1/repository/works/import': 'Import PDF or existing Work PDF/Markdown analysis into the shared SYSTEM_WIDE repository. A target workId permits DOI-free imports that reference an existing sourceArtifactId. Requires repository:write.',
   '/public/v1/repository/works/{workId}': 'Get canonical metadata, identifiers, classification, availability, and metadata provenance. Requires repository:read and resource access.',
   '/public/v1/repository/works/{workId}/metadata': 'Export canonical metadata as JSON, RIS, or BibTeX. Requires repository:read and resource access.',
   '/public/v1/repository/works/{workId}/artifacts': 'List READY artifacts available to this client. Requires repository:read and resource access.',
@@ -128,9 +130,11 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
     const ownerScreeningTaskDelete = method === 'delete' && openApiPath === '/projects/{projectId}/agents/{agentId}/tasks/{taskId}';
     const reviewerTaskDelete = method === 'delete' && openApiPath === '/projects/{projectId}/ai-review/agents/{agentId}/tasks/{taskId}';
     const repositoryImport = method === 'post' && openApiPath === '/public/v1/repository/works/import';
+    const repositoryClassification = method === 'patch' && openApiPath === '/public/v1/repository/works/{workId}/classification';
     const publicProjectList = method === 'get' && openApiPath === '/public/papers/projects';
     const publicProjectUpload = openApiPath === '/public/papers/upload-signature' || openApiPath === '/public/papers/finalize-upload' || openApiPath === '/public/papers/upload-pdf';
     const projectAnalysisRun = openApiPath.startsWith('/public/projects/') && openApiPath.includes('/analysis-runs');
+    const projectAnalysisRunCreate = method === 'post' && projectAnalysisRun;
     const publicKeyPermissionDescription = publicProjectList
       ? 'Repository API client keys require project:read and return only allowedProjectIds. Legacy PUBLIC_UPLOAD_API_KEY remains supported.'
       : publicProjectUpload
@@ -147,6 +151,9 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
       ...(method === 'get' ? repositoryQueryParameters[openApiPath] || [] : []),
       ...(repositoryImport ? [{ name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', maxLength: 200 }, description: 'Stable key for deduplicating an identical import from this API client.' }] : []),
     ] : [];
+    const analysisRunParameters = projectAnalysisRunCreate
+      ? [{ name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', minLength: 1, maxLength: 200 }, description: 'Stable key for retrying an identical analysis upload.' }]
+      : [];
     const repositorySummary = repositoryApiPath
       ? `${method.toUpperCase()} ${openApiPath.split('/public/v1/repository')[1] || '/'}`
       : undefined;
@@ -168,6 +175,7 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
         description: repositoryPathDescriptions[openApiPath] || 'Read-only Research Repository API endpoint. Requires X-API-Key and the scope indicated for the operation.',
         ...(repositoryParameters.length ? { parameters: repositoryParameters } : {}),
       } : {}),
+      ...(analysisRunParameters.length ? { parameters: analysisRunParameters } : {}),
       ...(publicKeyPermissionDescription ? { description: publicKeyPermissionDescription } : {}),
       ...(repositoryImport ? {
         requestBody: {
@@ -176,13 +184,61 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
             'multipart/form-data': {
               schema: {
                 type: 'object',
-                required: ['metadata', 'pdf'],
+                required: ['metadata'],
+                anyOf: [{ required: ['pdf'] }, { required: ['workId', 'sourceArtifactId'] }],
                 properties: {
                   doi: { type: 'string', description: 'DOI identifier; it may also be supplied in metadata or the analysis payload.' },
+                  workId: { type: 'string', description: 'Existing repository Work ID for a DOI-free import.' },
+                  sourceArtifactId: { type: 'string', description: 'READY PDF or Markdown source artifact on workId; provide it with workId instead of pdf.' },
                   metadata: { type: 'string', description: 'JSON string containing title, abstract, authors, publication fields, sourceUrl, sourceProvider, and external identifiers.' },
-                  pdf: { type: 'string', format: 'binary' },
+                  pdf: { type: 'string', format: 'binary', description: 'Source PDF for a new Work or a PDF replacement.' },
                   analysis: { type: 'string', format: 'binary', description: 'Optional Paper Fetcher response envelope as JSON. Supply with fullTextMapping.' },
                   fullTextMapping: { type: 'string', format: 'binary', description: 'Optional sibling .fulltext.json mapping. Requires analysis.' },
+                },
+              },
+            },
+          },
+        },
+      } : {}),
+      ...(repositoryClassification ? {
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                anyOf: [{ required: ['primaryTopicId'] }, { required: ['topicIds'] }],
+                additionalProperties: false,
+                properties: {
+                  primaryTopicId: { type: 'string', pattern: '^https://openalex\\.org/T[0-9]+$' },
+                  topicIds: { type: 'array', maxItems: 50, items: { type: 'string', pattern: '^https://openalex\\.org/T[0-9]+$' } },
+                  subfieldIds: { type: 'array', maxItems: 50, items: { type: 'string', pattern: '^https://openalex\\.org/subfields/[0-9]+$' } },
+                  fieldIds: { type: 'array', maxItems: 50, items: { type: 'string', pattern: '^https://openalex\\.org/fields/[0-9]+$' } },
+                  domainIds: { type: 'array', maxItems: 10, items: { type: 'string', pattern: '^https://openalex\\.org/domains/[1-4]$' } },
+                },
+              },
+              example: { primaryTopicId: 'https://openalex.org/T123', topicIds: ['https://openalex.org/T123'], subfieldIds: ['https://openalex.org/subfields/12'], fieldIds: ['https://openalex.org/fields/17'], domainIds: ['https://openalex.org/domains/2'] },
+            },
+          },
+        },
+      } : {}),
+      ...(projectAnalysisRunCreate ? {
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['analysis'],
+                anyOf: [{ required: ['fullTextMarkdown'] }, { required: ['fullTextMapping'] }],
+                properties: {
+                  paperId: { type: 'string', description: 'Existing project paper ID; otherwise supply doi and metadata.' },
+                  doi: { type: 'string', description: 'DOI from the analysis payload; required when paperId is absent.' },
+                  metadata: { type: 'string', description: 'JSON with bibliographic fields and optional classification { primaryTopicId, topicIds, subfieldIds, fieldIds, domainIds, taxonomyVersion } for the canonical Research Repository filters.' },
+                  analysis: { type: 'string', format: 'binary', description: 'Paper Fetcher response envelope JSON (maximum 10 MiB).' },
+                  fullTextMarkdown: { type: 'string', format: 'binary', description: 'Extracted Markdown, maximum 15 MiB; provide this or fullTextMapping.' },
+                  fullTextMapping: { type: 'string', format: 'binary', description: 'Validated Fetcher full-text mapping JSON, maximum 25 MiB; provide this or fullTextMarkdown.' },
+                  pdf: { type: 'string', format: 'binary', description: 'Source PDF when the project paper does not already have one; maximum 50 MiB.' },
                 },
               },
             },

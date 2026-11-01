@@ -56,9 +56,13 @@ export interface WorkArtifactDownload {
 }
 
 function normalizeOpenAlexTaxonId(value: string): string {
-  const short = value.trim().replace(/^https?:\/\/openalex\.org\//i, '').toUpperCase();
-  if (!/^[DFST]\d+$/.test(short)) throw new BadRequestError('Taxonomy ID must be an OpenAlex Domain, Field, Subfield, or Topic ID', 'INVALID_TAXONOMY_ID');
-  return `https://openalex.org/${short}`;
+  const normalized = value.trim().replace(/^https?:\/\/openalex\.org\//i, '').toUpperCase();
+  const match = normalized.match(/^(?:D([1-4])|DOMAINS\/([1-4])|F(\d+)|FIELDS\/(\d+)|S(\d+)|SUBFIELDS\/(\d+)|T(\d+))$/);
+  if (!match) throw new BadRequestError('Taxonomy ID must be an OpenAlex Domain, Field, Subfield, or Topic ID', 'INVALID_TAXONOMY_ID');
+  if (match[1] || match[2]) return `https://openalex.org/domains/${match[1] || match[2]}`;
+  if (match[3] || match[4]) return `https://openalex.org/fields/${match[3] || match[4]}`;
+  if (match[5] || match[6]) return `https://openalex.org/subfields/${match[5] || match[6]}`;
+  return `https://openalex.org/T${match[7]}`;
 }
 
 function taxonomyDocumentId(openAlexId: string): string {
@@ -171,7 +175,9 @@ export class RepositoryApiService {
         ? encodeCursor(lastScannedId, fingerprint)
         : null;
     return {
-      items: pageResults.map(({ docId, work }) => this.workSummary(docId, work)),
+      items: pageResults.map(({ docId, work }) => this.workSummary(
+        docId, work, work.contentAvailability?.hasAnalysis ?? analysisAvailability.get(docId) ?? false,
+      )),
       page: { limit: query.limit, nextCursor, scanLimitReached: !exhausted && scanned >= MAX_CANDIDATES_PER_SEARCH },
     };
   }
@@ -389,6 +395,15 @@ export class RepositoryApiService {
     if (query.hasPdf !== undefined && Boolean(work.contentAvailability?.hasPdf) !== query.hasPdf) return false;
     if (query.hasFullText !== undefined && Boolean(work.contentAvailability?.hasFullText) !== query.hasFullText) return false;
     if (query.hasAnalysis !== undefined && hasAnalysis !== query.hasAnalysis) return false;
+    const classification = work.classification || {};
+    const hasClassification = Boolean(classification.primaryTopicId || classification.topicIds?.length);
+    if (query.hasClassification !== undefined && hasClassification !== query.hasClassification) return false;
+    if (query.needsFetcherProcessing !== undefined) {
+      const hasCompleteClassification = Boolean(classification.topicIds?.length) && Boolean(classification.subfieldIds?.length) && Boolean(classification.fieldIds?.length) && Boolean(classification.domainIds?.length);
+      const needsProcessing = !hasAnalysis || !hasCompleteClassification;
+      if (needsProcessing !== query.needsFetcherProcessing) return false;
+      if (query.needsFetcherProcessing && !work.contentAvailability?.hasPdf && !work.contentAvailability?.hasFullText) return false;
+    }
     return true;
   }
 
@@ -404,11 +419,14 @@ export class RepositoryApiService {
     });
   }
 
-  private workSummary(workId: string, work: ResearchWorkRecord) {
+  private workSummary(workId: string, work: ResearchWorkRecord, hasAnalysis: boolean) {
     return {
       workId,
       doi: work.identifiers?.doi || work.canonicalMetadata.doi || null,
       title: work.canonicalMetadata.title,
+      metadata: work.canonicalMetadata,
+      classification: work.classification,
+      availability: { ...work.contentAvailability, hasAnalysis },
     };
   }
 

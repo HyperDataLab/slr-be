@@ -27,6 +27,8 @@ export const workSearchQuerySchema = z.object({
   hasPdf: booleanQuery,
   hasFullText: booleanQuery,
   hasAnalysis: booleanQuery,
+  hasClassification: booleanQuery,
+  needsFetcherProcessing: booleanQuery,
   limit: z.coerce.number().int().min(1).max(100).default(25),
   cursor: z.string().max(512).optional(),
 }).strict().superRefine((query, context) => {
@@ -51,7 +53,7 @@ export const metadataFormatSchema = z.enum(['json', 'ris', 'bibtex']);
 export const analysisSchemaVersionSchema = z.string().trim().regex(/^[A-Za-z0-9._-]{1,64}$/);
 export const analysisArtifactTypeSchema = z.enum(['analysis-json', 'fulltext-markdown', 'fulltext-mapping', 'source-pdf']);
 
-export const analysisSummarySections = ['keywords', 'outline', 'writingStyle', 'toulmin', 'aif', 'craftOfResearch'] as const;
+export const analysisSummarySections = ['terms', 'keywords', 'outline', 'writingStyle', 'toulmin', 'aif', 'craftOfResearch'] as const;
 export type AnalysisSummarySection = typeof analysisSummarySections[number];
 
 const analysisSummaryIncludeSchema = z.string().optional().transform((value, context): AnalysisSummarySection[] => {

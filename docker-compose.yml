@@ -57,6 +57,8 @@ services:
       NODE_ENV: ${NODE_ENV:-production}
       GROBID_URL: http://grobid:8070
       GROBID_FULLTEXT_TIMEOUT_MS: ${GROBID_FULLTEXT_TIMEOUT_MS:-180000}
+      # Reach Ollama running on the developer's host from this backend container.
+      OLLAMA_BASE_URL: ${DOCKER_OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
       # Override the host-only emulator address from .env; opt in with a Docker-reachable host.
       # Set DOCKER_FIRESTORE_EMULATOR_HOST=firebase-emulator:18080 in .env to use the emulator service below.
       FIRESTORE_EMULATOR_HOST: firebase-emulator:18080

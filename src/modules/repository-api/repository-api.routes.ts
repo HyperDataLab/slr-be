@@ -1,5 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
+import { z } from 'zod';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 import { requireRepositoryApiKey, requireRepositoryScope, repositoryRateLimit, type RepositoryApiRequest } from './repository-api.auth.js';
 import { analysisArtifactTypeSchema, analysisSchemaVersionSchema, analysisSummaryQuerySchema, artifactKindSchema, artifactListQuerySchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
@@ -8,13 +9,26 @@ import { repositoryApiService } from './repository-api.service.js';
 import { buildArtifactManifest } from './repository-api.manifest.js';
 import { getArtifactSchema, listArtifactSchemas, structuredSectionsExample } from '../structured-sections/structured-sections.registry.js';
 import { repositoryImportService } from './repository-import.service.js';
+import { researchRepository } from '../research-repository/research-repository.service.js';
+import { getResearchTaxonomySyncState, startResearchTaxonomySync } from '../research-repository/research-taxonomy-sync.js';
 
 const router = Router();
 router.use(requireRepositoryApiKey, repositoryRateLimit);
+const workClassificationSchema = z.object({
+  primaryTopicId: z.string().regex(/^https:\/\/openalex\.org\/T\d+$/).optional(),
+  topicIds: z.array(z.string().regex(/^https:\/\/openalex\.org\/T\d+$/)).max(50).default([]),
+  subfieldIds: z.array(z.string().regex(/^https:\/\/openalex\.org\/subfields\/\d+$/)).max(50).default([]),
+  fieldIds: z.array(z.string().regex(/^https:\/\/openalex\.org\/fields\/\d+$/)).max(50).default([]),
+  domainIds: z.array(z.string().regex(/^https:\/\/openalex\.org\/domains\/[1-4]$/)).max(10).default([]),
+}).strict().superRefine((value, context) => {
+  if (!value.primaryTopicId && value.topicIds.length === 0) {
+    context.addIssue({ code: 'custom', path: ['topicIds'], message: 'At least one OpenAlex Topic is required' });
+  }
+});
 
 const repositoryImportUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 50 * 1024 * 1024, files: 3, fields: 4, fieldSize: 256 * 1024 },
+  limits: { fileSize: 50 * 1024 * 1024, files: 3, fields: 5, fieldSize: 256 * 1024 },
 }).fields([
   { name: 'pdf', maxCount: 1 },
   { name: 'analysis', maxCount: 1 },
@@ -68,6 +82,16 @@ router.get('/taxonomy', requireRepositoryScope('repository:read'), async (req, r
   } catch (error) { return next(error); }
 });
 
+router.post('/taxonomy/sync', requireRepositoryScope('repository:write'), (_req, res) => {
+  const current = getResearchTaxonomySyncState();
+  const state = current.status === 'running' ? current : startResearchTaxonomySync();
+  return res.status(current.status === 'running' ? 200 : 202).json({ isSuccess: true, data: { state }, errors: null });
+});
+
+router.get('/taxonomy/sync', requireRepositoryScope('repository:write'), (_req, res) => {
+  return res.status(200).json({ isSuccess: true, data: { state: getResearchTaxonomySyncState() }, errors: null });
+});
+
 router.get('/taxonomy/:level/:taxonId', requireRepositoryScope('repository:read'), async (req, res, next) => {
   try {
     const level = taxonomyLevelSchema.safeParse(req.params.level);
@@ -100,20 +124,43 @@ router.get('/works', requireRepositoryScope('repository:read'), async (req, res,
   } catch (error) { return next(error); }
 });
 
+router.patch('/works/:workId/classification', requireRepositoryScope('repository:write'), async (req, res, next) => {
+  try {
+    const parsed = workClassificationSchema.safeParse(req.body);
+    if (!parsed.success) throw new BadRequestError('Classification must use canonical OpenAlex IDs', 'INVALID_CLASSIFICATION');
+    const topicIds = [...new Set(parsed.data.topicIds)];
+    const primaryTopicId = parsed.data.primaryTopicId || topicIds[0];
+    if (primaryTopicId && !topicIds.includes(primaryTopicId)) topicIds.unshift(primaryTopicId);
+    const classification = {
+      primaryTopicId,
+      topicIds,
+      subfieldIds: [...new Set(parsed.data.subfieldIds)],
+      fieldIds: [...new Set(parsed.data.fieldIds)],
+      domainIds: [...new Set(parsed.data.domainIds)],
+      taxonomyVersion: 'openalex-2026-10',
+    };
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    await repositoryApiService.getWork(req.params.workId, client);
+    await researchRepository.updateWorkClassification(req.params.workId, classification);
+    return res.status(200).json({ isSuccess: true, data: { workId: req.params.workId, classification }, errors: null });
+  } catch (error) { return next(error); }
+});
+
 router.post('/works/import', requireRepositoryScope('repository:write'), parseRepositoryImport, async (req, res, next) => {
   try {
     const files = req.files as Record<string, Express.Multer.File[]> | undefined;
     const pdf = files?.pdf?.[0];
-    if (!pdf) throw new BadRequestError('pdf (.pdf) is required', 'SOURCE_PDF_REQUIRED');
     const idempotencyKey = req.header('Idempotency-Key')?.trim();
     if (!idempotencyKey || idempotencyKey.length > 200) throw new BadRequestError('Idempotency-Key header is required and must be at most 200 characters', 'IDEMPOTENCY_KEY_REQUIRED');
     const client = (req as RepositoryApiRequest).repositoryApiClient!;
     const result = await repositoryImportService.importPaper({
       clientId: client.clientId,
       idempotencyKey,
+      workId: typeof req.body.workId === 'string' ? req.body.workId.trim() : undefined,
       doi: typeof req.body.doi === 'string' ? req.body.doi.trim() : undefined,
+      sourceArtifactId: typeof req.body.sourceArtifactId === 'string' ? req.body.sourceArtifactId.trim() : undefined,
       metadata: req.body.metadata,
-      pdfFile: pdf,
+      ...(pdf ? { pdfFile: pdf } : {}),
       ...(files?.analysis?.[0] ? { analysisFile: files.analysis[0] } : {}),
       ...(files?.fullTextMapping?.[0] ? { fullTextMappingFile: files.fullTextMapping[0] } : {}),
     });
@@ -262,6 +309,10 @@ router.get('/works/:workId/analysis', requireRepositoryScope('analysis:read'), r
 
 router.get('/works/:workId/analysis-summary', requireRepositoryScope('analysis:read'), requireRepositoryScope('artifacts:download'), async (req, res, next) => {
   try {
+    const rawQuery = req.originalUrl.split('?', 2)[1] ?? '';
+    if (new URLSearchParams(rawQuery).has('')) {
+      throw new BadRequestError('Use a named query parameter, such as include=terms', 'INVALID_ANALYSIS_SUMMARY_QUERY');
+    }
     const parsed = analysisSummaryQuerySchema.safeParse(req.query);
     if (!parsed.success) throw new BadRequestError('Invalid analysis summary query', 'INVALID_ANALYSIS_SUMMARY_QUERY');
     const client = (req as RepositoryApiRequest).repositoryApiClient!;

@@ -57,13 +57,25 @@ const levelToPath: Record<TaxonomyLevel, string> = {
 const levelToParentFilter: Partial<Record<TaxonomyLevel, string>> = {
   field: 'domain.id', subfield: 'field.id', topic: 'subfield.id',
 };
+// OpenAlex topic pages can exceed 1 MiB even though the normalized page we
+// persist is small. Keep a bounded provider response limit while allowing
+// those full upstream pages to be parsed.
+const OPENALEX_TAXONOMY_RESPONSE_LIMIT = 4 * 1024 * 1024;
 const canonicalIdPattern = /^https:\/\/openalex\.org\/(?:domains\/[1-4]|fields\/\d+|subfields\/\d+|T\d+)$/;
 
 function providerError(error: unknown): AppError {
   if (axios.isAxiosError(error) && error.code === 'ECONNABORTED') return new AppError('OpenAlex taxonomy request timed out', 504, 'OPENALEX_TIMEOUT');
   if (axios.isAxiosError(error) && error.response?.status === 429) return new AppError('OpenAlex taxonomy is rate limited', 429, 'OPENALEX_RATE_LIMITED');
-  if (axios.isAxiosError(error) && error.response && error.response.status >= 400 && error.response.status < 500) return new AppError('OpenAlex rejected the taxonomy request', 502, 'OPENALEX_REJECTED');
-  if (axios.isAxiosError(error) && error.response) return new AppError('OpenAlex taxonomy is unavailable', 502, 'TAXONOMY_PROVIDER_ERROR');
+  if (axios.isAxiosError(error) && error.response && error.response.status >= 400 && error.response.status < 500) {
+    return new AppError(`OpenAlex rejected the taxonomy request (HTTP ${error.response.status})`, 502, 'OPENALEX_REJECTED');
+  }
+  if (axios.isAxiosError(error) && error.response) {
+    return new AppError(`OpenAlex taxonomy provider returned HTTP ${error.response.status}`, 502, 'TAXONOMY_PROVIDER_ERROR');
+  }
+  if (axios.isAxiosError(error) && !error.response) {
+    const networkCode = /^[A-Z0-9_]{2,40}$/.test(error.code || '') ? error.code : 'NETWORK_ERROR';
+    return new AppError(`OpenAlex taxonomy network request failed (${networkCode})`, 503, 'TAXONOMY_NETWORK_ERROR');
+  }
   if (error instanceof AppError) return error;
   return new AppError('OpenAlex taxonomy is unavailable', 503, 'TAXONOMY_UNAVAILABLE');
 }
@@ -111,7 +123,7 @@ export class OpenAlexTaxonomyService {
   private readonly acquireRateSlot: () => Promise<{ granted: boolean; retryAtMs: number }>;
 
   constructor(options: OpenAlexTaxonomyServiceOptions = {}) {
-    this.client = options.client ?? axios.create({ maxContentLength: 1024 * 1024, maxBodyLength: 1024 * 1024, maxRedirects: 0 });
+    this.client = options.client ?? axios.create({ maxContentLength: OPENALEX_TAXONOMY_RESPONSE_LIMIT, maxBodyLength: OPENALEX_TAXONOMY_RESPONSE_LIMIT, maxRedirects: 0 });
     this.baseUrl = (options.baseUrl ?? env.OPENALEX_BASE_URL).replace(/\/+$/, '');
     this.apiKey = options.apiKey ?? env.OPENALEX_API_KEY;
     this.timeoutMs = options.timeoutMs ?? env.OPENALEX_TEXT_TIMEOUT_MS;
@@ -135,8 +147,8 @@ export class OpenAlexTaxonomyService {
       const response = await this.client.get<ProviderPage>(`${this.baseUrl}/${levelToPath[query.level]}`, {
         params: { ...params, ...(this.apiKey ? { api_key: this.apiKey } : {}) },
         timeout: this.timeoutMs,
-        maxContentLength: 1024 * 1024,
-        maxBodyLength: 1024 * 1024,
+        maxContentLength: OPENALEX_TAXONOMY_RESPONSE_LIMIT,
+        maxBodyLength: OPENALEX_TAXONOMY_RESPONSE_LIMIT,
         maxRedirects: 0,
       });
       if (!Array.isArray(response.data?.results) || response.data.results.length > query.limit) throw new AppError('OpenAlex returned an invalid taxonomy page', 502, 'OPENALEX_MALFORMED_RESPONSE');

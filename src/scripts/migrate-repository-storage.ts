@@ -1,9 +1,9 @@
 ﻿import axios from 'axios';
 import { createHash } from 'node:crypto';
 import { db } from '../config/firebase.js';
-import { uploadToCloudinary } from '../config/cloudinary.js';
+import { deleteFromCloudinary, uploadToCloudinary } from '../config/cloudinary.js';
 import { paperArtifactDeliveryUrl } from '../modules/papers/paper-assets.js';
-import { researchWorkFolder, researchWorkProcessingFolder } from '../modules/papers/paper-storage-paths.js';
+import { projectPapersPrefix, researchWorkFolder, researchWorkProcessingFolder } from '../modules/papers/paper-storage-paths.js';
 import type { Paper } from '../modules/papers/papers.types.js';
 import { serializePaperMetadata } from '../modules/papers/paper-assets.js';
 import { ResearchRepositoryService } from '../modules/research-repository/research-repository.service.js';
@@ -12,10 +12,18 @@ import { buildRepositoryStorageLocation } from '../modules/research-repository/r
 
 import { papersForProject } from '../modules/papers/paper-collection.js';
 const apply = process.argv.includes('--apply');
+const deleteLegacyProjectAssets = process.argv.includes('--delete-legacy-project-assets');
+const confirmCloudinaryDeletion = process.argv.includes('--confirm-cloudinary-deletion');
 const projectIndex = process.argv.indexOf('--project');
 const projectFilter = projectIndex >= 0 ? process.argv[projectIndex + 1] : undefined;
 if (apply && !process.env.FIRESTORE_EMULATOR_HOST) {
   throw new Error('Refusing to migrate repository files without FIRESTORE_EMULATOR_HOST. Production migration is disabled.');
+}
+if (deleteLegacyProjectAssets && projectFilter) {
+  throw new Error('Legacy project asset deletion requires a full scan; do not use --project.');
+}
+if (apply && deleteLegacyProjectAssets && !confirmCloudinaryDeletion) {
+  throw new Error('Cloudinary deletion requires --confirm-cloudinary-deletion in addition to --apply and --delete-legacy-project-assets.');
 }
 
 const repository = new ResearchRepositoryService(db);
@@ -32,6 +40,8 @@ const report = {
   copied: 0,
   recoveredMetadata: 0,
   alreadyCanonical: 0,
+  legacyProjectAssets: 0,
+  deletedLegacyProjectAssets: 0,
   failed: 0,
   skipped: 0,
   details: [] as Array<Record<string, string>>,
@@ -39,6 +49,7 @@ const report = {
 
 type PaperRef = { projectId: string; paperId: string; ref: FirebaseFirestore.DocumentReference; paper: Paper };
 const papersByWork = new Map<string, PaperRef[]>();
+const legacyProjectAssetIds = new Set<string>();
 const projects = projectFilter
   ? [await db.collection('projects').doc(projectFilter).get()].filter((snapshot) => snapshot.exists)
   : (await db.collection('projects').get()).docs;
@@ -49,6 +60,10 @@ for (const project of projects) {
   for (const paperDoc of snapshots.docs) {
     report.papers++;
     const paper = paperDoc.data() as Paper;
+    const pdfPublicId = paper.pdf?.storagePath;
+    if (pdfPublicId?.startsWith(projectPapersPrefix(project.id))) legacyProjectAssetIds.add(pdfPublicId);
+    const metadataPublicId = paper.metadataFile?.publicId;
+    if (metadataPublicId?.startsWith(projectPapersPrefix(project.id))) legacyProjectAssetIds.add(metadataPublicId);
     if (!paper.workId) {
       report.papersMissingWorkId++;
       addDetail({ paper: `${project.id}/${paperDoc.id}`, result: 'missing workId; run repository backfill first' });
@@ -59,6 +74,8 @@ for (const project of projects) {
     papersByWork.set(paper.workId, list);
   }
 }
+
+report.legacyProjectAssets = legacyProjectAssetIds.size;
 
 // Include repository Works that currently have no project membership as well.
 const workIdsToMigrate = new Set(papersByWork.keys());
@@ -245,6 +262,51 @@ for (const workId of workIdsToMigrate) {
     } catch (error) {
       report.failed++;
       addDetail({ workId, artifactId: artifact.artifactId, source: artifact.publicId, target: target.publicId, result: `${stage}: ${errorMessage(error)}` });
+    }
+  }
+}
+
+if (deleteLegacyProjectAssets) {
+  for (const publicId of legacyProjectAssetIds) {
+    if (!apply) {
+      addDetail({ publicId, result: 'would delete only after copy verification, pointer commit, and global reference scan' });
+      continue;
+    }
+    try {
+      const artifactRefs = await db.collectionGroup('artifacts').where('publicId', '==', publicId).get();
+      let referenced = !artifactRefs.empty;
+      if (!referenced) {
+        const allProjects = await db.collection('projects').get();
+        for (const project of allProjects.docs) {
+          const papers = await papersForProject(project.ref).get();
+          if (papers.docs.some((paperDoc) => {
+            const paper = paperDoc.data() as Paper;
+            return paper.pdf?.storagePath === publicId || paper.metadataFile?.publicId === publicId
+              || paper.pdf?.url?.includes(publicId) || paper.metadataFile?.url?.includes(publicId);
+          })) {
+            referenced = true;
+            break;
+          }
+        }
+      }
+      if (!referenced) {
+        const analysisRuns = await db.collectionGroup('analysisRuns').get();
+        referenced = analysisRuns.docs.some((runDoc) => {
+          const artifacts = (runDoc.data() as { artifacts?: Record<string, { publicId?: string }> }).artifacts || {};
+          return Object.values(artifacts).some((artifact) => artifact?.publicId === publicId);
+        });
+      }
+      if (referenced) {
+        report.skipped++;
+        addDetail({ publicId, result: 'kept because a Firestore artifact or project pointer still references the legacy asset' });
+        continue;
+      }
+      await deleteFromCloudinary(publicId, { resource_type: 'raw' });
+      report.deletedLegacyProjectAssets++;
+      addDetail({ publicId, result: 'deleted after canonical copy verification and pointer/reference checks' });
+    } catch (error) {
+      report.failed++;
+      addDetail({ publicId, result: `legacy source cleanup: ${errorMessage(error)}` });
     }
   }
 }

@@ -23,6 +23,7 @@
     "backfill:paper-bibliography": "tsx src/scripts/backfill-paper-bibliography.ts",
     "backfill:structured-sections": "tsx src/scripts/backfill-structured-sections.ts",
     "refresh:openalex-taxonomy": "tsx src/scripts/refresh-openalex-taxonomy-cache.ts",
+    "sync:repository-taxonomy": "tsx src/scripts/sync-research-taxonomy.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",

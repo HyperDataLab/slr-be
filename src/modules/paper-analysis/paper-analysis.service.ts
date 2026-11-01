@@ -240,6 +240,7 @@ export class PaperAnalysisService {
             keywords,
             externalIdentifiers: metadataValue.externalIdentifiers,
           },
+          classification: metadataValue.classification,
           identifier: { doi: requestedDoi, openAlexId: metadataValue.openAlexId, external: metadataValue.externalIdentifiers },
           source: {
             provider: metadataValue.sourceProvider || 'SLR_PAPER_FETCHER',

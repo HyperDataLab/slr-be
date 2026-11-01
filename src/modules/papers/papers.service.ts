@@ -20,7 +20,7 @@ import { normalizeProjectRole } from '../../middleware/role.middleware.js';
 import { db } from '../../config/firebase.js';
 import {
   bibliographyPatch, hydratePaper, hydratePapers, paperArtifactDeliveryUrl, paperAssetBaseName, paperBibliography, paperRecord,
-  uploadPaperMetadata, uploadPaperPair,
+  uploadPaperMetadata, uploadPaperPair, removePaperAsset,
 } from './paper-assets.js';
 import { Paper, PaperStatus } from './papers.types.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
@@ -804,7 +804,8 @@ export class PapersService {
     }
 
     await queuePaperAiAnalysis(projectId, paperId, 'direct PDF upload');
-    // Direct-upload assets are retained; deleting an old version requires registry reconciliation.
+    // The Work artifact is verified and persisted, so remove the temporary project upload copy.
+    if (assets.pdf.publicId !== directAsset.publicId) await removePaperAsset({ publicId: directAsset.publicId });
 
     return hydratePaper({
       ...updated,

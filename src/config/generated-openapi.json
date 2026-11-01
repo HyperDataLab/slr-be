@@ -11610,7 +11610,79 @@
           "Paper Analysis"
         ],
         "summary": "POST /public/projects/{projectId}/analysis-runs",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "Stable key for retrying an identical analysis upload."
+          }
+        ],
         "description": "Repository API client keys require analysis:write and the projectId must be in allowedProjectIds. Legacy public keys use PUBLIC_ANALYSIS_PROJECT_IDS.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "analysis"
+                ],
+                "anyOf": [
+                  {
+                    "required": [
+                      "fullTextMarkdown"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "fullTextMapping"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "paperId": {
+                    "type": "string",
+                    "description": "Existing project paper ID; otherwise supply doi and metadata."
+                  },
+                  "doi": {
+                    "type": "string",
+                    "description": "DOI from the analysis payload; required when paperId is absent."
+                  },
+                  "metadata": {
+                    "type": "string",
+                    "description": "JSON with bibliographic fields and optional classification { primaryTopicId, topicIds, subfieldIds, fieldIds, domainIds, taxonomyVersion } for the canonical Research Repository filters."
+                  },
+                  "analysis": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Paper Fetcher response envelope JSON (maximum 10 MiB)."
+                  },
+                  "fullTextMarkdown": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Extracted Markdown, maximum 15 MiB; provide this or fullTextMapping."
+                  },
+                  "fullTextMapping": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Validated Fetcher full-text mapping JSON, maximum 25 MiB; provide this or fullTextMarkdown."
+                  },
+                  "pdf": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Source PDF when the project paper does not already have one; maximum 50 MiB."
+                  }
+                }
+              }
+            }
+          }
+        },
         "security": [
           {
             "publicApiKey": []
@@ -11641,7 +11713,79 @@
           "Paper Analysis"
         ],
         "summary": "POST /public/projects/{projectId}/papers/{paperId}/analysis-runs",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "Stable key for retrying an identical analysis upload."
+          }
+        ],
         "description": "Repository API client keys require analysis:write and the projectId must be in allowedProjectIds. Legacy public keys use PUBLIC_ANALYSIS_PROJECT_IDS.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "analysis"
+                ],
+                "anyOf": [
+                  {
+                    "required": [
+                      "fullTextMarkdown"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "fullTextMapping"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "paperId": {
+                    "type": "string",
+                    "description": "Existing project paper ID; otherwise supply doi and metadata."
+                  },
+                  "doi": {
+                    "type": "string",
+                    "description": "DOI from the analysis payload; required when paperId is absent."
+                  },
+                  "metadata": {
+                    "type": "string",
+                    "description": "JSON with bibliographic fields and optional classification { primaryTopicId, topicIds, subfieldIds, fieldIds, domainIds, taxonomyVersion } for the canonical Research Repository filters."
+                  },
+                  "analysis": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Paper Fetcher response envelope JSON (maximum 10 MiB)."
+                  },
+                  "fullTextMarkdown": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Extracted Markdown, maximum 15 MiB; provide this or fullTextMapping."
+                  },
+                  "fullTextMapping": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Validated Fetcher full-text mapping JSON, maximum 25 MiB; provide this or fullTextMarkdown."
+                  },
+                  "pdf": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Source PDF when the project paper does not already have one; maximum 50 MiB."
+                  }
+                }
+              }
+            }
+          }
+        },
         "security": [
           {
             "publicApiKey": []
@@ -12265,6 +12409,94 @@
             }
           }
         ],
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/public/v1/repository/taxonomy/sync": {
+      "post": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "POST /taxonomy/sync",
+        "description": "Start or inspect a full OpenAlex taxonomy sync for the shared repository. Requires repository:write.",
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /taxonomy/sync",
+        "description": "Start or inspect a full OpenAlex taxonomy sync for the shared repository. Requires repository:write.",
         "security": [
           {
             "publicApiKey": []
@@ -13091,6 +13323,137 @@
         }
       }
     },
+    "/public/v1/repository/works/{workId}/classification": {
+      "patch": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "PATCH /works/{workId}/classification",
+        "description": "Update the canonical OpenAlex Topic hierarchy for an existing Work. IDs are validated by taxonomy level. Requires repository:write and resource access.",
+        "parameters": [
+          {
+            "name": "workId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "anyOf": [
+                  {
+                    "required": [
+                      "primaryTopicId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "topicIds"
+                    ]
+                  }
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "primaryTopicId": {
+                    "type": "string",
+                    "pattern": "^https://openalex\\.org/T[0-9]+$"
+                  },
+                  "topicIds": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^https://openalex\\.org/T[0-9]+$"
+                    }
+                  },
+                  "subfieldIds": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^https://openalex\\.org/subfields/[0-9]+$"
+                    }
+                  },
+                  "fieldIds": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^https://openalex\\.org/fields/[0-9]+$"
+                    }
+                  },
+                  "domainIds": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^https://openalex\\.org/domains/[1-4]$"
+                    }
+                  }
+                }
+              },
+              "example": {
+                "primaryTopicId": "https://openalex.org/T123",
+                "topicIds": [
+                  "https://openalex.org/T123"
+                ],
+                "subfieldIds": [
+                  "https://openalex.org/subfields/12"
+                ],
+                "fieldIds": [
+                  "https://openalex.org/fields/17"
+                ],
+                "domainIds": [
+                  "https://openalex.org/domains/2"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
     "/public/v1/repository/works/{workId}/metadata": {
       "get": {
         "tags": [
@@ -13166,7 +13529,7 @@
           "Research Repository"
         ],
         "summary": "POST /works/import",
-        "description": "Import a paper and its artifacts into the shared SYSTEM_WIDE repository without creating project membership. Requires repository:write.",
+        "description": "Import PDF or existing Work PDF/Markdown analysis into the shared SYSTEM_WIDE repository. A target workId permits DOI-free imports that reference an existing sourceArtifactId. Requires repository:write.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -13186,13 +13549,33 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "metadata",
-                  "pdf"
+                  "metadata"
+                ],
+                "anyOf": [
+                  {
+                    "required": [
+                      "pdf"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "workId",
+                      "sourceArtifactId"
+                    ]
+                  }
                 ],
                 "properties": {
                   "doi": {
                     "type": "string",
                     "description": "DOI identifier; it may also be supplied in metadata or the analysis payload."
+                  },
+                  "workId": {
+                    "type": "string",
+                    "description": "Existing repository Work ID for a DOI-free import."
+                  },
+                  "sourceArtifactId": {
+                    "type": "string",
+                    "description": "READY PDF or Markdown source artifact on workId; provide it with workId instead of pdf."
                   },
                   "metadata": {
                     "type": "string",
@@ -13200,7 +13583,8 @@
                   },
                   "pdf": {
                     "type": "string",
-                    "format": "binary"
+                    "format": "binary",
+                    "description": "Source PDF for a new Work or a PDF replacement."
                   },
                   "analysis": {
                     "type": "string",
@@ -13857,6 +14241,216 @@
           "Quality Assessment"
         ],
         "summary": "POST /quality-assessment/strategies/upsert",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/repository/taxonomy": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /repository/taxonomy",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/repository/works": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /repository/works",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/repository/works/{workId}": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /repository/works/{workId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/repository/works/{workId}/artifacts": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /repository/works/{workId}/artifacts",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/repository/works/{workId}/artifacts/{artifactId}/download": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "GET /repository/works/{workId}/artifacts/{artifactId}/download",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/repository/works/{workId}/classification": {
+      "patch": {
+        "tags": [
+          "System"
+        ],
+        "summary": "PATCH /repository/works/{workId}/classification",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/repository/works/upload": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "summary": "POST /repository/works/upload",
         "security": [
           {
             "bearerAuth": []
