@@ -8,6 +8,7 @@ import { PapersService } from '../papers/papers.service.js';
 import { db } from '../../config/firebase.js';
 import { uploadToCloudinary } from '../../config/cloudinary.js';
 import { researchRepository, identifierKey, normalizeDoi } from '../research-repository/research-repository.service.js';
+import { taxonomyLabelsFromProvenance } from '../research-repository/taxonomy-labels.js';
 import { tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.service.js';
 import { assertUploadablePdf } from '../grobid/pdf-validation.js';
 import { ConflictError, BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
@@ -240,6 +241,11 @@ export class PaperAnalysisService {
             keywords,
             externalIdentifiers: metadataValue.externalIdentifiers,
           },
+          classification: metadataValue.classification ? {
+            ...metadataValue.classification,
+            taxonomyLabels: metadataValue.classification.taxonomyLabels
+              || taxonomyLabelsFromProvenance(metadataValue.classificationProvenance, metadataValue.classification.primaryTopicId),
+          } : undefined,
           identifier: { doi: requestedDoi, openAlexId: metadataValue.openAlexId, external: metadataValue.externalIdentifiers },
           source: {
             provider: metadataValue.sourceProvider || 'SLR_PAPER_FETCHER',

@@ -24,9 +24,10 @@ Content type is `multipart/form-data`:
 |---|---:|---|
 | `paperId` | Conditional | Existing paper in this project. |
 | `doi` | Conditional | DOI from the Fetcher payload; required to find/create when no paperId is supplied. |
-| `metadata` | For new papers | JSON object with `title` and optional abstract/authors/year/journal. |
+| `metadata` | For metadata enrichment | JSON object with `title` and optional abstract/authors/year/journal, OpenAlex `openAlexId`, and `classification`. Classification accepts `primaryTopicId`, `topicIds`, `subfieldIds`, `fieldIds`, `domainIds`, and optional `taxonomyVersion`; it is merged into the Work classification used by existing Repository filters. |
 | `analysis` | Yes | Fetcher response JSON file (`.json`, max 10 MiB). |
-| `fullTextMarkdown` | Yes | Extracted Markdown (`.md`, max 15 MiB). |
+| `fullTextMarkdown` | One full-text artifact required | Extracted Markdown (`.md`, max 15 MiB); provide this or `fullTextMapping`. |
+| `fullTextMapping` | One full-text artifact required | Validated Fetcher full-text mapping JSON (`.json`, max 25 MiB); provide this or `fullTextMarkdown`. |
 | `pdf` | When paper has no saved PDF | Source PDF (max 50 MiB, PDF signature validation). If omitted, the existing PDF is linked. |
 
 Every create call requires an `Idempotency-Key` header (1–200 characters). DOI resolution prefers the canonical `researchIdentifiers` map and the Work-linked project paper, then checks inline/legacy Markdown metadata. A matching DOI reuses the existing project membership. A title mismatch, conflicting paperId/DOI, duplicate DOI membership, or a different already-saved PDF returns a conflict; the endpoint never identifies a paper from its filename.
@@ -49,6 +50,7 @@ Example response:
     "artifactUrls": {
       "analysisJson": "/api/public/projects/.../analysis-runs/.../artifacts/analysis-json",
       "fullTextMarkdown": "/api/public/projects/.../analysis-runs/.../artifacts/fulltext-markdown",
+      "fullTextMapping": "/api/public/projects/.../analysis-runs/.../artifacts/fulltext-mapping",
       "sourcePdf": "/api/public/projects/.../analysis-runs/.../artifacts/source-pdf"
     }
   },
@@ -63,10 +65,10 @@ The source JSON and Fetcher Markdown are immutable per run in authenticated Clou
 ```text
 GET /api/public/projects/{projectId}/papers/{paperId}/analysis-runs
 GET /api/public/projects/{projectId}/papers/{paperId}/analysis-runs/{runId}
-GET /api/public/projects/{projectId}/papers/{paperId}/analysis-runs/{runId}/artifacts/{analysis-json|fulltext-markdown|source-pdf}
+GET /api/public/projects/{projectId}/papers/{paperId}/analysis-runs/{runId}/artifacts/{analysis-json|fulltext-markdown|fulltext-mapping|source-pdf}
 ```
 
-Artifact GETs proxy bytes only for READY runs and set private/no-store caching. `analysis-json` and `fulltext-markdown` resolve via the run manifest. `source-pdf` resolves only through the paper's saved PDF pointer.
+Artifact GETs proxy bytes only for READY runs and set private/no-store caching. `analysis-json`, `fulltext-markdown`, and `fulltext-mapping` resolve via the run manifest. `source-pdf` resolves only through the paper's saved PDF pointer.
 
 ## Lifecycle and failure handling
 

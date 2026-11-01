@@ -36,8 +36,10 @@ interface OpenAlexRecord {
   abstract_inverted_index?: Record<string, number[]> | null;
   authorships?: Array<{ author?: { display_name?: string; orcid?: string | null }; institutions?: Array<{ display_name?: string }> }>;
   primary_location?: { source?: { display_name?: string | null; issn?: string[] | null } };
-  primary_topic?: { id?: string; domain?: { id?: string }; field?: { id?: string }; subfield?: { id?: string } };
-  topics?: Array<{ id?: string; domain?: { id?: string }; field?: { id?: string }; subfield?: { id?: string } }>;
+  open_access?: { is_oa?: boolean; oa_url?: string | null; oa_status?: string | null };
+  best_oa_location?: { landing_page_url?: string | null; pdf_url?: string | null } | null;
+  primary_topic?: { id?: string; display_name?: string; domain?: { id?: string; display_name?: string }; field?: { id?: string; display_name?: string }; subfield?: { id?: string; display_name?: string } };
+  topics?: Array<{ id?: string; display_name?: string; domain?: { id?: string; display_name?: string }; field?: { id?: string; display_name?: string }; subfield?: { id?: string; display_name?: string } }>;
   keywords?: Array<{ display_name?: string }>;
   ids?: { pmid?: string | null };
 }
@@ -122,6 +124,10 @@ function openAlexMetadata(record: OpenAlexRecord, doi: string): Partial<Canonica
     doi,
     normalizedDoi: doi,
     openAlexId: normalizeOpenAlexId(record.id),
+    ...(typeof record.open_access?.is_oa === 'boolean' ? { isOpenAccess: record.open_access.is_oa } : {}),
+    ...(record.open_access?.oa_url || record.best_oa_location?.pdf_url || record.best_oa_location?.landing_page_url
+      ? { openAccessUrl: record.open_access?.oa_url || record.best_oa_location?.pdf_url || record.best_oa_location?.landing_page_url || undefined }
+      : {}),
     publicationYear: typeof record.publication_year === 'number' ? record.publication_year : undefined,
     publicationDate: cleanText(record.publication_date),
     journal,
@@ -133,21 +139,38 @@ function openAlexMetadata(record: OpenAlexRecord, doi: string): Partial<Canonica
   };
 }
 
+function normalizeTitle(value: string): string {
+  return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
 function taxonId(value?: string): string | undefined {
-  const match = value?.trim().match(/(?:openalex\.org\/)?([DFST]\d+)\/?$/i);
-  return match ? `https://openalex.org/${match[1].toUpperCase()}` : undefined;
+  const normalized = value?.trim().replace(/^https?:\/\/openalex\.org\//i, '');
+  const match = normalized?.match(/^(?:domains\/([1-4])|D([1-4])|fields\/(\d+)|F(\d+)|subfields\/(\d+)|S(\d+)|T(\d+))$/i);
+  if (!match) return undefined;
+  if (match[1] || match[2]) return `https://openalex.org/domains/${match[1] || match[2]}`;
+  if (match[3] || match[4]) return `https://openalex.org/fields/${match[3] || match[4]}`;
+  if (match[5] || match[6]) return `https://openalex.org/subfields/${match[5] || match[6]}`;
+  return `https://openalex.org/T${match[7]}`;
 }
 
 function openAlexClassification(record: OpenAlexRecord): ResearchWorkRecord['classification'] {
   const topics = [record.primary_topic, ...(record.topics || [])].filter(Boolean);
   const ids = (select: (topic: NonNullable<typeof topics[number]>) => string | undefined) => compact(topics.map((topic) => taxonId(select(topic!))));
   const primaryTopicId = taxonId(record.primary_topic?.id);
+  const primary = record.primary_topic || topics[0];
+  const taxonomyLabels = primary ? {
+    ...(cleanText(primary.domain?.display_name) ? { domain: cleanText(primary.domain?.display_name) } : {}),
+    ...(cleanText(primary.field?.display_name) ? { field: cleanText(primary.field?.display_name) } : {}),
+    ...(cleanText(primary.subfield?.display_name) ? { subfield: cleanText(primary.subfield?.display_name) } : {}),
+    ...(cleanText(primary.display_name) ? { topic: cleanText(primary.display_name) } : {}),
+  } : undefined;
   return {
     ...(primaryTopicId ? { primaryTopicId } : {}),
     topicIds: ids((topic) => topic.id),
     subfieldIds: ids((topic) => topic.subfield?.id),
     fieldIds: ids((topic) => topic.field?.id),
     domainIds: ids((topic) => topic.domain?.id),
+    ...(taxonomyLabels && Object.keys(taxonomyLabels).length ? { taxonomyLabels } : {}),
   };
 }
 
@@ -177,6 +200,7 @@ export function hasMetadataGaps(metadata: CanonicalMetadata): boolean {
     metadata.pages, metadata.publisher, metadata.language, metadata.publicationType,
     metadata.openAlexId, metadata.keywords,
   ].some((value) => !hasUsefulValue(value))
+    || metadata.isOpenAccess === undefined
     || placeholders.test(metadata.journal || '')
     || placeholders.test(metadata.venue || '');
 }
@@ -184,6 +208,10 @@ export function hasMetadataGaps(metadata: CanonicalMetadata): boolean {
 export function mergeMissingMetadata(current: CanonicalMetadata, incoming: Partial<CanonicalMetadata>): CanonicalMetadata {
   const result = { ...current };
   for (const [key, value] of Object.entries(incoming) as Array<[keyof CanonicalMetadata, CanonicalMetadata[keyof CanonicalMetadata]]>) {
+    if (key === 'isOpenAccess' && typeof value === 'boolean') {
+      if (result.isOpenAccess === undefined) result.isOpenAccess = value;
+      continue;
+    }
     if (!hasUsefulValue(value)) continue;
     const existing = result[key];
     const placeholder = (key === 'journal' || key === 'venue')
@@ -248,4 +276,48 @@ export async function lookupMetadataByDoi(rawDoi: string): Promise<DoiMetadataLo
     }
   }
   return { metadata, classification, sources };
+}
+
+export async function lookupMetadataByTitle(rawTitle: string): Promise<DoiMetadataLookup> {
+  const title = rawTitle.trim();
+  const normalizedTitle = normalizeTitle(title);
+  if (!normalizedTitle) return { metadata: {}, classification: {}, sources: [] };
+
+  const openAlexUrl = `${env.OPENALEX_BASE_URL.replace(/\/$/, '')}/works`;
+  try {
+    const response = await axios.get<{ results?: OpenAlexRecord[] }>(openAlexUrl, {
+      params: {
+        search: title,
+        'per-page': 10,
+        ...(env.OPENALEX_API_KEY ? { api_key: env.OPENALEX_API_KEY } : {}),
+        ...(env.OPENALEX_MAILTO ? { mailto: env.OPENALEX_MAILTO } : {}),
+      },
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': env.OPENALEX_MAILTO ? `SLR System (mailto:${env.OPENALEX_MAILTO})` : 'SLR System',
+      },
+      timeout: 8_000,
+    });
+    const record = response.data.results?.find((candidate) =>
+      normalizeTitle(candidate.display_name || candidate.title || '') === normalizedTitle,
+    );
+    if (!record) return { metadata: {}, classification: {}, sources: [] };
+
+    const doi = normalizeDoi(record.doi) || '';
+    const metadata = openAlexMetadata(record, doi);
+    const classification = openAlexClassification(record);
+    return {
+      metadata,
+      classification,
+      sources: [{
+        provider: 'OPENALEX',
+        externalId: record.id || doi || normalizedTitle,
+        sourceUrl: `${openAlexUrl}?search=${encodeURIComponent(title)}`,
+        metadata: { ...metadata, classification } as Record<string, unknown>,
+      }],
+    };
+  } catch (error) {
+    logger.warn({ error: error instanceof Error ? error.message : String(error), title }, 'OpenAlex title metadata lookup failed');
+    return { metadata: {}, classification: {}, sources: [] };
+  }
 }

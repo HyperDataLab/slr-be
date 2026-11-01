@@ -34,6 +34,7 @@ import paperImportRoutes, { worksRouter as paperWorksRoutes } from './modules/pa
 import publicPaperImportRoutes from './modules/paper-import/public-paper-import.routes.js';
 import publicPaperAnalysisRoutes from './modules/paper-analysis/public-paper-analysis.routes.js';
 import publicRepositoryRoutes from './modules/repository-api/repository-api.routes.js';
+import sharedRepositoryRoutes from './modules/shared-repository/shared-repository.routes.js';
 import repositoryApiAdminRoutes from './modules/repository-api/repository-api.admin.routes.js';
 import adminPaperAssetsRoutes from './modules/admin-paper-assets/admin-paper-assets.routes.js';
 import paperDiscoveryRoutes from './modules/papers/paper-discovery.routes.js';
@@ -80,6 +81,7 @@ const requireLeaderForFulltext = (
 const router = Router();
 router.use('/public/papers', publicPaperImportRoutes);
 router.use('/public/v1/repository', publicRepositoryRoutes);
+router.use('/repository', sharedRepositoryRoutes);
 router.use('/public', publicPaperAnalysisRoutes);
 router.use('/admin/agents', adminAgentRoutes);
 router.use('/admin/repository-api-clients', repositoryApiAdminRoutes);

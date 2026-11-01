@@ -9,7 +9,7 @@ import { PapersService } from '../papers/papers.service.js';
 import type { Paper } from '../papers/papers.types.js';
 import { parseBibTex, parseRis, type ParsedPaper } from './paper-parser.util.js';
 import { assertUploadablePdf } from '../grobid/pdf-validation.js';
-import { hydratePapers, verifyPaperPdfAsset } from '../papers/paper-assets.js';
+import { hydratePapers, removePaperAsset, verifyPaperPdfAsset } from '../papers/paper-assets.js';
 import { tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.service.js';
 import { downloadPaperPdf } from '../pdf-processing/pdf-download.js';
 import type { PdfProcessingTicket } from '../pdf-processing/pdf-processing.types.js';
@@ -449,6 +449,9 @@ export class PaperImportService {
       { buffer: pdfBuffer, originalName: asset.fileName, size: pdfBuffer.byteLength, provisionalTitle: !hasTitle },
     );
     const processing = await tryEnqueuePdfProcessing(projectId, paper.id, paper.pdf?.storagePath);
+    if (paper.pdf?.storagePath && paper.pdf.storagePath !== verified.publicId) {
+      await removePaperAsset({ publicId: verified.publicId });
+    }
 
     return {
       importBatchId: null,

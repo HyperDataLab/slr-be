@@ -367,22 +367,31 @@ export async function seedDatabase() {
     title: 'Systematic Literature Review on AI-assisted Software Engineering',
     description: 'A comprehensive review examining the adoption, efficacy, correctness, security vulnerabilities, and developer productivity impacts of Large Language Models in software development.',
     domain: 'Computer Science / Software Engineering',
-    status: 'SCREENING',
-    statusText: 'Active',
+    status: 'COMPLETED',
+    statusText: 'Completed',
     ownerId: 'leader_user',
     memberUserIds: ['leader_user', 'admin_user', 'reviewer_user', 'reviewer_test_1', 'reviewer_test_2'],
     startDate: pastDays(45),
     endDate: pastDays(-60),
     createdAt: pastDays(45),
     updatedAt: now,
-    identification: { status: 2, statusText: 'Completed', completedAt: pastDays(25) },
-    studySelection: { status: 1, statusText: 'InProgress', startedAt: pastDays(24) },
-    qualityAssessment: { status: 1, statusText: 'InProgress', startedAt: pastDays(10) },
-    dataExtraction: { status: 0, statusText: 'NotStarted' },
-    synthesis: { status: 0, statusText: 'NotStarted' },
+    identification: { status: 2, statusText: 'Completed', startedAt: pastDays(35), completedAt: pastDays(25) },
+    studySelection: { status: 2, statusText: 'Completed', startedAt: pastDays(24), completedAt: pastDays(15) },
+    qualityAssessment: { status: 2, statusText: 'Completed', startedAt: pastDays(14), completedAt: pastDays(8) },
+    dataExtraction: { status: 2, statusText: 'Completed', startedAt: pastDays(7), completedAt: pastDays(3) },
+    synthesis: { status: 2, statusText: 'Completed', startedAt: pastDays(3), completedAt: pastDays(1) },
     reviewProcess: {
+      id: `rp_${p1Id}`,
+      projectId: p1Id,
       name: 'AI-assisted Software Engineering Review Process',
       notes: 'Focus on empirical benchmarks and developer field studies.',
+      status: 2,
+      statusText: 'Completed',
+      startedAt: pastDays(35),
+      completedAt: pastDays(1),
+      createdBy: 'leader_user',
+      createdAt: pastDays(25),
+      updatedAt: now,
     },
   });
 
@@ -404,6 +413,30 @@ export async function seedDatabase() {
   }
 
   // Project 1 Protocol
+  const p1SearchStrategies = [
+    {
+      sourceId: 'source_ieee',
+      sourceName: 'IEEE Xplore',
+      query: '("Large Language Model" OR "LLM" OR "Generative AI" OR "Copilot") AND ("Code Generation" OR "Program Synthesis" OR "Software Engineering")',
+      executedAt: pastDays(30),
+      resultsCount: 65,
+    },
+    {
+      sourceId: 'source_acm',
+      sourceName: 'ACM Digital Library',
+      query: '("LLM" OR "Codex" OR "Copilot") AND ("developer productivity" OR "code completion" OR "benchmark")',
+      executedAt: pastDays(29),
+      resultsCount: 48,
+    },
+    {
+      sourceId: 'source_arxiv',
+      sourceName: 'arXiv',
+      query: 'all:"LLMs for Software Engineering" AND all:"empirical evaluation"',
+      executedAt: pastDays(28),
+      resultsCount: 82,
+    },
+  ];
+
   await p1Ref.collection('protocol').doc('main').set({
     researchQuestions: [
       {
@@ -443,31 +476,61 @@ export async function seedDatabase() {
       { id: 'ec3', code: 'EC3', description: 'Studies focusing exclusively on non-code generation tasks (e.g., natural language translation, speech) without software engineering context.' },
       { id: 'ec4', code: 'EC4', description: 'Duplicate publications or earlier workshop versions superseded by an included full conference or journal publication.' },
     ],
-    searchStrategies: [
-      {
-        sourceId: 'source_ieee',
-        sourceName: 'IEEE Xplore',
-        query: '("Large Language Model" OR "LLM" OR "Generative AI" OR "Copilot") AND ("Code Generation" OR "Program Synthesis" OR "Software Engineering")',
-        executedAt: pastDays(30),
-        resultsCount: 65,
-      },
-      {
-        sourceId: 'source_acm',
-        sourceName: 'ACM Digital Library',
-        query: '("LLM" OR "Codex" OR "Copilot") AND ("developer productivity" OR "code completion" OR "benchmark")',
-        executedAt: pastDays(29),
-        resultsCount: 48,
-      },
-      {
-        sourceId: 'source_arxiv',
-        sourceName: 'arXiv',
-        query: 'all:"LLMs for Software Engineering" AND all:"empirical evaluation"',
-        executedAt: pastDays(28),
-        resultsCount: 82,
-      },
-    ],
+    searchStrategies: p1SearchStrategies,
     updatedAt: now,
   });
+
+  // Search sources and executions are separate from the protocol document and
+  // are queried directly by the identification workspace.
+  const p1SearchSourceDetails = [
+    {
+      sourceId: 'source_ieee',
+      masterSourceId: 'ieee-xplore',
+      name: 'IEEE Xplore',
+      url: 'https://ieeexplore.ieee.org',
+    },
+    {
+      sourceId: 'source_acm',
+      masterSourceId: 'acm-digital-library',
+      name: 'ACM Digital Library',
+      url: 'https://dl.acm.org',
+    },
+    {
+      sourceId: 'source_arxiv',
+      masterSourceId: 'arxiv',
+      name: 'arXiv',
+      url: 'https://arxiv.org',
+    },
+  ];
+
+  for (const [index, source] of p1SearchSourceDetails.entries()) {
+    const strategy = p1SearchStrategies[index];
+    await p1Ref.collection('searchSources').doc(source.sourceId).set({
+      sourceId: source.sourceId,
+      masterSourceId: source.masterSourceId,
+      projectId: p1Id,
+      name: source.name,
+      url: source.url,
+      strategies: [strategy],
+      createdAt: pastDays(31),
+      updatedAt: now,
+    });
+
+    await p1Ref.collection('searchExecutions').doc(`exec_${source.sourceId}`).set({
+      id: `exec_${source.sourceId}`,
+      projectId: p1Id,
+      identificationProcessId: `ip_${p1Id}`,
+      searchSourceId: source.sourceId,
+      searchSource: source.name,
+      searchQuery: strategy.query,
+      executedAt: strategy.executedAt,
+      resultCount: strategy.resultsCount,
+      type: 0,
+      status: 'COMPLETED',
+      createdAt: strategy.executedAt,
+      updatedAt: strategy.executedAt,
+    });
+  }
 
   // Quality Assessment strategy for Project 1: one strategy per project, ids are prefixed with the project id.
   const qaStrategyId = `${p1Id}__strategy`;
@@ -887,6 +950,30 @@ export async function seedDatabase() {
     await papersForProject(p1Ref).doc(p.id).set(p);
   }
 
+  // Keep the completed process summary consistent with the paper-pool states.
+  // Any unresolved status or screening conflict makes the overview reopen Study Selection.
+  const completedExclusions = [
+    { paperId: 'paper_repair_tse_2023', reasonId: 'ec4', reason: 'Secondary survey rather than a primary empirical study.' },
+    { paperId: 'paper_conflict_prompt_2024', reasonId: 'ec3', reason: 'Unit-test generation is outside this review protocol scope.' },
+    { paperId: 'paper_screening_ft_fuzzing_2024', reasonId: 'ec3', reason: 'Focuses on vulnerability discovery, outside the protocol intervention scope.' },
+    { paperId: 'paper_screening_ta_refactoring_2024', reasonId: 'ec3', reason: 'Refactoring-only evaluation is outside the protocol intervention scope.' },
+    { paperId: 'paper_ethics_workshop_2022', reasonId: 'ec1', reason: 'Short workshop position paper without empirical experiments.' },
+    { paperId: 'paper_non_english_2023', reasonId: 'ec2', reason: 'Non-English language publication.' },
+    { paperId: 'paper_no_benchmark_2023', reasonId: 'ec3', reason: 'No empirical evaluation or structured validation.' },
+    { paperId: 'paper_imported_ui_test_2025', reasonId: 'ec3', reason: 'Mobile UI testing is outside the protocol scope.' },
+    { paperId: 'paper_imported_security_audit_2025', reasonId: 'ec3', reason: 'Infrastructure-as-code auditing is outside the protocol scope.' },
+  ];
+  for (const exclusion of completedExclusions) {
+    await papersForProject(p1Ref).doc(exclusion.paperId).set({
+      status: 'EXCLUDED',
+      isConflict: false,
+      exclusionReasonId: exclusion.reasonId,
+      exclusionReasonText: exclusion.reason,
+      exclusionStage: 'TITLE_ABSTRACT',
+      updatedAt: now,
+    }, { merge: true });
+  }
+
   // -------------------------------------------------------------------------
   // Deduplication Duplicate Pairs (Subcollection on Project 1)
   // -------------------------------------------------------------------------
@@ -900,8 +987,11 @@ export async function seedDatabase() {
     confidenceScore: 0.98,
     method: 1,
     methodText: 'TITLE_FUZZY',
-    reviewStatus: 0, // 0 = Pending (User can test Confirm/Reject buttons in UI)
-    reviewStatusText: 'Pending',
+    reviewStatus: 1,
+    reviewStatusText: 'Confirmed',
+    resolvedDecision: 1,
+    resolvedBy: 'leader_user',
+    resolvedAt: pastDays(20),
     deduplicationNotes: 'ArXiv preprint superseded by ACM TOSEM peer-reviewed journal version.',
     detectedAt: pastDays(21),
   });
@@ -937,7 +1027,7 @@ export async function seedDatabase() {
   // -------------------------------------------------------------------------
   logger.info('🗳️ Seeding Reviewer Screening Decisions & Votes...');
 
-  // 1. Conflict Paper: 1 Reviewer says INCLUDE, 1 Reviewer says EXCLUDE -> Tests Conflict Resolution UI!
+  // 1. Seed the conflict paper with its resolved exclusion decision.
   const conflictPaperRef = papersForProject(p1Ref).doc('paper_conflict_prompt_2024');
   await conflictPaperRef.collection('screeningDecisions').doc('reviewer_user_TITLE_ABSTRACT').set({
     id: 'reviewer_user_TITLE_ABSTRACT',
@@ -945,8 +1035,9 @@ export async function seedDatabase() {
     paperId: 'paper_conflict_prompt_2024',
     reviewerId: 'reviewer_user',
     stage: 'TITLE_ABSTRACT',
-    decision: 'INCLUDE',
-    comment: 'Direct empirical comparison between zero-shot and chain-of-thought prompting on unit test generation. Strongly relevant to RQ1 and RQ2.',
+    decision: 'EXCLUDE',
+    exclusionReasonId: 'ec3',
+    comment: 'Leader confirmed exclusion because unit-test generation is outside the protocol scope.',
     createdAt: pastDays(15),
     updatedAt: pastDays(15),
   });
@@ -959,7 +1050,7 @@ export async function seedDatabase() {
     stage: 'TITLE_ABSTRACT',
     decision: 'EXCLUDE',
     exclusionReasonId: 'ec3',
-    comment: 'Evaluates unit test synthesis rather than primary production code generation. Borderline relevance.',
+    comment: 'Agrees with the resolved exclusion: unit-test synthesis is outside the protocol scope.',
     createdAt: pastDays(14),
     updatedAt: pastDays(14),
   });
@@ -1009,6 +1100,35 @@ export async function seedDatabase() {
       createdAt: pastDays(12),
       updatedAt: pastDays(12),
     });
+    await paperRef.collection('screeningDecisions').doc('reviewer_test_1_FULL_TEXT').set({
+      id: 'reviewer_test_1_FULL_TEXT',
+      projectId: p1Id,
+      paperId,
+      reviewerId: 'reviewer_test_1',
+      stage: 'FULL_TEXT',
+      decision: 'INCLUDE',
+      comment: 'Full-text eligibility confirmed against the protocol.',
+      createdAt: pastDays(12),
+      updatedAt: pastDays(12),
+    });
+  }
+
+  for (const exclusion of completedExclusions) {
+    const paperRef = papersForProject(p1Ref).doc(exclusion.paperId);
+    for (const reviewerId of ['reviewer_user', 'reviewer_test_1']) {
+      await paperRef.collection('screeningDecisions').doc(`${reviewerId}_TITLE_ABSTRACT`).set({
+        id: `${reviewerId}_TITLE_ABSTRACT`,
+        projectId: p1Id,
+        paperId: exclusion.paperId,
+        reviewerId,
+        stage: 'TITLE_ABSTRACT',
+        decision: 'EXCLUDE',
+        exclusionReasonId: exclusion.reasonId,
+        comment: exclusion.reason,
+        createdAt: pastDays(13),
+        updatedAt: pastDays(13),
+      });
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1041,7 +1161,7 @@ export async function seedDatabase() {
     },
   ];
 
-  for (const paperId of ['paper_codex_2021', 'paper_copilot_icse_2022', 'paper_security_sp_2022', 'paper_swe_bench_2024']) {
+  for (const paperId of includedPaperIds) {
     const paperRef = papersForProject(p1Ref).doc(paperId);
     for (const reviewer of qaReviewers) {
       const totalScore = Object.values(reviewer.scores).reduce((sum, item) => sum + item.score, 0);
@@ -1066,6 +1186,21 @@ export async function seedDatabase() {
         updatedAt: reviewer.createdAt,
       });
     }
+    await paperRef.set({
+      qualityResolution: {
+        id: `${p1Id}__${paperId}`,
+        qualityAssessmentProcessId: `qa_${p1Id}`,
+        paperId,
+        finalDecision: 1,
+        finalScore: 3.75,
+        resolutionNotes: 'Seeded final quality verdict for the completed demo review.',
+        resolvedBy: 'leader_user',
+        resolvedByName: 'Dr. Alex Morgan (Project Leader)',
+        resolvedAt: pastDays(6),
+        method: 'AUTO',
+      },
+      updatedAt: pastDays(6),
+    }, { merge: true });
   }
 
   // -------------------------------------------------------------------------
@@ -1122,10 +1257,10 @@ export async function seedDatabase() {
       recordsIdentified: 16,
       duplicatesRemoved: 1,
       recordsScreenedTitleAbstract: 15,
-      recordsExcludedTitleAbstract: 3,
-      reportsSoughtForRetrieval: 12,
+      recordsExcludedTitleAbstract: 9,
+      reportsSoughtForRetrieval: 6,
       reportsNotRetrieved: 0,
-      reportsAssessedForEligibility: 12,
+      reportsAssessedForEligibility: 6,
       reportsExcludedFullText: 0,
       studiesIncluded: 6,
     },
@@ -1138,16 +1273,16 @@ export async function seedDatabase() {
       {
         stage: 'RecordsScreened',
         total: 15,
-        sideBox: { stage: 'RecordsExcluded', total: 3 },
+        sideBox: { stage: 'RecordsExcluded', total: 9 },
       },
       {
         stage: 'ReportsSoughtForRetrieval',
-        total: 12,
+        total: 6,
         sideBox: { stage: 'ReportsNotRetrieved', total: 0 },
       },
       {
         stage: 'ReportsAssessed',
-        total: 12,
+        total: 6,
         sideBox: { stage: 'ReportsExcluded', total: 0 },
       },
     ],

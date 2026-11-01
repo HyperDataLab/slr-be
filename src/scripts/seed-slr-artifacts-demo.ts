@@ -1,6 +1,14 @@
+import { createHash } from 'node:crypto';
 import { db } from '../config/firebase.js';
-import { extractionTemplateVersionRef } from '../modules/data-extraction/extraction.persistence.js';
+import { buildExtractionCitation, extractionTemplateVersionRef } from '../modules/data-extraction/extraction.persistence.js';
+import { buildStandardExtractionTemplate } from '../modules/data-extraction/extraction.templates.js';
 import type { ExtractionField, ExtractionTemplate } from '../modules/data-extraction/extraction.types.js';
+import { DEFAULT_GENERATION_OPTIONS } from '../modules/slr-artifacts/slr-artifacts.types.js';
+import { SlrArtifactsService } from '../modules/slr-artifacts/slr-artifacts.service.js';
+import { buildPaperAifGraph } from '../modules/paper-ai-analysis/paper-ai-analysis.service.js';
+import { PAPER_AI_ANALYSIS_SCHEMA_VERSION } from '../modules/paper-ai-analysis/paper-ai-analysis.types.js';
+import { paperSourceRevision } from '../modules/paper-ai-analysis/paper-ai-analysis.queue.js';
+import { buildSourceValueId } from '../modules/synthesis/synthesis-ids.js';
 
 import { papersForProject } from '../modules/papers/paper-collection.js';
 /**
@@ -8,8 +16,8 @@ import { papersForProject } from '../modules/papers/paper-collection.js';
  * can be tried in the UI. It writes the project, its members, a protocol with research questions
  * and six INCLUDED papers. It never touches Firebase Auth or any other project.
  *
- * Next steps: `npx tsx src/scripts/seed-synthesis-ready.ts proj_slr_artifacts_demo`, then start
- * Synthesis as the leader and add themes with evidence.
+ * The rich default seeds Identification, both Screening stages, Data Extraction, paper argument
+ * analysis, and deterministic A1-A10 artifacts in one emulator-only run. No PDF is required.
  *
  * Two variants, so both stay available:
  * - default: `proj_slr_artifacts_demo`, which uses the standard extraction template (five text fields).
@@ -18,10 +26,10 @@ import { papersForProject } from '../modules/papers/paper-collection.js';
  * - `rich`: `proj_slr_artifacts_rich`, which writes its own template with select fields and PICOC-style
  *   fields so every artifact has content to show.
  *
- * Usage: npx tsx src/scripts/seed-slr-artifacts-demo.ts [rich]
+ * Usage: npx tsx src/scripts/seed-slr-artifacts-demo.ts [standard|rich]
  * Safe to run more than once: it rewrites only the documents it owns.
  */
-const RICH = process.argv[2] === 'rich';
+const RICH = process.argv[2] !== 'standard';
 const PROJECT_ID = RICH ? 'proj_slr_artifacts_rich' : 'proj_slr_artifacts_demo';
 const DEMO_KEY = RICH ? 'slr-artifacts-rich-v1' : 'slr-artifacts-demo-v1';
 const now = new Date().toISOString();
@@ -37,56 +45,62 @@ const papers = [
   {
     id: 'demo_paper_codex_2021',
     title: 'Evaluating Large Language Models Trained on Code',
-    authors: ['Mark Chen', 'Jerry Tworek', 'Heewoo Jun'],
+    authors: ['Mark Chen', 'Jerry Tworek', 'Heewoo Jun', 'Qiming Yuan', 'Henrique Ponde de Oliveira Pinto', 'Jared Kaplan'],
     year: 2021,
     journal: 'arXiv preprint',
     doi: '10.48550/arXiv.2107.03374',
+    keywords: ['code generation', 'large language models', 'Codex', 'HumanEval'],
     abstract: 'We introduce Codex, a GPT language model fine-tuned on public code, and study its Python code-writing ability. A fine-tuned version solves 28.8% of problems on HumanEval, whereas GPT-3 solves 0%. Repeated sampling from the model is a surprisingly effective strategy. Our evaluation also shows that the model struggles with long chains of operations.',
   },
   {
     id: 'demo_paper_copilot_2022',
-    title: 'An Empirical Evaluation of GitHub Copilot on Code Completion Tasks',
-    authors: ['Alice Johnson', 'Bob Miller', 'Carol Danvers'],
+    title: "An Empirical Evaluation of GitHub Copilot's Code Suggestions",
+    authors: ['Nhan Nguyen', 'Sarah Nadi'],
     year: 2022,
     journal: 'ICSE 2022',
-    doi: '10.1145/3510003.3510050',
-    abstract: 'GitHub Copilot is an AI pair programmer. We evaluate its accuracy on programming benchmarks across Python, Java and C++. Functional correctness varies strongly by language and by task difficulty. Copilot suggestions are frequently syntactically valid but semantically wrong.',
+    doi: '10.6084/m9.figshare.18515141',
+    keywords: ['GitHub Copilot', 'code completion', 'correctness', 'understandability'],
+    abstract: 'The authors evaluate 132 Copilot solutions generated from 33 LeetCode questions in four programming languages. Java suggestions have the highest correctness score (57%) and JavaScript the lowest (27%); suggestions show low complexity without notable differences between languages.',
   },
   {
     id: 'demo_paper_security_2023',
-    title: 'Security Weaknesses of Copilot Generated Code in GitHub Projects',
-    authors: ['Yujia Fu', 'Peng Liang', 'Amjed Tahir'],
-    year: 2023,
-    journal: 'ACM Transactions on Software Engineering and Methodology',
-    doi: '10.1145/3643674',
-    abstract: 'We analyze code snippets generated by Copilot in public GitHub projects. About 35% of the snippets contain security weaknesses across several CWE categories. Developers rarely review generated code for vulnerabilities. Static analysis is able to detect most of these weaknesses.',
+    title: 'Asleep at the Keyboard? Assessing the Security of GitHub Copilot Code Contributions',
+    authors: ['Hammond Pearce', 'Baleegh Ahmad', 'Benjamin Tan', 'Brendan Dolan-Gavitt', 'Ramesh Karri'],
+    year: 2022,
+    journal: 'IEEE Symposium on Security and Privacy',
+    doi: '10.1109/SP46214.2022.9833571',
+    keywords: ['GitHub Copilot', 'software security', 'CWE', 'vulnerability'],
+    abstract: 'We evaluate code generated by GitHub Copilot across 89 scenarios covering 18 CWEs. The study finds that a substantial fraction of generated programs are vulnerable, demonstrating that code completion systems can introduce security weaknesses and that developers should review generated code carefully.',
   },
   {
     id: 'demo_paper_productivity_2023',
     title: 'The Impact of AI on Developer Productivity: Evidence from GitHub Copilot',
-    authors: ['Sida Peng', 'Eirini Kalliamvakou', 'Peter Cihon'],
+    authors: ['Sida Peng', 'Eirini Kalliamvakou', 'Peter Cihon', 'Mert Demirer'],
     year: 2023,
     journal: 'arXiv preprint',
     doi: '10.48550/arXiv.2302.06590',
+    keywords: ['developer productivity', 'GitHub Copilot', 'controlled experiment'],
     abstract: 'In a controlled experiment, developers with access to Copilot completed an HTTP server task 55.8% faster than the control group. The effect was larger for less experienced developers. We did not measure long-term code quality in this experiment.',
   },
   {
     id: 'demo_paper_repair_2024',
-    title: 'Automated Program Repair in the Era of Large Pre-trained Language Models',
-    authors: ['Chunqiu Steven Xia', 'Yuxiang Wei', 'Lingming Zhang'],
-    year: 2024,
-    journal: 'ICSE 2023',
-    doi: '10.1109/ICSE48619.2023.00129',
-    abstract: 'We study how large language models perform on automated program repair across several benchmarks. Larger models repair more bugs than traditional repair tools. Repair success depends strongly on how the prompt is constructed. Results on contaminated benchmarks may be overstated.',
+    title: 'On the Robustness of Code Generation Techniques: An Empirical Study on GitHub Copilot',
+    authors: ['Antonio Mastropaolo', 'Luca Pascarella', 'Emanuela Guglielmi', 'Matteo Ciniselli', 'Simone Scalabrino', 'Rocco Oliveto', 'Gabriele Bavota'],
+    year: 2023,
+    journal: 'arXiv preprint',
+    doi: '10.48550/arXiv.2302.00438',
+    keywords: ['robustness', 'code generation', 'GitHub Copilot', 'prompt variation'],
+    abstract: 'The study examines whether semantically equivalent changes to natural-language descriptions affect Copilot code completions. Across 892 Java methods, changing the description changed recommendations in about 46% of cases and affected correctness in about 28% of cases.',
   },
   {
     id: 'demo_paper_swebench_2024',
     title: 'SWE-bench: Can Language Models Resolve Real-World GitHub Issues?',
-    authors: ['Carlos Jimenez', 'John Yang', 'Alexander Wettig'],
-    year: 2024,
-    journal: 'ICLR 2024',
+    authors: ['Carlos E. Jimenez', 'John Yang', 'Alexander Wettig', 'Shunyu Yao', 'Kexin Pei', 'Ofir Press', 'Karthik Narasimhan'],
+    year: 2023,
+    journal: 'arXiv preprint',
     doi: '10.48550/arXiv.2310.06770',
-    abstract: 'We introduce SWE-bench, a benchmark of 2,294 real GitHub issues. The best evaluated model resolves only 1.96% of the issues. Models struggle with long contexts and with coordinating changes across files. The benchmark can be extended as new issues appear.',
+    keywords: ['SWE-bench', 'software engineering', 'GitHub issues', 'benchmark'],
+    abstract: 'SWE-bench contains 2,294 issue-resolving tasks from real GitHub repositories. The paper evaluates language models on applying changes to repository code and finds that the benchmark remains challenging, with the evaluated Claude 2 baseline resolving 1.96% of instances.',
   },
 ] as const;
 
@@ -178,6 +192,255 @@ const seedQuality = async (projectRef: FirebaseFirestore.DocumentReference) => {
   }
 };
 
+/** Populate the first three SLR phases with explicit demo-only workflow records. */
+const seedIdentificationAndScreening = async (projectRef: FirebaseFirestore.DocumentReference) => {
+  const searchSources = [
+    { id: 'demo_arxiv', name: 'arXiv', url: 'https://arxiv.org', count: 42 },
+    { id: 'demo_acm', name: 'ACM Digital Library', url: 'https://dl.acm.org', count: 31 },
+    { id: 'demo_ieee', name: 'IEEE Xplore', url: 'https://ieeexplore.ieee.org', count: 27 },
+  ];
+  for (const source of searchSources) {
+    const strategy = {
+      strategyId: `${source.id}_strategy`, searchSourceId: source.id,
+      searchString: '("large language model" OR LLM OR Copilot OR Codex) AND (software engineering OR code generation)',
+      executedAt: daysAgo(24), resultsCount: source.count, importedCount: Math.min(source.count, 2),
+      status: 'COMPLETED', demoWalkthrough: DEMO_KEY,
+    };
+    await projectRef.collection('searchSources').doc(source.id).set({
+      sourceId: source.id, projectId: PROJECT_ID, name: source.name, url: source.url,
+      strategies: [strategy], createdAt: daysAgo(28), updatedAt: now, demoWalkthrough: DEMO_KEY,
+    }, { merge: true });
+  }
+  const batchPapers = papers.map((paper) => ({
+    paperId: paper.id, title: paper.title, doi: paper.doi, status: 'IMPORTED',
+    selectedSources: ['arXiv', 'ACM Digital Library', 'IEEE Xplore'],
+  }));
+  await projectRef.collection('importBatches').doc(`${DEMO_KEY}-batch`).set({
+    id: `${DEMO_KEY}-batch`, projectId: PROJECT_ID, source: 'DEMO_BIBLIOGRAPHIC_METADATA',
+    searchSource: 'Multi-source demo search', fileName: null, fileType: 'API',
+    totalRecords: 100, count: papers.length, importedRecords: papers.length,
+    duplicateRecords: 1, paperIds: papers.map((paper) => paper.id), papers: batchPapers,
+    importedBy: 'leader_user', importedAt: daysAgo(23), createdAt: daysAgo(23), updatedAt: now,
+    demoWalkthrough: { key: DEMO_KEY, illustrativeCounts: true },
+  }, { merge: true });
+
+  for (const paper of papers) {
+    const paperRef = papersForProject(projectRef).doc(paper.id);
+    for (const stage of ['TITLE_ABSTRACT', 'FULL_TEXT'] as const) {
+      for (const reviewer of members.filter((member) => member.role === 'REVIEWER')) {
+        const decisionId = `${reviewer.userId}_${stage}`;
+        await paperRef.collection('screeningDecisions').doc(decisionId).set({
+          id: decisionId, projectId: PROJECT_ID, paperId: paper.id, reviewerId: reviewer.userId,
+          stage, decision: 'INCLUDE', comment: 'DEMO ONLY: illustrative reviewer decision for UI walkthrough.',
+          createdAt: daysAgo(stage === 'FULL_TEXT' ? 16 : 19), updatedAt: now,
+          demoWalkthrough: DEMO_KEY,
+        }, { merge: true });
+      }
+    }
+    await projectRef.collection('reviewProcessPapers').doc(paper.id).set({
+      id: paper.id, paperId: paper.id, reviewProcessId: `rp_${PROJECT_ID}`,
+      reviewerIds: ['reviewer_test_1', 'reviewer_test_2'],
+      memberIds: members.map((member) => member.userId), status: 1,
+      createdAt: daysAgo(20), updatedAt: now, demoWalkthrough: DEMO_KEY,
+    }, { merge: true });
+    await paperRef.set({
+      status: 'INCLUDED', screeningStage: 'FULL_TEXT', isDuplicate: false,
+      screeningDemo: { decisionCount: 4, consensus: 'INCLUDE', note: 'DEMO ONLY: simulated dual-review workflow.' },
+    }, { merge: true });
+  }
+};
+
+const extractionValuesFor = (template: ExtractionTemplate, paper: typeof papers[number]) => {
+  const values: Record<string, unknown> = {};
+  const index = papers.findIndex((candidate) => candidate.id === paper.id);
+  for (const section of template.sections) for (const field of section.fields) {
+    if (!field.fieldId) continue;
+    const name = field.name.toLowerCase();
+    if (field.fieldType === 1) values[field.fieldId] = { numericValue: name.includes('year') ? paper.year : 55.8 };
+    else if (field.fieldType === 4) {
+      const selected = field.options[index % Math.max(field.options.length, 1)];
+      if (selected?.optionId) values[field.fieldId] = { optionId: selected.optionId };
+    } else {
+      const value = name.includes('population') ? ['Python programmers', 'LeetCode tasks', 'Code-generation scenarios', 'Professional developers', 'Java methods', 'GitHub issue tasks'][index]
+        : name.includes('intervention') ? 'Large language model code assistant'
+          : name.includes('comparator') ? ['GPT-3 baseline', 'Human-written solutions', 'Secure coding review', 'No-assistant control group', 'Semantically equivalent prompts', 'Baseline language models'][index]
+            : name.includes('outcome') ? ['HumanEval pass rate', 'Functional correctness', 'CWE vulnerability rate', 'Task completion time', 'Recommendation stability', 'Issue resolution rate'][index]
+              : name.includes('context') ? ['Python synthesis benchmark', 'Multi-language programming tasks', 'Security weakness scenarios', 'Controlled JavaScript experiment', 'Java method generation', 'Real GitHub repositories'][index]
+                : name.includes('conclusion') || name.includes('finding') ? paper.abstract
+                  : name.includes('limitation') ? 'DEMO ONLY: limitations text is illustrative and not extracted from a PDF.'
+                    : name.includes('mechanism') ? ['Fine-tuned code language model', 'Natural-language code suggestion', 'Security scenario evaluation', 'AI pair-programming assistance', 'Prompt paraphrase sensitivity', 'Repository-level issue resolution'][index]
+                      : name.includes('moderator') ? ['Programming language', 'Task difficulty', 'CWE category', 'Developer experience', 'Prompt wording', 'Repository context'][index]
+                        : paper.title;
+      values[field.fieldId] = { stringValue: value };
+    }
+  }
+  return values;
+};
+
+const seedExtractionAndArtifacts = async (projectRef: FirebaseFirestore.DocumentReference) => {
+  const template = RICH ? buildRichTemplate() : buildStandardExtractionTemplate(PROJECT_ID, now);
+  const templateRef = projectRef.collection('extractionTemplates').doc(template.templateId);
+  await templateRef.set(template, { merge: true });
+  await extractionTemplateVersionRef(templateRef, template.version).set(template, { merge: true });
+  const reviewerIds = ['reviewer_test_1', 'reviewer_test_2'];
+
+  for (const [index, paper] of papers.entries()) {
+    const paperRef = papersForProject(projectRef).doc(paper.id);
+    const citation = buildExtractionCitation(paper as Record<string, unknown>);
+    const values = extractionValuesFor(template, paper);
+    await projectRef.collection('extractionAssignments').doc(paper.id).set({
+      id: paper.id, projectId: PROJECT_ID, paperId: paper.id, reviewerIds,
+      templateId: template.templateId, templateVersion: template.version, version: 1,
+      assignedBy: 'leader_user', assignedAt: daysAgo(14), updatedAt: now,
+      status: 'COMPLETED', demoWalkthrough: DEMO_KEY,
+    }, { merge: true });
+    const recordBase = {
+      projectId: PROJECT_ID, paperId: paper.id, templateId: template.templateId,
+      templateVersion: template.version, citation, version: 1,
+      createdAt: daysAgo(12), updatedAt: now, demoWalkthrough: DEMO_KEY,
+    };
+    for (const reviewerId of reviewerIds) {
+      await paperRef.collection('extractionRecords').doc(reviewerId).set({
+        ...recordBase, id: reviewerId, reviewerId, draftValues: values, values,
+        status: 'SUBMITTED', submittedAt: daysAgo(10 + index),
+      }, { merge: true });
+    }
+    await paperRef.collection('extractionRecords').doc('consensus').set({
+      ...recordBase, id: 'consensus', reviewerIds, values, findings: [], status: 'COMPLETED',
+      version: 1, completedAt: daysAgo(8),
+    }, { merge: true });
+    await paperRef.set({
+      qualityResolution: {
+        id: `${PROJECT_ID}__${paper.id}`, qualityAssessmentProcessId: `qa_${PROJECT_ID}`,
+        paperId: paper.id, finalDecision: index === 2 ? 0 : 1,
+        finalScore: [4, 2, 0, 4, 2, 0][index], maxScore: 4,
+        resolvedBy: 'leader_user', resolvedByName: 'Demo project leader', resolvedAt: daysAgo(7),
+        method: 'DEMO', resolutionNotes: 'DEMO ONLY: illustrative score; no PDF appraisal was performed.',
+      },
+    }, { merge: true });
+  }
+
+  const themeDefinitions = [
+    { id: 'demo-theme-findings', name: 'Reported study findings', fieldId: `fld_main_findings_${PROJECT_ID}`, colorCode: '#2563eb' },
+    { id: 'demo-theme-outcomes', name: 'Outcomes and context', fieldId: `fld_outcome_${PROJECT_ID}`, colorCode: '#0f766e' },
+    { id: 'demo-theme-mechanisms', name: 'Mechanisms and moderators', fieldId: `fld_mechanism_${PROJECT_ID}`, colorCode: '#9333ea' },
+  ];
+  for (const theme of themeDefinitions) {
+    const themeRef = projectRef.collection('synthesisThemes').doc(theme.id);
+    await themeRef.set({
+      id: theme.id, projectId: PROJECT_ID, name: `DEMO: ${theme.name}`,
+      description: 'DEMO ONLY: illustrative synthesis theme for UI display.', colorCode: theme.colorCode,
+      researchQuestionId: null, createdById: 'leader_user', createdAt: daysAgo(3), modifiedAt: now,
+      demoWalkthrough: DEMO_KEY,
+    }, { merge: true });
+    for (const paper of papers) {
+      const extractedDataValueId = buildSourceValueId(paper.id, theme.fieldId);
+      const displayValue = theme.id === 'demo-theme-findings' ? paper.abstract
+        : theme.id === 'demo-theme-outcomes'
+          ? ['HumanEval pass rate', 'Functional correctness', 'CWE vulnerability rate', 'Task completion time', 'Recommendation stability', 'Issue resolution rate'][papers.indexOf(paper)]
+          : ['Model adaptation', 'Suggestion correctness', 'Security assessment', 'Productivity support', 'Prompt sensitivity', 'Repository-level changes'][papers.indexOf(paper)];
+      await themeRef.collection('evidence').doc(`${theme.id}_${paper.id}`).set({
+        extractedDataValueId,
+        notes: 'DEMO ONLY: illustrative evidence link; no PDF/full-text quotation is stored.',
+        source: {
+          extractedDataValueId, paperId: paper.id, paperTitle: paper.title, fieldId: theme.fieldId,
+          fieldName: theme.name, stringValue: displayValue, numericValue: null, booleanValue: null,
+          optionId: null, displayValue, qaScore: 3, isHighQuality: true,
+        },
+        createdById: 'leader_user', createdAt: daysAgo(3), modifiedAt: now,
+        demoWalkthrough: DEMO_KEY,
+      }, { merge: true });
+    }
+  }
+
+  await projectRef.set({
+    identification: { status: 2, statusText: 'Completed', completedAt: daysAgo(20), recordCount: 100, duplicatesRemoved: 1 },
+    studySelection: { status: 2, statusText: 'Completed', completedAt: daysAgo(15), titleAbstractScreened: papers.length, fullTextScreened: papers.length, included: papers.length, excluded: 0, conflicts: 0 },
+    qualityAssessment: { status: 2, statusText: 'Completed', completedAt: daysAgo(7), assessed: papers.length, resolved: papers.length },
+    dataExtraction: { status: 2, statusText: 'Completed', completedAt: daysAgo(5), assigned: papers.length, submitted: papers.length * 2, consensusCompleted: papers.length },
+  }, { merge: true });
+
+  const generated = await new SlrArtifactsService().generateRun(PROJECT_ID, 'leader_user', DEFAULT_GENERATION_OPTIONS);
+  if (generated.run.artifacts.length !== 10) throw new Error(`Expected 10 artifacts, generated ${generated.run.artifacts.length}.`);
+  return { templateId: template.templateId, runId: generated.run.run_id };
+};
+
+const seedPaperAnalysisForUi = async (projectRef: FirebaseFirestore.DocumentReference) => {
+  for (const paper of papers) {
+    const paperRef = papersForProject(projectRef).doc(paper.id);
+    const sourceRevision = paperSourceRevision(paper as Record<string, unknown>);
+    const abstract = paper.abstract;
+    const firstSentence = abstract.split(/(?<=[.!?])\s+/)[0] ?? abstract;
+    const evidence = {
+      text: firstSentence, quote: firstSentence, section: 'Abstract', quote_is_exact: true,
+      source_location: { section: 'Abstract', paragraph: 1, char_start: 0, char_end: firstSentence.length },
+    };
+    const component = (text: string) => ({ text, evidence: [evidence] });
+    const argumentsList = [{
+      argument_id: `ARG-${paper.id}`,
+      claim: component(`DEMO ONLY: ${paper.title} reports an empirical finding relevant to AI-assisted software engineering.`),
+      grounds: [component(`DEMO ONLY: ${firstSentence}`)],
+      warrant: component('DEMO ONLY: the measured result is interpreted as evidence for the stated research question.'),
+      backing: component('DEMO ONLY: the paper abstract provides the bibliographic source context.'),
+      qualifier: 'Within the specific tasks and evaluation setting reported by the source.',
+      rebuttal: component('DEMO ONLY: results may not generalize beyond the studied tasks and sample.'),
+    }];
+    const aifGraph = buildPaperAifGraph(paper.id, paper.title, sourceRevision, null, argumentsList, [
+      'DEMO ONLY: analysis is illustrative and based on bibliographic abstract text; no PDF/full text was analyzed.',
+    ]);
+    const demoResult = {
+      schema_version: PAPER_AI_ANALYSIS_SCHEMA_VERSION,
+      project_id: PROJECT_ID, paper_id: paper.id, paper_title: paper.title,
+      source: {
+        level: 'ABSTRACT', source_asset_id: null, source_revision: sourceRevision,
+        source_hash: createHash('sha256').update(abstract).digest('hex'), analyzed_at: now,
+        provider: 'DEMO_SEED', model: 'illustrative-ui-fixture', coverage: 'COMPLETE',
+      },
+      imrad: {
+        introduction: { summary: `DEMO ONLY: ${firstSentence}`, evidence: [evidence] },
+        methods: { summary: 'DEMO ONLY: method details are not available without full text.', evidence: [] },
+        results: { summary: 'DEMO ONLY: see the source abstract; values are illustrative UI data.', evidence: [evidence] },
+        discussion: { summary: 'DEMO ONLY: interpretation and limitations are illustrative, not source-verified.', evidence: [evidence] },
+      },
+      toulmin_arguments: argumentsList,
+      aif_graph: aifGraph,
+      craftOfResearch: {
+        schemaVersion: 1,
+        demoOnly: true,
+        arguments: [{
+          id: `craft-${paper.id}`,
+          claim: { status: 'identified', itemCount: 1, items: [{ text: argumentsList[0].claim.text, evidence: [evidence] }] },
+          reasons: { status: 'identified', itemCount: 1, items: [{ text: argumentsList[0].grounds[0].text, evidence: [evidence] }] },
+          evidence: { status: 'identified', itemCount: 1, items: [{ text: firstSentence, evidence: [evidence] }] },
+          warrant: { status: 'identified', itemCount: 1, items: [{ text: argumentsList[0].warrant?.text, evidence: [] }] },
+          acknowledgment_and_response: {
+            status: 'identified',
+            acknowledgment: { status: 'identified', itemCount: 1, items: [{ text: 'DEMO ONLY: findings are limited to the reported study setting.' }] },
+            related_objections: { status: 'identified', itemCount: 1, items: [{ text: 'DEMO ONLY: abstract-level evidence is incomplete without full text.' }] },
+            response: { status: 'identified', itemCount: 1, items: [{ text: 'DEMO ONLY: inspect the full text before accepting the interpretation.' }] },
+          },
+        }],
+      },
+      limitations: ['DEMO ONLY: no PDF or full-text source is attached to this UI fixture.'],
+      validation: { status: 'NEEDS_REVIEW', issues: [{ code: 'DEMO_DATA', message: 'Illustrative seed content; not a verified AI analysis.' }] },
+    };
+    const evidenceCount = 8;
+    await paperRef.collection('paperAiAnalyses').doc('current').set({
+      status: 'COMPLETED', result: demoResult, sourceRevision, updatedAt: now,
+      requestedAt: daysAgo(4), completedAt: daysAgo(4), error: null,
+      human_review_status: 'UNREVIEWED', demoWalkthrough: { key: DEMO_KEY, syntheticAnalysis: true },
+    }, { merge: true });
+    await paperRef.set({
+      aiPaperAnalysis: {
+        status: 'COMPLETED', sourceLevel: 'ABSTRACT', sourceRevision, updatedAt: now,
+        argumentCount: argumentsList.length, humanReviewStatus: 'UNREVIEWED',
+        evidenceReviewedCount: 0, evidenceCount, edgeReviewedCount: 0,
+        edgeCount: aifGraph.edges.length,
+      },
+    }, { merge: true });
+  }
+};
+
 const main = async () => {
   if (!process.env.FIRESTORE_EMULATOR_HOST) {
     throw new Error('Refusing to seed: FIRESTORE_EMULATOR_HOST is required.');
@@ -206,10 +469,10 @@ const main = async () => {
     endDate: daysAgo(-60),
     createdAt: daysAgo(30),
     updatedAt: now,
-    identification: { status: 2, statusText: 'Completed', completedAt: daysAgo(20) },
-    studySelection: { status: 2, statusText: 'Completed', completedAt: daysAgo(15) },
-    qualityAssessment: { status: 0, statusText: 'NotStarted' },
-    dataExtraction: { status: 1, statusText: 'InProgress', startedAt: daysAgo(10) },
+    identification: { status: 2, statusText: 'Completed', completedAt: daysAgo(20), recordCount: 100, duplicatesRemoved: 1 },
+    studySelection: { status: 2, statusText: 'Completed', completedAt: daysAgo(15), titleAbstractScreened: papers.length, fullTextScreened: papers.length, included: papers.length, excluded: 0, conflicts: 0 },
+    qualityAssessment: { status: 2, statusText: 'Completed', completedAt: daysAgo(7), assessed: papers.length, resolved: papers.length },
+    dataExtraction: { status: 2, statusText: 'Completed', completedAt: daysAgo(5), assigned: papers.length, submitted: papers.length * 2, consensusCompleted: papers.length },
     demoWalkthrough: { key: DEMO_KEY },
   });
 
@@ -232,7 +495,11 @@ const main = async () => {
     },
     inclusionCriteria: [{ id: 'ic1', code: 'IC1', description: 'Empirically evaluates LLM-based code generation, repair or developer productivity.' }],
     exclusionCriteria: [{ id: 'ec1', code: 'EC1', description: 'Position papers or abstracts without an empirical evaluation.' }],
-    searchStrategies: [],
+    searchStrategies: [
+      { sourceId: 'demo_arxiv', sourceName: 'arXiv', query: '("large language model" OR LLM OR Copilot OR Codex) AND (software engineering OR code generation)', executedAt: daysAgo(24), resultsCount: 42 },
+      { sourceId: 'demo_acm', sourceName: 'ACM Digital Library', query: 'LLM AND software engineering AND empirical evaluation', executedAt: daysAgo(23), resultsCount: 31 },
+      { sourceId: 'demo_ieee', sourceName: 'IEEE Xplore', query: 'generative AI AND code generation AND security', executedAt: daysAgo(22), resultsCount: 27 },
+    ],
     updatedAt: now,
   });
 
@@ -248,7 +515,11 @@ const main = async () => {
       normalizedDoi: paper.doi.toLowerCase(),
       year: paper.year,
       journal: paper.journal,
-      source: 'Demo seed',
+      keywords: [...paper.keywords],
+      url: `https://doi.org/${paper.doi}`,
+      pdf: null,
+      source: paper.journal.toLowerCase().includes('arxiv') ? 'arXiv' : 'Publisher metadata',
+      sourceUrl: `https://doi.org/${paper.doi}`,
       status: 'INCLUDED',
       screeningStage: 'FULL_TEXT',
       isDuplicate: false,
@@ -268,14 +539,24 @@ const main = async () => {
       updatedAt: now,
     });
   }
-  if (RICH) {
-    const template = buildRichTemplate();
-    const templateRef = projectRef.collection('extractionTemplates').doc(template.templateId);
-    await templateRef.set(template);
-    await extractionTemplateVersionRef(templateRef, template.version).set(template);
-  }
+  await seedIdentificationAndScreening(projectRef);
   if (RICH) await seedQuality(projectRef);
-  console.log(`Seeded ${PROJECT_ID}: ${members.length} members, ${papers.length} INCLUDED papers, 3 research questions.`);
+  await seedPaperAnalysisForUi(projectRef);
+  const { templateId, runId } = await seedExtractionAndArtifacts(projectRef);
+  console.log(JSON.stringify({
+    projectId: PROJECT_ID,
+    members: members.length,
+    realBibliographicRecords: papers.length,
+    phases: {
+      identification: { status: 'Completed', sources: 3, demoRecordCount: 100 },
+      screening: { status: 'Completed', titleAbstractAndFullTextDecisions: papers.length * 4 },
+      dataExtraction: { status: 'Completed', consensusRecords: papers.length },
+    },
+    analysis: { paperAnalyses: papers.length, toulmin: true, aif: true, craftOfResearch: true, sourceLevel: 'ABSTRACT', pdfs: 0 },
+    artifacts: { count: 10, types: ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9', 'A10'], runId },
+    extractionTemplateId: templateId,
+    note: 'Review decisions, quality scores, extraction values, AI arguments and counts are demo UI fixtures, not real review or AI results.',
+  }, null, 2));
 };
 
 main().then(() => process.exit(0)).catch((error) => {

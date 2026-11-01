@@ -78,7 +78,7 @@ const envSchema = z.object({
   // AI Service
   AI_PROVIDER: z.enum(['gemini', 'openai', 'groq', 'openrouter', 'ollama']).default('gemini'),
   AI_API_KEY: z.string().optional(),
-  // Ollama Cloud uses a separate credential so keys for other providers are never reused.
+  // Optional for local Ollama; use this separate credential when targeting Ollama Cloud directly.
   OLLAMA_API_KEY: z.string().optional(),
   OLLAMA_BASE_URL: z.string().url().default('https://ollama.com/v1'),
   // gemini-1.5-flash and gemini-2.5-flash are retired for new keys (HTTP 404).

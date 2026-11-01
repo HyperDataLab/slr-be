@@ -1,38 +1,6 @@
 {
   "indexes": [
     {
-      "collectionGroup": "researchWorks",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "classification.domainIds", "arrayConfig": "CONTAINS" },
-        { "fieldPath": "__name__", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "researchWorks",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "classification.fieldIds", "arrayConfig": "CONTAINS" },
-        { "fieldPath": "__name__", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "researchWorks",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "classification.subfieldIds", "arrayConfig": "CONTAINS" },
-        { "fieldPath": "__name__", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "researchWorks",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "classification.topicIds", "arrayConfig": "CONTAINS" },
-        { "fieldPath": "__name__", "order": "ASCENDING" }
-      ]
-    },
-    {
       "collectionGroup": "researchTaxonomyFields",
       "queryScope": "COLLECTION",
       "fields": [
@@ -54,13 +22,6 @@
       "fields": [
         { "fieldPath": "parentOpenAlexId", "order": "ASCENDING" },
         { "fieldPath": "id", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "analysisRuns",
-      "queryScope": "COLLECTION_GROUP",
-      "fields": [
-        { "fieldPath": "workId", "order": "ASCENDING" }
       ]
     },
     {
@@ -103,13 +64,6 @@
       "fields": [
         { "fieldPath": "read", "order": "ASCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "auditLogs",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "timestamp", "order": "DESCENDING" }
       ]
     },
     {
@@ -159,6 +113,36 @@
         {
           "order": "DESCENDING",
           "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "paperAiAnalyses",
+      "fieldPath": "leaseUntilMs",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "analysisRuns",
+      "fieldPath": "workId",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "auditLogs",
+      "fieldPath": "timestamp",
+      "indexes": [
+        {
+          "order": "DESCENDING",
+          "queryScope": "COLLECTION"
         }
       ]
     }

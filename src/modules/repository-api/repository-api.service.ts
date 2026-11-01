@@ -11,7 +11,7 @@ import { normalizeDoi, normalizeOpenAlexId } from '../research-repository/resear
 import type { RepositoryApiClient } from './repository-api.auth.js';
 import { buildArtifactManifest } from './repository-api.manifest.js';
 import { canReadArtifact, canReadWork } from './repository-api.access.js';
-import { hasMetadataGaps, lookupMetadataByDoi, mergeMissingMetadata } from './repository-metadata-enrichment.js';
+import { hasMetadataGaps, lookupMetadataByDoi, lookupMetadataByTitle, mergeMissingMetadata } from './repository-metadata-enrichment.js';
 import type { AnalysisSummaryQuery, TaxonomyQuery, WorkSearchQuery } from './repository-api.schemas.js';
 import { buildAnalysisSummary } from './repository-analysis-summary.js';
 
@@ -25,6 +25,7 @@ const classificationFields = {
 const taxonomyRank = { domain: 0, field: 1, subfield: 2, topic: 3 } as const;
 const MAX_CANDIDATES_PER_SEARCH = 1000;
 const SCAN_BATCH_SIZE = 200;
+const MAX_OPEN_ACCESS_ENRICHMENTS_PER_SEARCH = 8;
 const METADATA_ENRICHMENT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const MAX_ANALYSIS_SUMMARY_ARTIFACT_BYTES = 50 * 1024 * 1024;
 const logger = createLogger('REPOSITORY_API');
@@ -56,9 +57,13 @@ export interface WorkArtifactDownload {
 }
 
 function normalizeOpenAlexTaxonId(value: string): string {
-  const short = value.trim().replace(/^https?:\/\/openalex\.org\//i, '').toUpperCase();
-  if (!/^[DFST]\d+$/.test(short)) throw new BadRequestError('Taxonomy ID must be an OpenAlex Domain, Field, Subfield, or Topic ID', 'INVALID_TAXONOMY_ID');
-  return `https://openalex.org/${short}`;
+  const normalized = value.trim().replace(/^https?:\/\/openalex\.org\//i, '').toUpperCase();
+  const match = normalized.match(/^(?:D([1-4])|DOMAINS\/([1-4])|F(\d+)|FIELDS\/(\d+)|S(\d+)|SUBFIELDS\/(\d+)|T(\d+))$/);
+  if (!match) throw new BadRequestError('Taxonomy ID must be an OpenAlex Domain, Field, Subfield, or Topic ID', 'INVALID_TAXONOMY_ID');
+  if (match[1] || match[2]) return `https://openalex.org/domains/${match[1] || match[2]}`;
+  if (match[3] || match[4]) return `https://openalex.org/fields/${match[3] || match[4]}`;
+  if (match[5] || match[6]) return `https://openalex.org/subfields/${match[5] || match[6]}`;
+  return `https://openalex.org/T${match[7]}`;
 }
 
 function taxonomyDocumentId(openAlexId: string): string {
@@ -129,12 +134,18 @@ export class RepositoryApiService {
     const baseTaxon = taxonomies[0];
     const taxonomyFilters = taxonomies.map((item) => ({ field: classificationFields[item.level], id: item.id }));
     let baseQuery: Query<DocumentData> = db.collection('researchWorks');
-    if (baseTaxon) baseQuery = baseQuery.where(`classification.${classificationFields[baseTaxon.level]}`, 'array-contains', baseTaxon.id);
+    // Scan Open Access works when taxonomy filters are active so older records
+    // with incomplete hierarchy can be repaired before matching the filter.
+    if (baseTaxon && !(query.openAccessOnly === true && taxonomyFilters.length > 0)) {
+      baseQuery = baseQuery.where(`classification.${classificationFields[baseTaxon.level]}`, 'array-contains', baseTaxon.id);
+    }
 
     const results: Array<{ docId: string; work: ResearchWorkRecord }> = [];
     const analysisAvailability = new Map<string, boolean>();
     let scanned = 0;
     let exhausted = false;
+    let openAccessLookupPaused = false;
+    let openAccessEnrichmentsRemaining = query.openAccessOnly ? MAX_OPEN_ACCESS_ENRICHMENTS_PER_SEARCH : 0;
     let lastScannedId = scanAfter;
 
     while (results.length <= query.limit && scanned < MAX_CANDIDATES_PER_SEARCH && !exhausted) {
@@ -143,35 +154,94 @@ export class RepositoryApiService {
       const snapshot = await pageQuery.limit(SCAN_BATCH_SIZE).get();
       if (!snapshot.docs.length) { exhausted = true; break; }
       const remainingBudget = MAX_CANDIDATES_PER_SEARCH - scanned;
-      const docs = snapshot.docs.slice(0, remainingBudget);
-      scanned += docs.length;
-      lastScannedId = docs[docs.length - 1]?.id || lastScannedId;
-      scanAfter = lastScannedId;
-      if (snapshot.docs.length < SCAN_BATCH_SIZE || docs.length < snapshot.docs.length) exhausted = true;
+      const candidateDocs = snapshot.docs.slice(0, remainingBudget);
+      const candidateWorks = candidateDocs.map((doc) => ({ id: doc.id, work: doc.data() as ResearchWorkRecord }));
+      const visibleWorks = candidateWorks.filter(({ work }) => canReadWork(work, client));
+      const worksNeedingOpenAccess = query.openAccessOnly === true ? visibleWorks.filter(({ work }) => {
+        if (work.canonicalMetadata.isOpenAccess === false) return false;
+        const classification = work.classification || {};
+        const needsClassification = !classification.topicIds?.length
+          || !classification.subfieldIds?.length
+          || !classification.fieldIds?.length
+          || !classification.domainIds?.length
+          || !classification.taxonomyLabels?.domain
+          || !classification.taxonomyLabels?.field
+          || !classification.taxonomyLabels?.subfield
+          || !classification.taxonomyLabels?.topic;
+        if (work.canonicalMetadata.isOpenAccess === true && !needsClassification) return false;
+        return Boolean(normalizeDoi(work.identifiers?.doi || work.canonicalMetadata.doi) || work.canonicalMetadata.title?.trim());
+      }) : [];
+      const firstUnprocessedOpenAccessWork = worksNeedingOpenAccess[openAccessEnrichmentsRemaining];
+      const processCount = firstUnprocessedOpenAccessWork
+        ? candidateDocs.findIndex((doc) => doc.id === firstUnprocessedOpenAccessWork.id)
+        : candidateDocs.length;
+      const docs = candidateDocs.slice(0, processCount < 0 ? candidateDocs.length : processCount);
+      if (firstUnprocessedOpenAccessWork) openAccessLookupPaused = true;
+      if (!docs.length) break;
 
       const candidates = docs.map((doc) => ({ id: doc.id, work: doc.data() as ResearchWorkRecord }));
       const visibility = candidates.filter(({ work }) => canReadWork(work, client));
+      const worksToEnrich = visibility.filter(({ work }) => {
+        if (query.openAccessOnly !== true) return false;
+        const classification = work.classification || {};
+        const needsTaxonomyDetails = !classification.topicIds?.length
+          || !classification.subfieldIds?.length
+          || !classification.fieldIds?.length
+          || !classification.domainIds?.length
+          || !classification.taxonomyLabels?.domain
+          || !classification.taxonomyLabels?.field
+          || !classification.taxonomyLabels?.subfield
+          || !classification.taxonomyLabels?.topic;
+        return (work.canonicalMetadata.isOpenAccess === undefined || needsTaxonomyDetails)
+          && Boolean(normalizeDoi(work.identifiers?.doi || work.canonicalMetadata.doi) || work.canonicalMetadata.title?.trim());
+      }).slice(0, openAccessEnrichmentsRemaining);
+      openAccessEnrichmentsRemaining -= worksToEnrich.length;
+      const enrichedWorks = new Map<string, ResearchWorkRecord>();
+      await Promise.all(worksToEnrich.map(async ({ id, work }) => {
+        try {
+          enrichedWorks.set(id, await this.getWorkDetails(id, client));
+        } catch (error) {
+          logger.warn({ workId: id, err: error instanceof Error ? error.message : String(error) }, 'Open Access metadata enrichment failed during repository search');
+          enrichedWorks.set(id, work);
+        }
+      }));
+      for (const candidate of candidates) {
+        const enriched = enrichedWorks.get(candidate.id);
+        if (enriched) candidate.work = enriched;
+      }
+
+      scanned += docs.length;
+      lastScannedId = docs[docs.length - 1]?.id || lastScannedId;
+      scanAfter = lastScannedId;
+      if (!openAccessLookupPaused && (snapshot.docs.length < SCAN_BATCH_SIZE || docs.length < snapshot.docs.length)) exhausted = true;
+
       const analysisIds = visibility.filter(({ work }) => work.contentAvailability?.hasAnalysis === undefined).map(({ id }) => id);
       await Promise.all(analysisIds.map(async (workId) => analysisAvailability.set(workId, await this.hasReadyAnalysis(workId, client))));
 
       for (const candidate of visibility) {
+        candidate.work = enrichedWorks.get(candidate.id) || candidate.work;
         const hasAnalysis = candidate.work.contentAvailability?.hasAnalysis ?? analysisAvailability.get(candidate.id) ?? false;
         if (this.matchesWork(candidate.work, query, taxonomyFilters, hasAnalysis)) {
           results.push({ docId: candidate.id, work: candidate.work });
           if (results.length > query.limit) break;
         }
       }
+      if (openAccessLookupPaused) break;
     }
 
     const hasExtra = results.length > query.limit;
     const pageResults = results.slice(0, query.limit);
     const nextCursor = hasExtra
       ? encodeCursor(pageResults[pageResults.length - 1].docId, fingerprint)
+      : openAccessLookupPaused && lastScannedId
+        ? encodeCursor(lastScannedId, fingerprint)
       : !exhausted && scanned >= MAX_CANDIDATES_PER_SEARCH && lastScannedId
         ? encodeCursor(lastScannedId, fingerprint)
         : null;
     return {
-      items: pageResults.map(({ docId, work }) => this.workSummary(docId, work)),
+      items: pageResults.map(({ docId, work }) => this.workSummary(
+        docId, work, work.contentAvailability?.hasAnalysis ?? analysisAvailability.get(docId) ?? false,
+      )),
       page: { limit: query.limit, nextCursor, scanLimitReached: !exhausted && scanned >= MAX_CANDIDATES_PER_SEARCH },
     };
   }
@@ -184,19 +254,64 @@ export class RepositoryApiService {
     return work;
   }
 
-  async getWorkDetails(workId: string, client: RepositoryApiClient): Promise<ResearchWorkRecord> {
+  async getWorkDetails(workId: string, client: RepositoryApiClient, options: { forceEnrichment?: boolean } = {}): Promise<ResearchWorkRecord> {
+    const forceEnrichment = options.forceEnrichment === true;
     const work = await this.getWork(workId, client);
     const doi = normalizeDoi(work.identifiers?.doi || work.canonicalMetadata.doi);
-    const classificationIsEmpty = !work.classification.primaryTopicId
-      && !work.classification.topicIds.length && !work.classification.subfieldIds.length
-      && !work.classification.fieldIds.length && !work.classification.domainIds.length;
-    if (!doi || (!hasMetadataGaps(work.canonicalMetadata) && !classificationIsEmpty)) return work;
-    const lastAttempt = work.metadataEnrichmentAttemptedAt ? Date.parse(work.metadataEnrichmentAttemptedAt) : 0;
-    if (Number.isFinite(lastAttempt) && Date.now() - lastAttempt < METADATA_ENRICHMENT_COOLDOWN_MS) return work;
+    const title = work.canonicalMetadata.title?.trim();
+    const classificationNeedsEnrichment = !work.classification.topicIds?.length
+      || !work.classification.subfieldIds?.length
+      || !work.classification.fieldIds?.length
+      || !work.classification.domainIds?.length
+      || !work.classification.taxonomyLabels?.domain
+      || !work.classification.taxonomyLabels?.field
+      || !work.classification.taxonomyLabels?.subfield
+      || !work.classification.taxonomyLabels?.topic;
+    if ((!doi && !title) || (!hasMetadataGaps(work.canonicalMetadata) && !classificationNeedsEnrichment)) return work;
+    const taxonomyLabelsMissing = !work.classification.taxonomyLabels?.domain
+      || !work.classification.taxonomyLabels?.field
+      || !work.classification.taxonomyLabels?.subfield
+      || !work.classification.taxonomyLabels?.topic;
+    const hasCompleteTaxonIds = Boolean(work.classification.topicIds?.length)
+      && Boolean(work.classification.subfieldIds?.length)
+      && Boolean(work.classification.fieldIds?.length)
+      && Boolean(work.classification.domainIds?.length);
+    const lastAttemptAt = classificationNeedsEnrichment
+      ? (taxonomyLabelsMissing && hasCompleteTaxonIds
+        ? work.taxonomyLabelsEnrichmentAttemptedAt
+        : work.taxonomyEnrichmentAttemptedAt)
+      : work.metadataEnrichmentAttemptedAt;
+    const lastAttempt = lastAttemptAt ? Date.parse(lastAttemptAt) : 0;
+    const cooldownMs = work.canonicalMetadata.isOpenAccess === undefined || classificationNeedsEnrichment
+      ? Math.min(METADATA_ENRICHMENT_COOLDOWN_MS, 60 * 60 * 1000)
+      : METADATA_ENRICHMENT_COOLDOWN_MS;
+    if (!forceEnrichment && Number.isFinite(lastAttempt) && Date.now() - lastAttempt < cooldownMs) return work;
 
-    const lookup = await lookupMetadataByDoi(doi);
+    let lookup = doi ? await lookupMetadataByDoi(doi) : await lookupMetadataByTitle(title || '');
+    if (doi && lookup.metadata.isOpenAccess === undefined && title) {
+      const titleLookup = await lookupMetadataByTitle(title);
+      if (titleLookup.metadata.isOpenAccess !== undefined) {
+        const hasDoiClassification = Boolean(
+          lookup.classification.primaryTopicId
+          || lookup.classification.topicIds?.length
+          || lookup.classification.subfieldIds?.length
+          || lookup.classification.fieldIds?.length
+          || lookup.classification.domainIds?.length,
+        );
+        lookup = {
+          metadata: {
+            ...titleLookup.metadata,
+            ...lookup.metadata,
+            isOpenAccess: titleLookup.metadata.isOpenAccess,
+            ...(lookup.metadata.openAccessUrl ? { openAccessUrl: lookup.metadata.openAccessUrl } : {}),
+          },
+          classification: hasDoiClassification ? lookup.classification : titleLookup.classification,
+          sources: [...lookup.sources, ...titleLookup.sources],
+        };
+      }
+    }
     if (lookup.sources.length === 0) {
-      logger.warn({ workId, doi }, 'No DOI metadata was found in Crossref or OpenAlex');
+      logger.warn({ workId, doi: doi || null, title: title || null }, 'No matching DOI or OpenAlex title metadata was found');
     }
     const workRef = db.collection('researchWorks').doc(workId);
     const attemptedAt = new Date().toISOString();
@@ -204,8 +319,32 @@ export class RepositoryApiService {
       const snapshot = await transaction.get(workRef);
       if (!snapshot.exists) return;
       const current = snapshot.data() as ResearchWorkRecord;
-      const currentAttempt = current.metadataEnrichmentAttemptedAt ? Date.parse(current.metadataEnrichmentAttemptedAt) : 0;
-      if (Number.isFinite(currentAttempt) && Date.now() - currentAttempt < METADATA_ENRICHMENT_COOLDOWN_MS) return;
+      const currentClassificationNeedsEnrichment = !current.classification.topicIds?.length
+        || !current.classification.subfieldIds?.length
+        || !current.classification.fieldIds?.length
+        || !current.classification.domainIds?.length
+        || !current.classification.taxonomyLabels?.domain
+        || !current.classification.taxonomyLabels?.field
+        || !current.classification.taxonomyLabels?.subfield
+        || !current.classification.taxonomyLabels?.topic;
+      const currentTaxonomyLabelsMissing = !current.classification.taxonomyLabels?.domain
+        || !current.classification.taxonomyLabels?.field
+        || !current.classification.taxonomyLabels?.subfield
+        || !current.classification.taxonomyLabels?.topic;
+      const currentHasCompleteTaxonIds = Boolean(current.classification.topicIds?.length)
+        && Boolean(current.classification.subfieldIds?.length)
+        && Boolean(current.classification.fieldIds?.length)
+        && Boolean(current.classification.domainIds?.length);
+      const currentAttemptAt = currentClassificationNeedsEnrichment
+        ? (currentTaxonomyLabelsMissing && currentHasCompleteTaxonIds
+          ? current.taxonomyLabelsEnrichmentAttemptedAt
+          : current.taxonomyEnrichmentAttemptedAt)
+        : current.metadataEnrichmentAttemptedAt;
+      const currentAttempt = currentAttemptAt ? Date.parse(currentAttemptAt) : 0;
+      const currentCooldownMs = current.canonicalMetadata.isOpenAccess === undefined || currentClassificationNeedsEnrichment
+        ? Math.min(METADATA_ENRICHMENT_COOLDOWN_MS, 60 * 60 * 1000)
+        : METADATA_ENRICHMENT_COOLDOWN_MS;
+      if (!forceEnrichment && Number.isFinite(currentAttempt) && Date.now() - currentAttempt < currentCooldownMs) return;
 
       const metadata = mergeMissingMetadata(current.canonicalMetadata, lookup.metadata);
       const classification = {
@@ -215,11 +354,15 @@ export class RepositoryApiService {
         subfieldIds: [...new Set([...(current.classification.subfieldIds || []), ...(lookup.classification.subfieldIds || [])])],
         fieldIds: [...new Set([...(current.classification.fieldIds || []), ...(lookup.classification.fieldIds || [])])],
         domainIds: [...new Set([...(current.classification.domainIds || []), ...(lookup.classification.domainIds || [])])],
+        taxonomyLabels: lookup.classification.taxonomyLabels || current.classification.taxonomyLabels,
       };
       const metadataChanged = JSON.stringify(metadata) !== JSON.stringify(current.canonicalMetadata);
       const classificationChanged = JSON.stringify(classification) !== JSON.stringify(current.classification);
       transaction.update(workRef, {
         metadataEnrichmentAttemptedAt: attemptedAt,
+        ...(currentClassificationNeedsEnrichment && currentTaxonomyLabelsMissing && currentHasCompleteTaxonIds
+          ? { taxonomyLabelsEnrichmentAttemptedAt: attemptedAt }
+          : currentClassificationNeedsEnrichment ? { taxonomyEnrichmentAttemptedAt: attemptedAt } : {}),
         ...(metadataChanged || classificationChanged ? {
           canonicalMetadata: metadata,
           classification,
@@ -389,6 +532,16 @@ export class RepositoryApiService {
     if (query.hasPdf !== undefined && Boolean(work.contentAvailability?.hasPdf) !== query.hasPdf) return false;
     if (query.hasFullText !== undefined && Boolean(work.contentAvailability?.hasFullText) !== query.hasFullText) return false;
     if (query.hasAnalysis !== undefined && hasAnalysis !== query.hasAnalysis) return false;
+    const classification = work.classification || {};
+    const hasClassification = Boolean(classification.primaryTopicId || classification.topicIds?.length);
+    if (query.hasClassification !== undefined && hasClassification !== query.hasClassification) return false;
+    if (query.openAccessOnly !== undefined && Boolean(metadata.isOpenAccess) !== query.openAccessOnly) return false;
+    if (query.needsFetcherProcessing !== undefined) {
+      const hasCompleteClassification = Boolean(classification.topicIds?.length) && Boolean(classification.subfieldIds?.length) && Boolean(classification.fieldIds?.length) && Boolean(classification.domainIds?.length);
+      const needsProcessing = !hasAnalysis || !hasCompleteClassification;
+      if (needsProcessing !== query.needsFetcherProcessing) return false;
+      if (query.needsFetcherProcessing && !work.contentAvailability?.hasPdf && !work.contentAvailability?.hasFullText) return false;
+    }
     return true;
   }
 
@@ -404,11 +557,14 @@ export class RepositoryApiService {
     });
   }
 
-  private workSummary(workId: string, work: ResearchWorkRecord) {
+  private workSummary(workId: string, work: ResearchWorkRecord, hasAnalysis: boolean) {
     return {
       workId,
       doi: work.identifiers?.doi || work.canonicalMetadata.doi || null,
       title: work.canonicalMetadata.title,
+      metadata: work.canonicalMetadata,
+      classification: work.classification,
+      availability: { ...work.contentAvailability, hasAnalysis },
     };
   }
 
