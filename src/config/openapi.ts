@@ -142,6 +142,112 @@ export const openApiDocument: OpenAPIV3.Document = {
   },
   paths: {
     ...generatedDocument.paths,
+    '/papers/{paperId}/abstract': {
+      get: {
+        tags: ['Papers & Full Text'],
+        summary: 'Get a paper abstract from OpenAlex or Crossref',
+        description: 'Fetches an abstract on demand for an external OpenAlex work. OpenAlex is tried first; Crossref is used as a fallback when a DOI is available. Abstract availability depends on provider metadata.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'paperId', in: 'path', required: true, description: 'OpenAlex work ID, optionally prefixed with openalex:', schema: { type: 'string', example: 'openalex:W2741809807' } },
+          { name: 'doi', in: 'query', required: false, description: 'DOI hint used for the Crossref fallback', schema: { type: 'string', example: '10.1234/example' } },
+        ],
+        responses: {
+          '200': {
+            description: 'Abstract lookup result; abstract and source are null when neither provider supplies an abstract',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    isSuccess: { type: 'boolean' },
+                    data: {
+                      type: 'object',
+                      required: ['abstract', 'source'],
+                      properties: {
+                        abstract: { type: 'string', nullable: true },
+                        source: { type: 'string', enum: ['OPENALEX', 'CROSSREF'], nullable: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { description: 'Invalid OpenAlex work ID' },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+        },
+      },
+    },
+    '/papers/{paperId}/graph': {
+      get: {
+        tags: ['Papers & Full Text'],
+        summary: 'Get a two-level citation network',
+        description: 'Builds a directed graph from the root paper to its references and citing papers, then expands each first-level paper by one more level. The response includes first-level overlap sets for each expanded paper and each first-level node\'s common-neighbor count. The default depth is 2; depth 0 returns only the root.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'paperId', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'depth', in: 'query', required: false, description: 'Traversal depth (0–3); defaults to 2.', schema: { type: 'integer', minimum: 0, maximum: 3, default: 2 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Citation graph with up to two-level expansion by default',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    isSuccess: { type: 'boolean' },
+                    data: {
+                      type: 'object',
+                      required: ['nodes', 'edges', 'intersections'],
+                      properties: {
+                        nodes: {
+                          type: 'array',
+                          items: {
+                            type: 'object',
+                            required: ['id', 'title', 'year', 'authors', 'doi', 'citationCount', 'depth', 'commonNeighborCount'],
+                            properties: {
+                              id: { type: 'string' }, title: { type: 'string' }, year: { type: 'integer', nullable: true },
+                              authors: { type: 'string', nullable: true }, doi: { type: 'string', nullable: true },
+                              citationCount: { type: 'integer' }, depth: { type: 'integer', minimum: 0 }, commonNeighborCount: { type: 'integer', minimum: 0 },
+                            },
+                          },
+                        },
+                        edges: {
+                          type: 'array',
+                          items: {
+                            type: 'object',
+                            required: ['sourcePaperId', 'targetPaperId', 'confidenceScore', 'relationType'],
+                            properties: {
+                              sourcePaperId: { type: 'string' }, targetPaperId: { type: 'string' }, confidenceScore: { type: 'number' },
+                              relationType: { type: 'string', enum: ['REFERENCE', 'CITATION'] },
+                            },
+                          },
+                        },
+                        intersections: {
+                          type: 'array',
+                          description: 'For each expanded first-level paper, IDs in A ∩ Bₐ.',
+                          items: {
+                            type: 'object', required: ['paperId', 'commonNeighborIds'],
+                            properties: { paperId: { type: 'string' }, commonNeighborIds: { type: 'array', items: { type: 'string' } } },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+          '502': { description: 'OpenAlex paper discovery is temporarily unavailable' },
+          '503': { description: 'OpenAlex paper discovery is temporarily unavailable' },
+        },
+      },
+    },
     '/papers/{paperId}/extract-references': {
       post: {
         tags: ['Papers & Full Text'],

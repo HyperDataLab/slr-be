@@ -15,6 +15,7 @@ const MAX_RELATIONSHIPS = 100;
 const MAX_CITATIONS = 100;
 const MAX_GRAPH_NODES = 100;
 const OPENALEX_FIELDS = 'id,display_name,title,doi,publication_year,cited_by_count,authorships,referenced_works,related_works';
+const OPENALEX_ABSTRACT_FIELDS = 'id,doi,abstract_inverted_index';
 
 interface OpenAlexAuthor {
   author?: { display_name?: string };
@@ -30,6 +31,16 @@ interface OpenAlexWork {
   authorships?: OpenAlexAuthor[];
   referenced_works?: string[];
   related_works?: string[];
+  abstract_inverted_index?: Record<string, number[]> | null;
+}
+
+interface CrossrefWorkResponse {
+  message?: { abstract?: string };
+}
+
+export interface PaperAbstractDto {
+  abstract: string | null;
+  source: 'OPENALEX' | 'CROSSREF' | null;
 }
 
 interface OpenAlexListResponse {
@@ -46,8 +57,9 @@ interface PaperNodeDto {
 }
 
 interface CitationGraphDto {
-  nodes: PaperNodeDto[];
-  edges: Array<{ sourcePaperId: string; targetPaperId: string; confidenceScore: number }>;
+  nodes: Array<PaperNodeDto & { depth: number; commonNeighborCount: number }>;
+  edges: Array<{ sourcePaperId: string; targetPaperId: string; confidenceScore: number; relationType: 'REFERENCE' | 'CITATION' }>;
+  intersections: Array<{ paperId: string; commonNeighborIds: string[] }>;
 }
 
 function cleanDoi(value?: string | null): string | undefined {
@@ -96,33 +108,86 @@ function cacheId(key: string): string {
   return createHash('sha256').update(key).digest('hex');
 }
 
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+function reconstructAbstract(index?: Record<string, number[]> | null): string | null {
+  if (!index) return null;
+  const words: Array<{ position: number; word: string }> = [];
+  for (const [word, positions] of Object.entries(index)) {
+    for (const position of positions) {
+      if (Number.isInteger(position) && position >= 0) words.push({ position, word });
+    }
+  }
+  words.sort((left, right) => left.position - right.position);
+  const text = words.map(({ word }) => word).join(' ').replace(/\s+/g, ' ').trim();
+  return text || null;
+}
+
+function cleanCrossrefAbstract(value?: string): string | null {
+  if (!value) return null;
+  const text = value
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text || null;
+}
+
 export class PaperDiscoveryService {
   private readonly baseUrl = env.OPENALEX_BASE_URL.replace(/\/$/, '');
 
-  private async cached<T>(key: string, loader: () => Promise<T>): Promise<T> {
+  private async cached<T>(
+    key: string,
+    loader: () => Promise<T>,
+    options: { readTimeoutMs?: number; writeTimeoutMs?: number; shouldWrite?: (value: T) => boolean } = {},
+  ): Promise<T> {
     const ref = db.collection(CACHE_COLLECTION).doc(cacheId(key));
     try {
-      const snapshot = await ref.get();
+      const snapshot = options.readTimeoutMs
+        ? await withTimeout(ref.get(), options.readTimeoutMs, 'Citation cache read timed out')
+        : await ref.get();
       const data = snapshot.data();
       const expiresAt = data?.expiresAt?.toDate?.().getTime?.();
       if (snapshot.exists && typeof expiresAt === 'number' && expiresAt > Date.now() && data?.value !== undefined) {
         return data.value as T;
       }
     } catch (error) {
-      logger.warn({ err: error }, 'Could not read citation cache; fetching from OpenAlex');
+      logger.warn({ err: error }, 'Could not read paper discovery cache; fetching provider data');
     }
 
     const value = await loader();
+    if (options.shouldWrite && !options.shouldWrite(value)) return value;
     try {
       const now = Date.now();
-      await ref.set({ value, createdAt: new Date(now), expiresAt: new Date(now + CACHE_TTL_MS) });
+      const write = ref.set({ value, createdAt: new Date(now), expiresAt: new Date(now + CACHE_TTL_MS) });
+      if (options.writeTimeoutMs) await withTimeout(write, options.writeTimeoutMs, 'Citation cache write timed out');
+      else await write;
     } catch (error) {
-      logger.warn({ err: error }, 'Could not write citation cache');
+      logger.warn({ err: error }, 'Could not write paper discovery cache');
     }
     return value;
   }
 
-  private async request<T>(path: string, params: Record<string, string | number | undefined> = {}): Promise<T> {
+  private async request<T>(
+    path: string,
+    params: Record<string, string | number | undefined> = {},
+    timeoutMs = 15000,
+  ): Promise<T> {
     try {
       const response = await axios.get<T>(`${this.baseUrl}${path}`, {
         params: {
@@ -131,7 +196,7 @@ export class PaperDiscoveryService {
           ...(env.OPENALEX_MAILTO ? { mailto: env.OPENALEX_MAILTO } : {}),
         },
         headers: { Accept: 'application/json', 'User-Agent': env.OPENALEX_MAILTO ? `SLR System (mailto:${env.OPENALEX_MAILTO})` : 'SLR System' },
-        timeout: 15000,
+        timeout: timeoutMs,
       });
       return response.data;
     } catch (error) {
@@ -139,6 +204,60 @@ export class PaperDiscoveryService {
       const status = axios.isAxiosError(error) && error.response?.status === 429 ? 503 : 502;
       throw new AppError('OpenAlex paper discovery is temporarily unavailable', status, 'PAPER_DISCOVERY_UNAVAILABLE');
     }
+  }
+
+  async getAbstract(paperId: string, requestedDoi?: string): Promise<PaperAbstractDto> {
+    const openAlexId = paperId.replace(/^openalex:/i, '');
+    if (!/^W\d+$/i.test(openAlexId)) {
+      throw new AppError('A valid OpenAlex work ID is required', 400, 'INVALID_OPENALEX_WORK_ID');
+    }
+    const doiHint = cleanDoi(requestedDoi);
+    const validDoi = doiHint && /^10\.\d{4,9}\/\S+$/i.test(doiHint) ? doiHint : undefined;
+
+    return this.cached(`abstract:v1:${openAlexId.toUpperCase()}:${validDoi?.toLowerCase() || ''}`, async () => {
+      const lookupOpenAlex = async () => {
+        try {
+          const work = await this.request<OpenAlexWork>(`/works/${openAlexId.toUpperCase()}`, {
+            select: OPENALEX_ABSTRACT_FIELDS,
+          }, 4000);
+          return {
+            abstract: reconstructAbstract(work.abstract_inverted_index),
+          };
+        } catch (error) {
+          logger.warn({ err: error, paperId: openAlexId }, 'Could not retrieve abstract from OpenAlex');
+          return { abstract: null };
+        }
+      };
+
+      const lookupCrossref = async (doi: string): Promise<string | null> => {
+        try {
+          const response = await axios.get<CrossrefWorkResponse>(
+            `${env.CROSSREF_BASE_URL.replace(/\/$/, '')}/works/${encodeURIComponent(doi)}`,
+            {
+              ...(env.CROSSREF_MAILTO ? { params: { mailto: env.CROSSREF_MAILTO } } : {}),
+              headers: { Accept: 'application/json', 'User-Agent': env.CROSSREF_MAILTO ? `SLR System (mailto:${env.CROSSREF_MAILTO})` : 'SLR System' },
+              timeout: 4000,
+            },
+          );
+          return cleanCrossrefAbstract(response.data.message?.abstract);
+        } catch (error) {
+          logger.warn({ err: error, doi }, 'Could not retrieve abstract from Crossref');
+          return null;
+        }
+      };
+
+      const openAlexPromise = lookupOpenAlex();
+      const crossrefPromise = validDoi ? lookupCrossref(validDoi) : Promise.resolve(null);
+      const [openAlex, crossrefAbstract] = await Promise.all([openAlexPromise, crossrefPromise]);
+      if (openAlex.abstract) return { abstract: openAlex.abstract, source: 'OPENALEX' };
+      if (crossrefAbstract) return { abstract: crossrefAbstract, source: 'CROSSREF' };
+
+      return { abstract: null, source: null };
+    }, {
+      readTimeoutMs: 300,
+      writeTimeoutMs: 300,
+      shouldWrite: (value) => value.abstract !== null,
+    });
   }
 
   private async resolveWork(paperId: string): Promise<OpenAlexWork | null> {
@@ -243,64 +362,89 @@ export class PaperDiscoveryService {
   async getGraph(paperId: string, depth: number): Promise<CitationGraphDto> {
     const work = await this.resolveWork(paperId);
     const mappedRoot = work ? mapWork(work) : undefined;
-    if (!work || !mappedRoot) return { nodes: [], edges: [] };
+    if (!work || !mappedRoot) return { nodes: [], edges: [], intersections: [] };
     const root = { ...mappedRoot, id: paperId };
-    if (depth === 0) return { nodes: [root], edges: [] };
+    if (depth === 0) return { nodes: [{ ...root, depth: 0, commonNeighborCount: 0 }], edges: [], intersections: [] };
     const rootOpenAlexId = openAlexShortId(work.id);
-    if (!rootOpenAlexId) return { nodes: [root], edges: [] };
+    if (!rootOpenAlexId) return { nodes: [{ ...root, depth: 0, commonNeighborCount: 0 }], edges: [], intersections: [] };
 
-    return this.cached(`graph:${rootOpenAlexId}:${depth}`, async () => {
-      const nodes = new Map<string, PaperNodeDto>([[paperId, root]]);
+    return this.cached(`graph:v2:${rootOpenAlexId}:${depth}`, async () => {
+      type FrontierItem = { work: OpenAlexWork; graphId: string };
+      const nodes = new Map<string, PaperNodeDto & { depth: number; commonNeighborCount: number }>([
+        [paperId, { ...root, depth: 0, commonNeighborCount: 0 }],
+      ]);
       const edges = new Map<string, CitationGraphDto['edges'][number]>();
       const visited = new Set<string>([rootOpenAlexId]);
-      let frontier: Array<{ work: OpenAlexWork; graphId: string }> = [{ work, graphId: paperId }];
+      const firstLevelIds = new Set<string>();
+      const commonNeighborCounts = new Map<string, number>();
+      const intersections: CitationGraphDto['intersections'] = [];
+      let frontier: FrontierItem[] = [{ work, graphId: paperId }];
 
       for (let level = 0; level < depth && frontier.length && nodes.size < MAX_GRAPH_NODES; level += 1) {
-        const currentLayer = frontier.slice(0, level === 0 ? 1 : 10);
-        const neighborsByNode = await Promise.all(currentLayer.map(async (current) => {
-          const [references, citations] = await Promise.all([
-            this.worksByIds(current.work.referenced_works || []),
-            level === 0 ? this.citationWorksFor(current.work, 50) : Promise.resolve([]),
-          ]);
-          return { current, references, citations };
-        }));
+        const currentLayer = frontier.slice(0, level === 0 ? 1 : 50);
+        const neighborsByNode: Array<{ current: FrontierItem; references: OpenAlexWork[]; citations: OpenAlexWork[] }> = [];
+        for (let offset = 0; offset < currentLayer.length; offset += 5) {
+          const batch = currentLayer.slice(offset, offset + 5);
+          neighborsByNode.push(...await Promise.all(batch.map(async (current) => {
+            const [references, citations] = await Promise.all([
+              this.worksByIds(current.work.referenced_works || []),
+              this.citationWorksFor(current.work, level === 0 ? 50 : 20),
+            ]);
+            return { current, references, citations };
+          })));
+        }
 
-        const nextFrontier: Array<{ work: OpenAlexWork; graphId: string }> = [];
+        const nextFrontier: FrontierItem[] = [];
         for (const { current, references, citations } of neighborsByNode) {
-          const referenceLimit = level === 0 && depth === 1 ? 49 : level === 0 ? 25 : 20;
-          const citationLimit = level === 0 && depth === 1 ? 50 : level === 0 ? 25 : 0;
-          for (const neighbor of references.slice(0, referenceLimit)) {
+          const referenceLimit = level === 0 ? (depth === 1 ? 49 : 25) : 20;
+          const citationLimit = level === 0 ? (depth === 1 ? 50 : 25) : 20;
+          const commonNeighborIds = new Set<string>();
+          const addNeighbor = (neighbor: OpenAlexWork, relationType: 'REFERENCE' | 'CITATION') => {
             const shortId = openAlexShortId(neighbor.id);
-            const node = mapWork(neighbor);
-            if (!shortId || !node || nodes.size >= MAX_GRAPH_NODES) continue;
-            const graphId = `openalex:${shortId}`;
-            nodes.set(graphId, { ...node, id: graphId });
-            edges.set(`${current.graphId}->${graphId}`, {
-              sourcePaperId: current.graphId,
-              targetPaperId: graphId,
+            const mapped = mapWork(neighbor);
+            if (!shortId || !mapped) return;
+            const graphId = shortId === rootOpenAlexId ? paperId : `openalex:${shortId}`;
+
+            if (!nodes.has(graphId) && nodes.size < MAX_GRAPH_NODES) {
+              nodes.set(graphId, { ...mapped, id: graphId, depth: level + 1, commonNeighborCount: 0 });
+            }
+            if (!nodes.has(graphId)) return;
+
+            const sourcePaperId = relationType === 'REFERENCE' ? current.graphId : graphId;
+            const targetPaperId = relationType === 'REFERENCE' ? graphId : current.graphId;
+            edges.set(`${sourcePaperId}->${targetPaperId}`, {
+              sourcePaperId,
+              targetPaperId,
               confidenceScore: 1,
+              relationType,
             });
+
+            if (level === 0 && graphId !== paperId) firstLevelIds.add(graphId);
+            else if (level === 1 && firstLevelIds.has(graphId) && graphId !== current.graphId && graphId !== paperId) {
+              commonNeighborIds.add(graphId);
+            }
+
             if (!visited.has(shortId)) {
               visited.add(shortId);
               nextFrontier.push({ work: neighbor, graphId });
             }
-          }
-          for (const neighbor of citations.slice(0, citationLimit)) {
-            const shortId = openAlexShortId(neighbor.id);
-            const node = mapWork(neighbor);
-            if (!shortId || !node || nodes.size >= MAX_GRAPH_NODES) continue;
-            const graphId = `openalex:${shortId}`;
-            nodes.set(graphId, { ...node, id: graphId });
-            edges.set(`${graphId}->${current.graphId}`, {
-              sourcePaperId: graphId,
-              targetPaperId: current.graphId,
-              confidenceScore: 1,
-            });
+          };
+
+          for (const neighbor of references.slice(0, referenceLimit)) addNeighbor(neighbor, 'REFERENCE');
+          for (const neighbor of citations.slice(0, citationLimit)) addNeighbor(neighbor, 'CITATION');
+          if (level === 1) {
+            for (const id of commonNeighborIds) commonNeighborCounts.set(id, (commonNeighborCounts.get(id) || 0) + 1);
+            intersections.push({ paperId: current.graphId, commonNeighborIds: [...commonNeighborIds] });
           }
         }
         frontier = nextFrontier;
       }
-      return { nodes: [...nodes.values()], edges: [...edges.values()] };
+
+      for (const [id, count] of commonNeighborCounts) {
+        const node = nodes.get(id);
+        if (node) node.commonNeighborCount = count;
+      }
+      return { nodes: [...nodes.values()], edges: [...edges.values()], intersections };
     });
   }
 

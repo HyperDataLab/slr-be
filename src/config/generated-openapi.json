@@ -4899,6 +4899,36 @@
         }
       }
     },
+    "/papers/{paperId}/abstract": {
+      "get": {
+        "tags": [
+          "Papers & Full Text"
+        ],
+        "summary": "GET /papers/{paperId}/abstract",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/papers/{paperId}/candidates": {
       "get": {
         "tags": [
