@@ -32,6 +32,9 @@ const repositoryPathDescriptions: Record<string, string> = {
   '/public/v1/repository/taxonomy/{level}/{taxonId}': 'Get one cached taxonomy node. Requires repository:read.',
   '/public/v1/repository/taxonomy/{level}/{taxonId}/children': 'List direct children of a cached taxonomy node. Requires repository:read.',
   '/public/v1/repository/works': 'Search Works already stored in the repository. This endpoint does not search the public Internet. Requires repository:read.',
+  '/public/v1/repository/works/batch': 'Return metadata, rights, classification, availability, and optionally artifact manifests for up to 100 Works in one request. Optional provider enrichment is capped at 10 Works. Requires repository:read.',
+  '/public/v1/repository/works/facets': 'Return distinct values and counts for requested metadata and taxonomy facet fields over accessible Works, using the same filters as Work search. Results are capped at the scan budget and report truncation. Requires repository:read.',
+  '/public/v1/repository/changes': 'List accessible Works whose updatedAt is on or after since. Deletions are not tracked. Requires repository:read.',
   '/public/v1/repository/works/{workId}/classification': 'Update the canonical OpenAlex Topic hierarchy for an existing Work. IDs are validated by taxonomy level. Requires repository:write and resource access.',
   '/public/v1/repository/works/import': 'Import PDF or existing Work PDF/Markdown analysis into the shared SYSTEM_WIDE repository. A target workId permits DOI-free imports that reference an existing sourceArtifactId. Requires repository:write.',
   '/public/v1/repository/works/{workId}': 'Get canonical metadata, identifiers, classification, availability, and metadata provenance. Requires repository:read and resource access.',
@@ -65,7 +68,9 @@ const repositoryQueryParameters: Record<string, Array<Record<string, unknown>>> 
     { name: 'openAlexId', in: 'query', required: false, schema: { type: 'string', description: 'OpenAlex Work ID or URL.' } },
     { name: 'journal', in: 'query', required: false, schema: { type: 'string', description: 'Case-insensitive substring match against journal/venue name.' } },
     { name: 'journalIssn', in: 'query', required: false, schema: { type: 'string', description: 'Exact ISSN match after removing hyphens and whitespace; accepts 7 digits followed by a digit or X.' } },
-    ...['language', 'publicationType'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } })),
+    ...['language', 'publicationType', 'articleGenre', 'license'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } })),
+    { name: 'textMiningAllowed', in: 'query', required: false, schema: { type: 'boolean', description: 'Exact match. Unknown permission values do not match true or false.' } },
+    { name: 'updatedSince', in: 'query', required: false, schema: { type: 'string', format: 'date-time' } },
     ...['yearFrom', 'yearTo'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'integer', minimum: 1000, maximum: 3000 } })),
     ...['hasPdf', 'hasFullText', 'hasAnalysis', 'openAccessOnly'].map((name) => ({
       name,
@@ -78,6 +83,19 @@ const repositoryQueryParameters: Record<string, Array<Record<string, unknown>>> 
     })),
     { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 25 } },
     { name: 'cursor', in: 'query', required: false, schema: { type: 'string', description: 'Opaque nextCursor from the previous page; tied to filters. Cursors do not expire and do not provide snapshot consistency.' } },
+  ],
+  '/public/v1/repository/works/facets': [
+    ...['domainId', 'fieldId', 'subfieldId', 'topicId'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'string', description: 'OpenAlex taxonomy ID or URL.' } })),
+    ...['q', 'doi', 'openAlexId', 'journal', 'journalIssn', 'language', 'publicationType', 'articleGenre', 'license', 'updatedSince'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } })),
+    ...['yearFrom', 'yearTo'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'integer', minimum: 1000, maximum: 3000 } })),
+    ...['hasPdf', 'hasFullText', 'hasAnalysis', 'hasClassification', 'openAccessOnly', 'needsFetcherProcessing', 'textMiningAllowed'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'boolean' } })),
+    { name: 'fields', in: 'query', required: false, schema: { type: 'string', description: 'Comma-separated facets: language,publicationType,articleGenre,fieldId,subfieldId,domainId,license,oaStatus,textMiningAllowed.' } },
+    { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 100 } },
+  ],
+  '/public/v1/repository/changes': [
+    { name: 'since', in: 'query', required: true, schema: { type: 'string', format: 'date-time' } },
+    { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 } },
+    { name: 'cursor', in: 'query', required: false, schema: { type: 'string' } },
   ],
   '/public/v1/repository/works/{workId}/metadata': [
     { name: 'format', in: 'query', required: false, schema: { type: 'string', enum: ['json', 'ris', 'bibtex'], default: 'json' } },
@@ -138,6 +156,7 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
     const ownerScreeningTaskDelete = method === 'delete' && openApiPath === '/projects/{projectId}/agents/{agentId}/tasks/{taskId}';
     const reviewerTaskDelete = method === 'delete' && openApiPath === '/projects/{projectId}/ai-review/agents/{agentId}/tasks/{taskId}';
     const repositoryImport = method === 'post' && openApiPath === '/public/v1/repository/works/import';
+    const repositoryBatch = method === 'post' && openApiPath === '/public/v1/repository/works/batch';
     const repositoryClassification = method === 'patch' && openApiPath === '/public/v1/repository/works/{workId}/classification';
     const publicProjectList = method === 'get' && openApiPath === '/public/papers/projects';
     const publicProjectUpload = openApiPath === '/public/papers/upload-signature' || openApiPath === '/public/papers/finalize-upload' || openApiPath === '/public/papers/upload-pdf';
@@ -204,6 +223,24 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
                   fullTextMapping: { type: 'string', format: 'binary', description: 'Optional sibling .fulltext.json mapping. Requires analysis.' },
                 },
               },
+            },
+          },
+        },
+      } : {}),
+      ...(repositoryBatch ? {
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object', required: ['workIds'], additionalProperties: false,
+                properties: {
+                  workIds: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'string', minLength: 1 }, description: 'Duplicate IDs are collapsed in the response.' },
+                  includeArtifacts: { type: 'boolean', default: false, description: 'Include up to 100 READY readable artifact manifests per Work.' },
+                  enrichMetadata: { type: 'boolean', default: false, description: 'Fill missing metadata from Crossref/OpenAlex using the existing enrichment cooldown; limited to 10 Works per request.' },
+                },
+              },
+              example: { workIds: ['work_abc123', 'work_def456'], includeArtifacts: true },
             },
           },
         },

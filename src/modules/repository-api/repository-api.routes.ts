@@ -3,7 +3,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 import { requireRepositoryApiKey, requireRepositoryScope, repositoryRateLimit, type RepositoryApiRequest } from './repository-api.auth.js';
-import { analysisArtifactTypeSchema, analysisSchemaVersionSchema, analysisSummaryQuerySchema, artifactKindSchema, artifactListQuerySchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
+import { analysisArtifactTypeSchema, analysisSchemaVersionSchema, analysisSummaryQuerySchema, artifactKindSchema, artifactListQuerySchema, batchWorksRequestSchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workChangesQuerySchema, workFacetsQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
 import { getAnalysisSchema, listAnalysisSchemas } from '../paper-analysis/analysis-schema-registry.js';
 import { repositoryApiService } from './repository-api.service.js';
 import { buildArtifactManifest } from './repository-api.manifest.js';
@@ -106,7 +106,7 @@ router.get('/taxonomy/:level/:taxonId/children', requireRepositoryScope('reposit
     const level = taxonomyLevelSchema.safeParse(req.params.level);
     if (!level.success) throw new BadRequestError('Unsupported taxonomy level', 'INVALID_TAXONOMY_LEVEL');
     const childLevel = ({ domain: 'field', field: 'subfield', subfield: 'topic', topic: null } as const)[level.data];
-    if (!childLevel) return res.status(200).json({ isSuccess: true, data: { items: [], nextCursor: null, taxonomyVersion: null, synchronizedAt: null }, errors: null });
+    if (!childLevel) return res.status(200).json({ isSuccess: true, data: { items: [], nextCursor: null, taxonomyVersion: null, synchronizedAt: null, isSynchronized: false, nodeCount: 0 }, errors: null });
     const parsed = taxonomyQuerySchema.safeParse({ ...req.query, level: childLevel, parentId: req.params.taxonId });
     if (!parsed.success) throw new BadRequestError('Invalid taxonomy query', 'INVALID_TAXONOMY_QUERY');
     const data = await repositoryApiService.listTaxonomy(parsed.data);
@@ -120,6 +120,36 @@ router.get('/works', requireRepositoryScope('repository:read'), async (req, res,
     if (!parsed.success) throw new BadRequestError('Invalid Work search query', 'INVALID_REPOSITORY_QUERY');
     const client = (req as RepositoryApiRequest).repositoryApiClient!;
     const data = await repositoryApiService.searchWorks(parsed.data, client);
+    return res.status(200).json({ isSuccess: true, data, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.post('/works/batch', requireRepositoryScope('repository:read'), async (req, res, next) => {
+  try {
+    const parsed = batchWorksRequestSchema.safeParse(req.body);
+    if (!parsed.success) throw new BadRequestError('Provide 1 to 100 workIds and a boolean includeArtifacts flag', 'INVALID_BATCH_QUERY');
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const data = await repositoryApiService.getWorksBatch(parsed.data.workIds, client, parsed.data.includeArtifacts, parsed.data.enrichMetadata);
+    return res.status(200).json({ isSuccess: true, data, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/works/facets', requireRepositoryScope('repository:read'), async (req, res, next) => {
+  try {
+    const parsed = workFacetsQuerySchema.safeParse(req.query);
+    if (!parsed.success) throw new BadRequestError('Invalid Work facet query', 'INVALID_REPOSITORY_QUERY');
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const data = await repositoryApiService.getWorkFacets(parsed.data, client);
+    return res.status(200).json({ isSuccess: true, data, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/changes', requireRepositoryScope('repository:read'), async (req, res, next) => {
+  try {
+    const parsed = workChangesQuerySchema.safeParse(req.query);
+    if (!parsed.success) throw new BadRequestError('since must be an ISO 8601 timestamp; limit must be between 1 and 100', 'INVALID_CHANGES_QUERY');
+    const client = (req as RepositoryApiRequest).repositoryApiClient!;
+    const data = await repositoryApiService.listWorkChanges(parsed.data.since, parsed.data.limit, parsed.data.cursor, client);
     return res.status(200).json({ isSuccess: true, data, errors: null });
   } catch (error) { return next(error); }
 });
@@ -179,6 +209,11 @@ router.get('/works/:workId', requireRepositoryScope('repository:read'), async (r
       identifiers: work.identifiers,
       classification: work.classification,
       availability: work.contentAvailability,
+      rights: work.canonicalMetadata.rights || {
+        license: null, licenseUrl: null, licenseSource: null,
+        isOpenAccess: typeof work.canonicalMetadata.isOpenAccess === 'boolean' ? work.canonicalMetadata.isOpenAccess : null,
+        oaStatus: null, fullTextVersion: null, textMiningAllowed: null, displayAllowed: null,
+      },
       metadataProvenance: work.metadataProvenance,
       metadataSources,
       createdAt: work.createdAt,
