@@ -14,6 +14,18 @@ import { getResearchTaxonomySyncState, startResearchTaxonomySync } from '../rese
 
 const router = Router();
 router.use(requireRepositoryApiKey, repositoryRateLimit);
+
+router.get('/capabilities', (req, res) => {
+  const client = (req as RepositoryApiRequest).repositoryApiClient!;
+  return res.status(200).json({
+    isSuccess: true,
+    data: {
+      scopes: [...client.scopes],
+      allowedProjectIds: [...client.allowedProjectIds],
+    },
+    errors: null,
+  });
+});
 const workClassificationSchema = z.object({
   primaryTopicId: z.string().regex(/^https:\/\/openalex\.org\/T\d+$/).optional(),
   topicIds: z.array(z.string().regex(/^https:\/\/openalex\.org\/T\d+$/)).max(50).default([]),

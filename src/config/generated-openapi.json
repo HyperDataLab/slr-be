@@ -366,6 +366,97 @@
         }
       }
     },
+    "/admin/issue-reports": {
+      "get": {
+        "tags": [
+          "Accounts & Access"
+        ],
+        "summary": "GET /admin/issue-reports",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/admin/issue-reports/{reportId}": {
+      "patch": {
+        "tags": [
+          "Accounts & Access"
+        ],
+        "summary": "Update an issue report status and user-visible response",
+        "description": "Only global admins can change the report status and the latest response shown to its sender.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "OPEN",
+                      "ACKNOWLEDGED",
+                      "IN_PROGRESS",
+                      "RESOLVED"
+                    ]
+                  },
+                  "adminNote": {
+                    "type": "string",
+                    "maxLength": 5000,
+                    "description": "Latest note visible to the report sender."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Issue report updated"
+          },
+          "400": {
+            "description": "Invalid status or response note"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Global admin role required"
+          },
+          "404": {
+            "description": "Issue report not found"
+          }
+        }
+      }
+    },
     "/admin/master-sources": {
       "get": {
         "tags": [
@@ -4256,6 +4347,116 @@
           "Accounts & Access"
         ],
         "summary": "GET /invitations/{projectId}/from",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/issue-reports": {
+      "post": {
+        "tags": [
+          "Accounts & Access"
+        ],
+        "summary": "Submit an issue report",
+        "description": "Submit a report visible only to its authenticated sender and global admins. The server records the sender identity and creation time.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "category",
+                  "description",
+                  "pageUrl"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 160
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "BUG",
+                      "ACCESS",
+                      "DATA",
+                      "OTHER"
+                    ]
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 5000
+                  },
+                  "pageUrl": {
+                    "type": "string",
+                    "format": "uri",
+                    "maxLength": 2048,
+                    "description": "Absolute HTTP(S) page URL whose origin must match a configured FRONTEND_URL."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Issue report submitted"
+          },
+          "400": {
+            "description": "Invalid title, category, description, or page URL"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "429": {
+            "description": "Submission limit reached; try again after the Retry-After duration",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until another report can be submitted",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/issue-reports/mine": {
+      "get": {
+        "tags": [
+          "Accounts & Access"
+        ],
+        "summary": "GET /issue-reports/mine",
         "security": [
           {
             "bearerAuth": []
@@ -12203,6 +12404,51 @@
             }
           }
         ],
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/public/v1/repository/capabilities": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /capabilities",
+        "description": "Return the authenticated Repository API client scopes and allowed project IDs. Requires a valid X-API-Key.",
         "security": [
           {
             "publicApiKey": []
