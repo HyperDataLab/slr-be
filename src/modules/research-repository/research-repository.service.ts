@@ -90,6 +90,7 @@ export class ResearchRepositoryService {
         subfieldIds: [...new Set([...(oldClassification?.subfieldIds || []), ...(input.classification?.subfieldIds || [])])],
         fieldIds: [...new Set([...(oldClassification?.fieldIds || []), ...(input.classification?.fieldIds || [])])],
         domainIds: [...new Set([...(oldClassification?.domainIds || []), ...(input.classification?.domainIds || [])])],
+        topics: [...new Map([...(oldClassification?.topics || []), ...(input.classification?.topics || [])].map((topic) => [topic.id, topic])).values()],
         taxonomyVersion: input.classification?.taxonomyVersion || oldClassification?.taxonomyVersion,
         taxonomyLabels: input.classification?.taxonomyLabels || oldClassification?.taxonomyLabels,
       };
@@ -255,6 +256,7 @@ export class ResearchRepositoryService {
       subfieldIds: [...new Set(classification.subfieldIds || [])],
       fieldIds: [...new Set(classification.fieldIds || [])],
       domainIds: [...new Set(classification.domainIds || [])],
+      topics: [...new Map((classification.topics || []).map((topic) => [topic.id, topic])).values()],
     };
     if (normalized.primaryTopicId && !normalized.topicIds.includes(normalized.primaryTopicId)) normalized.topicIds.unshift(normalized.primaryTopicId);
     // storageLocation is intentionally not recomputed; file addresses remain immutable.
@@ -274,6 +276,7 @@ export class ResearchRepositoryService {
         subfieldIds: [...new Set([...(previous.subfieldIds || []), ...(incoming.subfieldIds || [])])],
         fieldIds: [...new Set([...(previous.fieldIds || []), ...(incoming.fieldIds || [])])],
         domainIds: [...new Set([...(previous.domainIds || []), ...(incoming.domainIds || [])])],
+        topics: [...new Map([...(previous.topics || []), ...(incoming.topics || [])].map((topic) => [topic.id, topic])).values()],
         taxonomyVersion: incoming.taxonomyVersion || previous.taxonomyVersion,
         taxonomyLabels: incoming.taxonomyLabels || previous.taxonomyLabels,
       };

@@ -97,3 +97,7 @@ Lỗi dùng response chuẩn của backend: `{ "success": false, "error": { "cod
 - `q` không lập chỉ mục full-text; lọc chính xác theo taxonomy/định danh phù hợp hơn cho kho lớn.
 - API key config được validate khi nhận request; cấu hình sai trả `REPOSITORY_API_MISCONFIGURED` mà không ghi secret vào log.
 - Không chạy migration hoặc xóa Cloudinary/Firestore data khi bật API.
+
+## AP-RKB data contract additions
+
+Batch reads, facets, incremental updates, expanded metadata/rights, and structured-section additions are documented in [AP-RKB Repository API Addendum](./AP_RKB_REPOSITORY_API_ADDENDUM.md). OpenAPI is published at `/repository-api-docs`.

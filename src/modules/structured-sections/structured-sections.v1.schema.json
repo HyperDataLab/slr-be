@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://slr-system.local/schemas/structured-sections.v1.json",
   "title": "SLR structured sections (STRUCTURED_SECTIONS artifact)",
-  "description": "Sections and paragraphs of a paper's full text, derived from the GROBID TEI and aligned to the FULLTEXT_MARKDOWN artifact of the same processing run. Offsets are half-open ranges [start, end) into that Markdown string, counted in UTF-16 code units (a JavaScript string index; characters outside the Basic Multilingual Plane count as 2). Decode the Markdown file as UTF-8 before slicing. PDF page numbers and bounding boxes are NOT available: GROBID is not asked for coordinates. Additional properties may appear in later minor additions without a version change.",
+  "description": "Sections and paragraphs derived from GROBID TEI and aligned to FULLTEXT_MARKDOWN. Offsets are half-open ranges [start, end) in UTF-16 code units. Added section classification, sentence/citation offsets, abstract sections, extraction quality and separated figures/footnotes as optional compatible fields. PDF coordinates are not available.",
   "type": "object",
   "required": ["schemaVersion", "parserVersion", "source", "offsets", "alignment", "sections"],
   "properties": {
@@ -34,6 +34,29 @@
         "unaligned": { "type": "integer", "minimum": 0 }
       }
     },
+    "extraction": {
+      "type": "object",
+      "properties": {
+        "tool": { "const": "GROBID" },
+        "toolVersion": { "type": ["string", "null"] },
+        "parserVersion": { "type": "string" },
+        "qualityScore": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Share of heading and paragraph items aligned to Markdown; it is a structural alignment score, not semantic extraction accuracy." },
+        "pageCount": { "type": ["integer", "null"], "minimum": 1, "description": "Count of GROBID TEI page-break markers; null when the TEI has none." }
+      },
+      "additionalProperties": false
+    },
+    "abstractSections": {
+      "type": "array",
+      "items": { "type": "object", "required": ["label", "text"], "properties": { "label": { "enum": ["background", "objective", "methods", "results", "conclusions", "other"] }, "text": { "type": "string" } }, "additionalProperties": false }
+    },
+    "nonBodyContent": {
+      "type": "object",
+      "properties": {
+        "figures": { "type": "array", "items": { "type": "object", "required": ["kind", "caption"], "properties": { "kind": { "enum": ["figure", "table"] }, "label": { "type": "string" }, "caption": { "type": "string" }, "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } } }, "additionalProperties": false } },
+        "footnotes": { "type": "array", "items": { "type": "object", "required": ["text"], "properties": { "id": { "type": "string" }, "text": { "type": "string" } }, "additionalProperties": false } }
+      },
+      "additionalProperties": false
+    },
     "sections": {
       "type": "array",
       "description": "Body sections first, then back matter, each in document order.",
@@ -59,6 +82,9 @@
         "number": { "type": ["string", "null"], "description": "Section number as printed, e.g. \"2.1\"." },
         "heading": { "type": ["string", "null"], "description": "Heading text. Null for text that has no heading of its own." },
         "level": { "type": "integer", "minimum": 1, "maximum": 4 },
+        "parentSectionId": { "type": ["string", "null"] },
+        "sectionType": { "enum": ["abstract", "introduction", "literature-review", "methods", "results", "discussion", "conclusion", "limitations", "acknowledgements", "references", "appendix", "other"] },
+        "sectionTypeConfidence": { "type": "number", "minimum": 0, "maximum": 1, "description": "Heuristic confidence for sectionType, not a calibrated probability." },
         "headingRange": {
           "anyOf": [{ "$ref": "#/$defs/range" }, { "type": "null" }],
           "description": "The Markdown heading line including its # marks. Null when the section has no title or it was not aligned."
@@ -74,7 +100,9 @@
         "paragraphId": { "type": "string", "description": "{sectionId}-p{n}, n starting at 1." },
         "text": { "type": "string", "description": "Equals the Markdown slice at markdownRange (after Markdown escaping of a leading # and code fences). List items start with \"- \"." },
         "markdownRange": { "anyOf": [{ "$ref": "#/$defs/range" }, { "type": "null" }] },
-        "teiPath": { "type": ["string", "null"], "description": "XPath-like location of the paragraph, formula or list item in the TEI." }
+        "teiPath": { "type": ["string", "null"], "description": "XPath-like location of the paragraph, formula or list item in the TEI." },
+        "sentences": { "type": "array", "items": { "type": "object", "required": ["sentenceId", "text", "start", "end"], "properties": { "sentenceId": { "type": "string" }, "text": { "type": "string" }, "start": { "type": "integer", "minimum": 0 }, "end": { "type": "integer", "minimum": 0 } }, "additionalProperties": false } },
+        "citations": { "type": "array", "items": { "type": "object", "required": ["start", "end", "text", "referenceIds"], "properties": { "start": { "type": "integer", "minimum": 0 }, "end": { "type": "integer", "minimum": 0 }, "text": { "type": "string" }, "referenceIds": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false } }
       }
     }
   }

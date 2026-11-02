@@ -3,8 +3,41 @@ import { z } from 'zod';
 export const researchAuthorSchema = z.object({
   name: z.string().min(1),
   affiliation: z.string().optional(),
+  affiliations: z.array(z.object({
+    name: z.string().min(1),
+    openAlexId: z.string().optional(),
+    ror: z.string().optional(),
+    country: z.string().length(2).optional(),
+  }).strict()).optional(),
   orcid: z.string().optional(),
 });
+
+export const workRightsSchema = z.object({
+  license: z.string().nullable().default(null),
+  licenseUrl: z.string().url().nullable().default(null),
+  licenseSource: z.enum(['CROSSREF', 'OPENALEX', 'OTHER']).nullable().default(null),
+  isOpenAccess: z.boolean().nullable().default(null),
+  oaStatus: z.enum(['diamond', 'gold', 'green', 'hybrid', 'bronze', 'closed']).nullable().default(null),
+  fullTextVersion: z.enum(['submittedVersion', 'acceptedVersion', 'publishedVersion']).nullable().default(null),
+  textMiningAllowed: z.boolean().nullable().default(null),
+  displayAllowed: z.boolean().nullable().default(null),
+}).strict();
+
+export const venueMetadataSchema = z.object({
+  id: z.string().nullable().default(null),
+  issnL: z.string().nullable().default(null),
+  issnPrint: z.string().nullable().default(null),
+  issnElectronic: z.string().nullable().default(null),
+  issns: z.array(z.string()).default([]),
+  type: z.string().nullable().default(null),
+  subjectCategories: z.array(z.object({
+    id: z.string().nullable().default(null),
+    name: z.string(),
+    system: z.string(),
+  }).strict()).default([]),
+  publisher: z.string().nullable().default(null),
+  country: z.string().length(2).nullable().default(null),
+}).strict();
 
 export const canonicalMetadataSchema = z.object({
   title: z.string().min(1),
@@ -16,19 +49,28 @@ export const canonicalMetadataSchema = z.object({
   openAlexId: z.string().optional(),
   isOpenAccess: z.boolean().optional(),
   openAccessUrl: z.string().optional(),
+  rights: workRightsSchema.optional(),
   externalIdentifiers: z.record(z.string(), z.string()).default({}),
   publicationYear: z.number().int().optional(),
   publicationDate: z.string().optional(),
   venue: z.string().optional(),
   journal: z.string().optional(),
   journalIssn: z.string().optional(),
+  venueMetadata: venueMetadataSchema.optional(),
   volume: z.string().optional(),
   issue: z.string().optional(),
   pages: z.string().optional(),
   publisher: z.string().optional(),
   language: z.string().optional(),
+  languageSource: z.enum(['CROSSREF', 'OPENALEX', 'GROBID', 'INFERRED']).optional(),
+  languageConfidence: z.number().min(0).max(1).nullable().optional(),
   publicationType: z.string().optional(),
+  publicationTypeSourceValue: z.string().optional(),
+  articleGenre: z.enum(['research-article', 'review', 'systematic-review', 'meta-analysis', 'short-communication', 'case-study', 'conference-paper', 'editorial', 'letter', 'other']).optional(),
   keywords: z.array(z.string()).default([]),
+  authorKeywords: z.array(z.string()).default([]),
+  indexedTerms: z.array(z.string()).default([]),
+  authorCount: z.number().int().nonnegative().optional(),
 }).strict();
 
 export type CanonicalMetadata = z.infer<typeof canonicalMetadataSchema>;
@@ -39,7 +81,11 @@ export interface ResearchWorkRecord {
   schemaVersion: 2;
   canonicalMetadata: CanonicalMetadata;
   identifiers: { doi?: string; openAlexId?: string; external: Record<string, string>; aliases: string[] };
-  classification: { primaryTopicId?: string; topicIds: string[]; subfieldIds: string[]; fieldIds: string[]; domainIds: string[]; taxonomyVersion?: string; taxonomyLabels?: { domain?: string; field?: string; subfield?: string; topic?: string } };
+  classification: {
+    primaryTopicId?: string; topicIds: string[]; subfieldIds: string[]; fieldIds: string[]; domainIds: string[];
+    topics?: Array<{ id: string; displayName?: string; score?: number; subfieldId?: string; fieldId?: string; domainId?: string }>;
+    taxonomyVersion?: string; taxonomyLabels?: { domain?: string; field?: string; subfield?: string; topic?: string };
+  };
   /** Immutable Cloudinary namespace snapshot. Metadata changes do not move existing files. */
   storageLocation: string;
   currentArtifactIds: { sourcePdf?: string; metadataSnapshot?: string; fullTextMarkdown?: string; grobidTei?: string; structuredSections?: string; references?: string; tables?: string; figures?: string };

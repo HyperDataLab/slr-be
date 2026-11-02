@@ -24,6 +24,7 @@ export interface TeiDocument {
   title?: string;
   authors: TeiAuthor[];
   abstract?: string;
+  abstractSections: Array<{ label: 'background' | 'objective' | 'methods' | 'results' | 'conclusions' | 'other'; text: string }>;
   keywords: string[];
   doi?: string;
   year?: number;
@@ -32,6 +33,8 @@ export interface TeiDocument {
   backSections: TeiSection[];
   figures: TeiFigure[];
   references: TeiReference[];
+  footnotes: Array<{ id?: string; text: string }>;
+  pageCount?: number;
 }
 
 interface XNode {
@@ -200,7 +203,9 @@ function collectSections(container: XNode, depth: number, out: TeiSection[], pat
     const position = (seen.get(child.name) ?? 0) + 1;
     seen.set(child.name, position);
     const childPath = `${path}/${child.name}[${position}]`;
-    if (child.name === 'head' || child.name === 'listBibl' || child.name === 'figure' || child.name === 'table') continue;
+    if (child.name === 'head' || child.name === 'listBibl' || child.name === 'figure' || child.name === 'table'
+      || child.name === 'pb' || child.name === 'fw' || child.name === 'pageNum'
+      || (child.name === 'note' && (child.attrs.place || '').toLowerCase() === 'foot')) continue;
     if (child.name === 'div') {
       collectSections(child, depth + 1, out, childPath);
       // Text following a nested section stays in document order.
@@ -214,6 +219,30 @@ function collectSections(container: XNode, depth: number, out: TeiSection[], pat
       collectSections(child, depth, out, childPath);
     }
   }
+}
+
+function parseAbstractSections(abstractNode: XNode | undefined): TeiDocument['abstractSections'] {
+  if (!abstractNode) return [];
+  const labels: Record<string, TeiDocument['abstractSections'][number]['label']> = {
+    background: 'background', context: 'background', objective: 'objective', aims: 'objective', purpose: 'objective',
+    methods: 'methods', method: 'methods', design: 'methods', results: 'results', findings: 'results',
+    conclusions: 'conclusions', conclusion: 'conclusions', implications: 'conclusions',
+  };
+  return descendantsNamed(abstractNode, 'p').flatMap((paragraph) => {
+    const text = textOf(paragraph);
+    if (!text) return [];
+    const label = text.match(/^([A-Za-z][A-Za-z -]{1,24}):\s*/);
+    const normalized = label?.[1].trim().toLowerCase();
+    const value = label ? text.slice(label[0].length).trim() : text;
+    return [{ label: labels[normalized || ''] || (label ? 'other' : 'other'), text: value || text }];
+  });
+}
+
+function parseFootnotes(root: XNode): TeiDocument['footnotes'] {
+  return descendantsNamed(root, 'note')
+    .filter((note) => (note.attrs.place || '').toLowerCase() === 'foot')
+    .map((note) => ({ ...(note.attrs.id ? { id: note.attrs.id } : {}), text: textOf(note) }))
+    .filter((note) => note.text.length > 0);
 }
 
 function parseFigures(body: XNode | undefined): TeiFigure[] {
@@ -313,6 +342,7 @@ export function parseTei(xml: string): TeiDocument {
     title,
     authors: parseAuthors(sourceBibl),
     abstract,
+    abstractSections: parseAbstractSections(abstractNode),
     keywords,
     doi: doiOf(sourceDesc),
     year: dateYear(childNamed(monogr, 'imprint')),
@@ -321,5 +351,7 @@ export function parseTei(xml: string): TeiDocument {
     backSections,
     figures: [...parseFigures(body), ...parseFigures(back)],
     references,
+    footnotes: parseFootnotes(root),
+    ...(descendantsNamed(root, 'pb').length ? { pageCount: descendantsNamed(root, 'pb').length } : {}),
   };
 }

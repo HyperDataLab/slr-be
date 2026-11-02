@@ -12241,6 +12241,81 @@
         }
       }
     },
+    "/public/v1/repository/changes": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /changes",
+        "description": "List accessible Works whose updatedAt is on or after since. Deletions are not tracked. Requires repository:read.",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
     "/public/v1/repository/taxonomy": {
       "get": {
         "tags": [
@@ -12668,6 +12743,40 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "articleGenre",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "license",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "textMiningAllowed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Exact match. Unknown permission values do not match true or false."
+            }
+          },
+          {
+            "name": "updatedSince",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
             }
           },
           {
@@ -13521,6 +13630,353 @@
                 "bibtex"
               ],
               "default": "json"
+            }
+          }
+        ],
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/public/v1/repository/works/batch": {
+      "post": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "POST /works/batch",
+        "description": "Return metadata, rights, classification, availability, and optionally artifact manifests for up to 100 Works in one request. Optional provider enrichment is capped at 10 Works. Requires repository:read.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "workIds"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "workIds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": "Duplicate IDs are collapsed in the response."
+                  },
+                  "includeArtifacts": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Include up to 100 READY readable artifact manifests per Work."
+                  },
+                  "enrichMetadata": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Fill missing metadata from Crossref/OpenAlex using the existing enrichment cooldown; limited to 10 Works per request."
+                  }
+                }
+              },
+              "example": {
+                "workIds": [
+                  "work_abc123",
+                  "work_def456"
+                ],
+                "includeArtifacts": true
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
+    "/public/v1/repository/works/facets": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /works/facets",
+        "description": "Return distinct values and counts for requested metadata and taxonomy facet fields over accessible Works, using the same filters as Work search. Results are capped at the scan budget and report truncation. Requires repository:read.",
+        "parameters": [
+          {
+            "name": "domainId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "OpenAlex taxonomy ID or URL."
+            }
+          },
+          {
+            "name": "fieldId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "OpenAlex taxonomy ID or URL."
+            }
+          },
+          {
+            "name": "subfieldId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "OpenAlex taxonomy ID or URL."
+            }
+          },
+          {
+            "name": "topicId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "OpenAlex taxonomy ID or URL."
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "doi",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "openAlexId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "journal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "journalIssn",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "publicationType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "articleGenre",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "license",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updatedSince",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "yearFrom",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 3000
+            }
+          },
+          {
+            "name": "yearTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 3000
+            }
+          },
+          {
+            "name": "hasPdf",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "hasFullText",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "hasAnalysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "hasClassification",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "openAccessOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "needsFetcherProcessing",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "textMiningAllowed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "fields",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Comma-separated facets: language,publicationType,articleGenre,fieldId,subfieldId,domainId,license,oaStatus,textMiningAllowed."
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 100
             }
           }
         ],
