@@ -6,6 +6,7 @@ import { env } from './config/env.js';
 import { createLogger } from './config/logger.js';
 import { pdfProcessingWorker } from './modules/pdf-processing/index.js';
 import { paperAiAnalysisWorker } from './modules/paper-ai-analysis/index.js';
+import { paperReferenceExtractionWorker } from './modules/papers/paper-reference-extraction.worker.js';
 // Reloaded with local Firebase Emulator
 
 const logger = createLogger('SERVER');
@@ -16,6 +17,7 @@ const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT, nodeEnv: env.NODE_ENV }, 'Server listening');
   pdfProcessingWorker.start();
   paperAiAnalysisWorker.start();
+  paperReferenceExtractionWorker.start();
 });
 
 // Graceful shutdown handling
@@ -25,6 +27,7 @@ const gracefulShutdown = () => {
   const workerStopped = Promise.all([
     pdfProcessingWorker.stop(),
     paperAiAnalysisWorker.stop(),
+    paperReferenceExtractionWorker.stop(),
   ]).catch((error) => logger.error({ err: error }, 'Worker stop failed'));
   server.close(() => {
     logger.info('Closed out remaining connections');

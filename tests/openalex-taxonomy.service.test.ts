@@ -44,7 +44,7 @@ describe('OpenAlex taxonomy contract', () => {
     });
     expect(get).toHaveBeenCalledWith('https://openalex.test/domains', expect.objectContaining({
       params: { per_page: 25, cursor: '*', api_key: 'server-key' },
-      maxContentLength: 1024 * 1024,
+      maxContentLength: 4 * 1024 * 1024,
       maxRedirects: 0,
     }));
   });

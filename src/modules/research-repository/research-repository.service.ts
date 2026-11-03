@@ -90,7 +90,9 @@ export class ResearchRepositoryService {
         subfieldIds: [...new Set([...(oldClassification?.subfieldIds || []), ...(input.classification?.subfieldIds || [])])],
         fieldIds: [...new Set([...(oldClassification?.fieldIds || []), ...(input.classification?.fieldIds || [])])],
         domainIds: [...new Set([...(oldClassification?.domainIds || []), ...(input.classification?.domainIds || [])])],
+        topics: [...new Map([...(oldClassification?.topics || []), ...(input.classification?.topics || [])].map((topic) => [topic.id, topic])).values()],
         taxonomyVersion: input.classification?.taxonomyVersion || oldClassification?.taxonomyVersion,
+        taxonomyLabels: input.classification?.taxonomyLabels || oldClassification?.taxonomyLabels,
       };
       if (classification.primaryTopicId && !classification.topicIds.includes(classification.primaryTopicId)) classification.topicIds.unshift(classification.primaryTopicId);
       const record: ResearchWorkRecord = {
@@ -254,10 +256,35 @@ export class ResearchRepositoryService {
       subfieldIds: [...new Set(classification.subfieldIds || [])],
       fieldIds: [...new Set(classification.fieldIds || [])],
       domainIds: [...new Set(classification.domainIds || [])],
+      topics: [...new Map((classification.topics || []).map((topic) => [topic.id, topic])).values()],
     };
     if (normalized.primaryTopicId && !normalized.topicIds.includes(normalized.primaryTopicId)) normalized.topicIds.unshift(normalized.primaryTopicId);
     // storageLocation is intentionally not recomputed; file addresses remain immutable.
     await ref.update({ classification: normalized, updatedAt: nowIso() });
+  }
+
+  async mergeWorkClassification(workId: string, incoming: Partial<ResearchWorkRecord['classification']>): Promise<void> {
+    const ref = this.firestore.collection('researchWorks').doc(workId);
+    await this.firestore.runTransaction(async (tx) => {
+      const snapshot = await tx.get(ref);
+      if (!snapshot.exists) throw new Error(`Research Work ${workId} was not found`);
+      const current = snapshot.data() as ResearchWorkRecord;
+      const previous = current.classification || { topicIds: [], subfieldIds: [], fieldIds: [], domainIds: [] };
+      const classification = {
+        primaryTopicId: incoming.primaryTopicId || previous.primaryTopicId,
+        topicIds: [...new Set([...(previous.topicIds || []), ...(incoming.topicIds || [])])],
+        subfieldIds: [...new Set([...(previous.subfieldIds || []), ...(incoming.subfieldIds || [])])],
+        fieldIds: [...new Set([...(previous.fieldIds || []), ...(incoming.fieldIds || [])])],
+        domainIds: [...new Set([...(previous.domainIds || []), ...(incoming.domainIds || [])])],
+        topics: [...new Map([...(previous.topics || []), ...(incoming.topics || [])].map((topic) => [topic.id, topic])).values()],
+        taxonomyVersion: incoming.taxonomyVersion || previous.taxonomyVersion,
+        taxonomyLabels: incoming.taxonomyLabels || previous.taxonomyLabels,
+      };
+      if (classification.primaryTopicId && !classification.topicIds.includes(classification.primaryTopicId)) {
+        classification.topicIds.unshift(classification.primaryTopicId);
+      }
+      tx.update(ref, { classification, updatedAt: nowIso() });
+    });
   }
 
   async getStorageLocation(workId: string): Promise<string> {

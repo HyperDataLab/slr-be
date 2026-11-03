@@ -5,10 +5,11 @@ import { assertUploadablePdf } from '../grobid/pdf-validation.js';
 import { researchWorkFolder, researchWorkProcessingFolder } from '../papers/paper-storage-paths.js';
 import { researchRepository, normalizeDoi } from '../research-repository/research-repository.service.js';
 import type { ArtifactRecord } from '../research-repository/repository.types.js';
+import { taxonomyLabelsFromProvenance } from '../research-repository/taxonomy-labels.js';
 import { fullTextMappingSchema, newPaperMetadataSchema, paperFetcherAnalysisSchema } from '../paper-analysis/paper-analysis.schemas.js';
 import { resolveAnalysisSchemaVersion } from '../paper-analysis/analysis-schema-registry.js';
 import type { AnalysisUploadFile, PaperAnalysisRun } from '../paper-analysis/paper-analysis.service.js';
-import { BadRequestError, ConflictError, ForbiddenError } from '../../shared/errors/app-error.js';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 
 const MAX_ANALYSIS_BYTES = 10 * 1024 * 1024;
 const MAX_MAPPING_BYTES = 25 * 1024 * 1024;
@@ -19,10 +20,11 @@ const nowIso = () => new Date().toISOString();
 export interface RepositoryImportResult {
   workId: string;
   doi: string;
-  sourcePdfArtifactId: string;
+  sourcePdfArtifactId: string | null;
+  sourceArtifactId: string;
   analysisStatus: 'READY' | 'NOT_AVAILABLE';
   analysisRunId: string | null;
-  artifactIds: { sourcePdf: string; analysisJson: string | null; fullTextMapping: string | null };
+  artifactIds: { sourcePdf: string | null; source: string; analysisJson: string | null; fullTextMapping: string | null };
   links: { work: string; analysis: string | null };
   idempotentReplay?: boolean;
 }
@@ -31,17 +33,23 @@ export class RepositoryImportService {
   async importPaper(input: {
     clientId: string;
     idempotencyKey: string;
+    workId?: string;
     doi?: string;
     metadata: unknown;
-    pdfFile: AnalysisUploadFile;
+    pdfFile?: AnalysisUploadFile;
+    sourceArtifactId?: string;
     analysisFile?: AnalysisUploadFile;
     fullTextMappingFile?: AnalysisUploadFile;
   }): Promise<RepositoryImportResult> {
-    if (input.pdfFile.size > MAX_PDF_BYTES) throw new BadRequestError('PDF exceeds 50 MB', 'PDF_TOO_LARGE');
-    if (!input.pdfFile.originalname.toLowerCase().endsWith('.pdf') || !['application/pdf', 'application/octet-stream'].includes(input.pdfFile.mimetype)) {
-      throw new BadRequestError('Source file must be a .pdf with a supported MIME type', 'INVALID_PDF_FILE_TYPE');
+    if (input.pdfFile && input.sourceArtifactId) throw new BadRequestError('Provide pdf or sourceArtifactId, not both', 'SOURCE_ARTIFACT_AMBIGUOUS');
+    if (!input.pdfFile && (!input.workId || !input.sourceArtifactId)) throw new BadRequestError('A PDF or source artifact on a target Work is required', 'SOURCE_ARTIFACT_REQUIRED');
+    if (input.pdfFile) {
+      if (input.pdfFile.size > MAX_PDF_BYTES) throw new BadRequestError('PDF exceeds 50 MB', 'PDF_TOO_LARGE');
+      if (!input.pdfFile.originalname.toLowerCase().endsWith('.pdf') || !['application/pdf', 'application/octet-stream'].includes(input.pdfFile.mimetype)) {
+        throw new BadRequestError('Source file must be a .pdf with a supported MIME type', 'INVALID_PDF_FILE_TYPE');
+      }
+      assertUploadablePdf(input.pdfFile.buffer);
     }
-    assertUploadablePdf(input.pdfFile.buffer);
     if (Boolean(input.analysisFile) !== Boolean(input.fullTextMappingFile)) {
       throw new BadRequestError('analysis and fullTextMapping must be supplied together', 'ANALYSIS_ARTIFACTS_REQUIRED');
     }
@@ -52,6 +60,11 @@ export class RepositoryImportService {
       throw new BadRequestError(`Metadata is invalid: ${metadataResult.error.issues.map((issue) => issue.path.join('.')).join(', ')}`, 'INVALID_PAPER_METADATA');
     }
     const metadata = metadataResult.data;
+    const classification = metadata.classification ? {
+      ...metadata.classification,
+      taxonomyLabels: metadata.classification.taxonomyLabels
+        || taxonomyLabelsFromProvenance(metadata.classificationProvenance, metadata.classification.primaryTopicId),
+    } : undefined;
 
     let parsedAnalysis: ReturnType<typeof paperFetcherAnalysisSchema.parse> | undefined;
     if (input.analysisFile) {
@@ -86,15 +99,15 @@ export class RepositoryImportService {
     const metadataDoi = typeof metadata.doi === 'string' ? metadata.doi : undefined;
     const analysisDoi = parsedAnalysis?.analysis.doi;
     const doi = normalizeDoi(input.doi || metadataDoi || analysisDoi);
-    if (!doi) throw new BadRequestError('A valid DOI is required for a repository import', 'DOI_REQUIRED');
+    if (!doi && !input.workId) throw new BadRequestError('A valid DOI or target Work ID is required for a repository import', 'DOI_REQUIRED');
     if (input.doi && analysisDoi && normalizeDoi(input.doi) !== normalizeDoi(analysisDoi)) {
       throw new ConflictError('Request DOI does not match the DOI in the analysis payload', 'DOI_MISMATCH');
     }
 
     const analysisHash = input.analysisFile ? sha256(input.analysisFile.buffer) : null;
     const mappingHash = input.fullTextMappingFile ? sha256(input.fullTextMappingFile.buffer) : null;
-    const pdfHash = sha256(input.pdfFile.buffer);
-    const requestHash = sha256(JSON.stringify({ doi, metadata, pdfHash, analysisHash, mappingHash }));
+    const sourceHash = input.pdfFile ? sha256(input.pdfFile.buffer) : input.sourceArtifactId;
+    const requestHash = sha256(JSON.stringify({ workId: input.workId || null, doi: doi || null, metadata, sourceHash, analysisHash, mappingHash }));
     const keyHash = sha256(`${input.clientId}:${input.idempotencyKey}`);
     const importId = `import_${keyHash.slice(0, 36)}`;
     const runId = parsedAnalysis ? `analysis_${sha256(`${keyHash}:analysis`).slice(0, 36)}` : null;
@@ -112,7 +125,14 @@ export class RepositoryImportService {
       tx.create(idempotencyRef, { clientId: input.clientId, importId, runId, requestHash, status: 'RECEIVING', createdAt: nowIso(), updatedAt: nowIso() });
       return { ready: false as const };
     });
-    if (prior.ready) return { ...prior.result, idempotentReplay: true };
+    if (prior.ready) {
+      // An older importer version accepted taxonomy in the payload but failed to
+      // persist it. Replayed requests can safely fill missing hierarchy levels.
+      if (classification && prior.result.workId) {
+        await researchRepository.mergeWorkClassification(prior.result.workId, classification);
+      }
+      return { ...prior.result, idempotentReplay: true };
+    }
 
     let resolvedWorkId: string | undefined;
     let runRef: FirebaseFirestore.DocumentReference | undefined;
@@ -127,7 +147,7 @@ export class RepositoryImportService {
       const sourceProvider = metadata.sourceProvider || 'SLR_PAPER_FETCHER';
       const payloadRunId = parsedAnalysis?.analysis.argumentation.id;
       const sourceId = metadata.sourceId || (typeof payloadRunId === 'string' ? payloadRunId : undefined) || importId;
-      const work = await researchRepository.resolveOrCreateWork({
+      const work = input.workId ? { workId: input.workId, created: false } : await researchRepository.resolveOrCreateWork({
         metadata: {
           title: metadata.title,
           normalizedTitle,
@@ -148,32 +168,54 @@ export class RepositoryImportService {
           language: metadata.language,
           publicationType: metadata.publicationType,
           keywords,
+          isOpenAccess: metadata.isOpenAccess,
+          openAccessUrl: metadata.openAccessUrl,
           externalIdentifiers: metadata.externalIdentifiers,
         },
+        classification,
         identifier: { doi, openAlexId: metadata.openAlexId, external: metadata.externalIdentifiers },
         source: { provider: sourceProvider, externalId: sourceId, sourceUrl: metadata.sourceUrl, originalMetadata: metadata, priority: metadata.sourcePriority ?? 10 },
       });
       resolvedWorkId = work.workId;
       const workSnapshot = await db.collection('researchWorks').doc(work.workId).get();
+      if (!workSnapshot.exists) throw new NotFoundError('Target Research Work was not found', 'WORK_NOT_FOUND');
       if (workSnapshot.data()?.accessPolicy?.visibility === 'RESTRICTED') {
         throw new ForbiddenError('This DOI is attached to a restricted Work and cannot be imported into the shared repository', 'RESTRICTED_WORK_IMPORT');
+      }
+      const existingWorkDoi = normalizeDoi(workSnapshot.data()?.identifiers?.doi || workSnapshot.data()?.canonicalMetadata?.doi);
+      if (input.workId && doi && existingWorkDoi && doi !== existingWorkDoi) {
+        throw new ConflictError('Request DOI does not match the target Work', 'DOI_MISMATCH');
+      }
+      if (input.workId && classification) {
+        await researchRepository.mergeWorkClassification(work.workId, classification);
       }
       await idempotencyRef.update({ workId: work.workId, updatedAt: nowIso() });
 
       const artifactCollection = db.collection('researchWorks').doc(work.workId).collection('artifacts');
-      const currentPdfArtifacts = await artifactCollection.where('kind', '==', 'SOURCE_PDF').get();
-      const existingPdf = currentPdfArtifacts.docs
-        .map((doc) => doc.data() as ArtifactRecord)
-        .find((artifact) => artifact.status === 'READY' && artifact.checksum === pdfHash);
-      let sourcePdfArtifactId = existingPdf?.artifactId;
-      if (!sourcePdfArtifactId) {
+      let sourceArtifact: ArtifactRecord | undefined;
+      if (input.sourceArtifactId) {
+        const sourceSnapshot = await artifactCollection.doc(input.sourceArtifactId).get();
+        sourceArtifact = sourceSnapshot.exists ? sourceSnapshot.data() as ArtifactRecord : undefined;
+        if (!sourceArtifact || sourceArtifact.status !== 'READY' || !['SOURCE_PDF', 'FULLTEXT_MARKDOWN', 'FETCHER_FULLTEXT_MARKDOWN'].includes(sourceArtifact.kind)) {
+          throw new NotFoundError('Ready PDF or Markdown source artifact was not found on the target Work', 'SOURCE_ARTIFACT_NOT_FOUND');
+        }
+      }
+      const isPdfSource = sourceArtifact ? sourceArtifact.kind === 'SOURCE_PDF' : true;
+      const pdfHash = input.pdfFile ? sha256(input.pdfFile.buffer) : null;
+      if (input.pdfFile) {
+        const currentPdfArtifacts = await artifactCollection.where('kind', '==', 'SOURCE_PDF').get();
+        const existingPdf = currentPdfArtifacts.docs.map((doc) => doc.data() as ArtifactRecord)
+          .find((artifact) => artifact.status === 'READY' && artifact.checksum === pdfHash);
+        sourceArtifact = existingPdf;
+      }
+      if (input.pdfFile && !sourceArtifact) {
         const storageLocation = await researchRepository.getStorageLocation(work.workId);
-        const pdfPublicId = `${researchWorkFolder(work.workId, 'originals', storageLocation)}/source-${pdfHash.slice(0, 24)}`;
+        const pdfPublicId = `${researchWorkFolder(work.workId, 'originals', storageLocation)}/source-${pdfHash!.slice(0, 24)}`;
         const uploadedPdf = await uploadToCloudinary(input.pdfFile.buffer, {
           resource_type: 'raw', type: 'authenticated', folder: researchWorkFolder(work.workId, 'originals', storageLocation),
-          public_id: `source-${pdfHash.slice(0, 24)}`, overwrite: true, format: 'pdf',
+          public_id: `source-${pdfHash!.slice(0, 24)}`, overwrite: true, format: 'pdf',
         });
-        sourcePdfArtifactId = `artifact_${sha256(`${work.workId}:repository-import:pdf:${pdfHash}`).slice(0, 36)}`;
+        const sourcePdfArtifactId = `artifact_${sha256(`${work.workId}:repository-import:pdf:${pdfHash}`).slice(0, 36)}`;
         await researchRepository.registerArtifact({
           workId: work.workId, artifactId: sourcePdfArtifactId, kind: 'SOURCE_PDF',
           publicId: uploadedPdf.public_id || pdfPublicId, contentType: 'application/pdf',
@@ -181,15 +223,30 @@ export class RepositoryImportService {
           processingRunId: importId,
           provenance: { producer: { type: 'PAPER_FETCHER', name: 'SLR Paper Fetcher', version: null, provider: sourceProvider, model: parsedAnalysis?.analysis.model || null, promptVersions: parsedAnalysis ? this.asRecord(parsedAnalysis.analysis.argumentation.prompt_versions) : null }, parserVersion: null },
         });
+        const registered = await artifactCollection.doc(sourcePdfArtifactId).get();
+        sourceArtifact = registered.data() as ArtifactRecord;
+      }
+      if (!sourceArtifact) throw new NotFoundError('Source artifact could not be resolved', 'SOURCE_ARTIFACT_NOT_FOUND');
+      const sourcePdfArtifactId = isPdfSource ? sourceArtifact.artifactId : null;
+      const sourceFileName = this.safeFileName(input.pdfFile?.originalname || sourceArtifact.publicId.split('/').pop() || 'source.md');
+      if (parsedAnalysis && input.fullTextMappingFile) {
+        const mapping = JSON.parse(input.fullTextMappingFile.buffer.toString('utf8')) as { source_kind?: string; source_markdown_sha256?: string };
+        if (mapping.source_kind === 'markdown' && (sourceArtifact.kind === 'SOURCE_PDF' || mapping.source_markdown_sha256?.toLowerCase() !== sourceArtifact.checksum?.toLowerCase())) {
+          throw new ConflictError('Markdown mapping hash does not match the Work source artifact', 'SOURCE_ARTIFACT_CHECKSUM_MISMATCH');
+        }
+        if (mapping.source_kind !== 'markdown' && sourceArtifact.kind !== 'SOURCE_PDF') {
+          throw new ConflictError('PDF mapping cannot be attached to a Markdown source artifact', 'SOURCE_ARTIFACT_KIND_MISMATCH');
+        }
       }
 
       const result: RepositoryImportResult = {
         workId: work.workId,
-        doi,
+        doi: doi || existingWorkDoi || '',
         sourcePdfArtifactId,
+        sourceArtifactId: sourceArtifact.artifactId,
         analysisStatus: parsedAnalysis ? 'READY' : 'NOT_AVAILABLE',
         analysisRunId: runId,
-        artifactIds: { sourcePdf: sourcePdfArtifactId, analysisJson: null, fullTextMapping: null },
+        artifactIds: { sourcePdf: sourcePdfArtifactId, source: sourceArtifact.artifactId, analysisJson: null, fullTextMapping: null },
         links: {
           work: `/api/public/v1/repository/works/${encodeURIComponent(work.workId)}`,
           analysis: runId ? `/api/public/v1/repository/works/${encodeURIComponent(work.workId)}/analysis-runs/${encodeURIComponent(runId)}` : null,
@@ -214,7 +271,7 @@ export class RepositoryImportService {
             receivedAt: now,
             sourceSchemaVersion: parsedAnalysis.analysis.argumentation.analysis_payload.schema_version,
           },
-          sourcePdfArtifactId, sourcePdfFileName: this.safeFileName(input.pdfFile.originalname), artifacts: {},
+          sourcePdfArtifactId, sourcePdfFileName: sourceFileName, artifacts: {},
           idempotencyKeyHash: keyHash, requestHash, createdAt: now, updatedAt: now,
         };
         await runRef.create(run);
@@ -236,7 +293,7 @@ export class RepositoryImportService {
             publicId: uploaded.public_id || publicId, contentType: definition.contentType,
             checksum: sha256(definition.file.buffer), sizeBytes: definition.file.buffer.byteLength,
             deliveryType: 'authenticated', resourceType: 'raw', processingRunId: runId,
-            sourceArtifactId: sourcePdfArtifactId,
+            sourceArtifactId: sourceArtifact.artifactId,
             provenance: { producer: { type: 'PAPER_FETCHER', name: 'SLR Paper Fetcher', version: null, provider: run.provenance?.provider || null, model: run.provenance?.model || null, promptVersions: run.provenance?.promptVersions || null }, parserVersion: null },
           });
           const savedArtifact = await artifactCollection.doc(artifactId).get();

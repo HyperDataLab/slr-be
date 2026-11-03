@@ -1,5 +1,5 @@
 import { createLogger } from '../../config/logger.js';
-import { getProviderApiKey, ProviderLlmClient } from './provider-llm.client.js';
+import { isProviderConfigured, ProviderLlmClient } from './provider-llm.client.js';
 
 const logger = createLogger('AI');
 
@@ -10,7 +10,7 @@ export interface AIScreeningRecommendation {
 }
 
 export class AIService {
-  private apiKey = getProviderApiKey();
+  private isConfigured = isProviderConfigured();
   private llm = new ProviderLlmClient();
 
   async getScreeningRecommendation(
@@ -21,12 +21,12 @@ export class AIService {
       exclusionCriteria: Array<{ description: string }>;
     }
   ): Promise<AIScreeningRecommendation> {
-    if (!this.apiKey) {
-      logger.warn('No API key configured for the active AI provider. Returning mock recommendation.');
+    if (!this.isConfigured) {
+      logger.warn('The active AI provider is not configured. Returning mock recommendation.');
       return {
         decision: 'UNCERTAIN',
         confidence: 0.5,
-        reasoning: 'AI provider key is not configured.',
+        reasoning: 'AI provider is not configured.',
       };
     }
 
@@ -62,8 +62,8 @@ Respond in JSON format with fields:
   }
 
   private async generateJson<T>(prompt: string, fallback: T): Promise<T> {
-    if (!this.apiKey) {
-      logger.warn('No API key configured for the active AI provider. Returning fallback.');
+    if (!this.isConfigured) {
+      logger.warn('The active AI provider is not configured. Returning fallback.');
       return fallback;
     }
 

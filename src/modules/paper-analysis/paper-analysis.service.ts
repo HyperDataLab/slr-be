@@ -8,6 +8,7 @@ import { PapersService } from '../papers/papers.service.js';
 import { db } from '../../config/firebase.js';
 import { uploadToCloudinary } from '../../config/cloudinary.js';
 import { researchRepository, identifierKey, normalizeDoi } from '../research-repository/research-repository.service.js';
+import { taxonomyLabelsFromProvenance } from '../research-repository/taxonomy-labels.js';
 import { tryEnqueuePdfProcessing } from '../pdf-processing/pdf-processing.service.js';
 import { assertUploadablePdf } from '../grobid/pdf-validation.js';
 import { ConflictError, BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
@@ -152,13 +153,15 @@ export class PaperAnalysisService {
 
     let paperId = prior.paperId;
     let paper: Paper | undefined;
+    let paperResolvedByExplicitId = false;
     try {
       paper = input.paperId ? await this.getProjectPaper(input.projectId, input.paperId) : undefined;
+      paperResolvedByExplicitId = Boolean(paper);
       if (!paper && requestedDoi) paper = await this.findProjectPaperByDoi(input.projectId, requestedDoi);
       if (paper && requestedDoi && normalizeDoi(paper.doi || paper.normalizedDoi) && normalizeDoi(paper.doi || paper.normalizedDoi) !== requestedDoi) {
         throw new ConflictError('The paperId and DOI identify different papers', 'PAPER_DOI_CONFLICT');
       }
-      if (paper && metadataValue && this.normalizeTitle(paper.title) !== this.normalizeTitle(metadataValue.title)) {
+      if (paper && metadataValue && !paperResolvedByExplicitId && this.normalizeTitle(paper.title) !== this.normalizeTitle(metadataValue.title)) {
         throw new ConflictError('The DOI already exists in this project with different title metadata; provide its paperId to attach analysis', 'DOI_METADATA_CONFLICT');
       }
 
@@ -240,6 +243,11 @@ export class PaperAnalysisService {
             keywords,
             externalIdentifiers: metadataValue.externalIdentifiers,
           },
+          classification: metadataValue.classification ? {
+            ...metadataValue.classification,
+            taxonomyLabels: metadataValue.classification.taxonomyLabels
+              || taxonomyLabelsFromProvenance(metadataValue.classificationProvenance, metadataValue.classification.primaryTopicId),
+          } : undefined,
           identifier: { doi: requestedDoi, openAlexId: metadataValue.openAlexId, external: metadataValue.externalIdentifiers },
           source: {
             provider: metadataValue.sourceProvider || 'SLR_PAPER_FETCHER',

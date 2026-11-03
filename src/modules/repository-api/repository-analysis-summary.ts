@@ -246,6 +246,7 @@ export function buildAnalysisSummary(
     ?? asObject(firstValue(envelope, 'paper_profile', 'paperProfile'));
   const sections: Partial<Record<AnalysisSummarySection, unknown>> = {};
   for (const section of query.include) {
+    if (section === 'terms') sections.terms = keywordSection(profile, query);
     if (section === 'keywords') sections.keywords = keywordSection(profile, query);
     if (section === 'outline') sections.outline = outlineSection(profile, query);
     if (section === 'writingStyle') sections.writingStyle = writingStyleSection(profile, query);

@@ -28,6 +28,15 @@ router.get('/top-cited', async (req, res, next) => {
   }
 });
 
+router.get('/:paperId/abstract', async (req, res, next) => {
+  try {
+    const doi = typeof req.query.doi === 'string' ? req.query.doi : undefined;
+    res.status(200).json(success(await paperDiscoveryService.getAbstract(req.params.paperId, doi)));
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/:paperId/references', async (req, res, next) => {
   try {
     res.status(200).json(success(await paperDiscoveryService.getReferences(req.params.paperId)));
@@ -46,7 +55,7 @@ router.get('/:paperId/citations', async (req, res, next) => {
 
 router.get('/:paperId/graph', async (req, res, next) => {
   try {
-    const depth = boundedInteger(req.query.depth, 1, 0, 3);
+    const depth = boundedInteger(req.query.depth, 2, 0, 3);
     res.status(200).json(success(await paperDiscoveryService.getGraph(req.params.paperId, depth)));
   } catch (error) {
     next(error);

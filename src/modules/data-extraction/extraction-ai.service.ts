@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { AppError } from '../../shared/errors/app-error.js';
-import { LlmError, ProviderLlmClient } from '../ai/provider-llm.client.js';
+import { isProviderConfigured, LlmError, ProviderLlmClient } from '../ai/provider-llm.client.js';
 import type { ExtractionField, ExtractionTemplate } from './extraction.types.js';
 import { validateExtractionValues } from './extraction.workflow.shared.js';
 
@@ -37,8 +37,8 @@ export class ExtractionAiService {
     fieldIds?: string[];
   }): Promise<ExtractionAiDraft> {
     const { template, paperText } = input;
-    if (env.AI_PROVIDER === 'ollama' ? !env.OLLAMA_API_KEY : !env.AI_API_KEY) {
-      throw unavailable(env.AI_PROVIDER === 'ollama' ? 'Ollama AI extraction is not configured' : 'AI extraction is not configured', 'AI_API_KEY_REQUIRED');
+    if (!isProviderConfigured()) {
+      throw unavailable('AI extraction provider is not configured', 'AI_API_KEY_REQUIRED');
     }
     if (env.AI_PROVIDER !== 'gemini' && env.AI_PROVIDER !== 'ollama') {
       throw unavailable('The configured AI provider is not supported for extraction', 'AI_PROVIDER_UNSUPPORTED');

@@ -546,7 +546,7 @@ export class PaperAiAnalysisService {
       response = await this.llm.generateJson(prompt, { maxOutputTokens: 10_000, temperature: 0.2 });
     } catch (error) {
       if (error instanceof LlmError && error.code === 'AI_NOT_CONFIGURED') {
-        throw unavailable('The configured AI provider has no API key', 'AI_API_KEY_REQUIRED');
+        throw unavailable('The configured AI provider is not configured', 'AI_API_KEY_REQUIRED');
       }
       if (error instanceof LlmError && error.code === 'AI_INVALID_OUTPUT') {
         throw new AppError('AI paper analysis response was not valid JSON', 502, 'PAPER_AI_INVALID_JSON');
@@ -787,7 +787,7 @@ export class PaperAiAnalysisService {
       response = await this.llm.generateJson(prompt, { maxOutputTokens: 8_000, temperature: 0.2 });
     } catch (error) {
       const failure = error instanceof LlmError && error.code === 'AI_NOT_CONFIGURED'
-        ? { code: 'AI_API_KEY_REQUIRED', message: 'The configured AI provider has no API key' }
+        ? { code: 'AI_API_KEY_REQUIRED', message: 'The configured AI provider is not configured' }
         : { code: 'CROSS_PAPER_PROVIDER_FAILED', message: 'AI cross-paper analysis provider is temporarily unavailable' };
       await this.markCrossPaperFailure(crossRef, generationId, failure);
       if (error instanceof LlmError && error.code === 'AI_NOT_CONFIGURED') throw unavailable(failure.message, failure.code);

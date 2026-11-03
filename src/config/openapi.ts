@@ -117,10 +117,224 @@ export const openApiDocument: OpenAPIV3.Document = {
           retryToken: { type: 'string', nullable: true },
         },
       },
+      PaperReferenceExtractionJob: {
+        type: 'object',
+        required: ['jobId', 'paperId', 'projectId', 'status', 'createdAt', 'updatedAt'],
+        properties: {
+          jobId: { type: 'string' },
+          paperId: { type: 'string' },
+          projectId: { type: 'string' },
+          status: { type: 'string', enum: ['QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED'] },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+          startedAt: { type: 'string', format: 'date-time', nullable: true },
+          completedAt: { type: 'string', format: 'date-time', nullable: true },
+          found: { type: 'integer', nullable: true },
+          added: { type: 'integer', nullable: true },
+          error: {
+            type: 'object',
+            nullable: true,
+            properties: { code: { type: 'string' }, message: { type: 'string' } },
+          },
+        },
+      },
     },
   },
   paths: {
     ...generatedDocument.paths,
+    '/papers/{paperId}/abstract': {
+      get: {
+        tags: ['Papers & Full Text'],
+        summary: 'Get a paper abstract from OpenAlex or Crossref',
+        description: 'Fetches an abstract on demand for an external OpenAlex work. OpenAlex is tried first; Crossref is used as a fallback when a DOI is available. Abstract availability depends on provider metadata.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'paperId', in: 'path', required: true, description: 'OpenAlex work ID, optionally prefixed with openalex:', schema: { type: 'string', example: 'openalex:W2741809807' } },
+          { name: 'doi', in: 'query', required: false, description: 'DOI hint used for the Crossref fallback', schema: { type: 'string', example: '10.1234/example' } },
+        ],
+        responses: {
+          '200': {
+            description: 'Abstract lookup result; abstract and source are null when neither provider supplies an abstract',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    isSuccess: { type: 'boolean' },
+                    data: {
+                      type: 'object',
+                      required: ['abstract', 'source'],
+                      properties: {
+                        abstract: { type: 'string', nullable: true },
+                        source: { type: 'string', enum: ['OPENALEX', 'CROSSREF'], nullable: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { description: 'Invalid OpenAlex work ID' },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+        },
+      },
+    },
+    '/papers/{paperId}/graph': {
+      get: {
+        tags: ['Papers & Full Text'],
+        summary: 'Get a two-level citation network',
+        description: 'Builds a directed graph from the root paper to its references and citing papers, then expands each first-level paper by one more level. The response includes first-level overlap sets for each expanded paper and each first-level node\'s common-neighbor count. The default depth is 2; depth 0 returns only the root.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'paperId', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'depth', in: 'query', required: false, description: 'Traversal depth (0–3); defaults to 2.', schema: { type: 'integer', minimum: 0, maximum: 3, default: 2 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Citation graph with up to two-level expansion by default',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    isSuccess: { type: 'boolean' },
+                    data: {
+                      type: 'object',
+                      required: ['nodes', 'edges', 'intersections'],
+                      properties: {
+                        nodes: {
+                          type: 'array',
+                          items: {
+                            type: 'object',
+                            required: ['id', 'title', 'year', 'authors', 'doi', 'citationCount', 'depth', 'commonNeighborCount'],
+                            properties: {
+                              id: { type: 'string' }, title: { type: 'string' }, year: { type: 'integer', nullable: true },
+                              authors: { type: 'string', nullable: true }, doi: { type: 'string', nullable: true },
+                              citationCount: { type: 'integer' }, depth: { type: 'integer', minimum: 0 }, commonNeighborCount: { type: 'integer', minimum: 0 },
+                            },
+                          },
+                        },
+                        edges: {
+                          type: 'array',
+                          items: {
+                            type: 'object',
+                            required: ['sourcePaperId', 'targetPaperId', 'confidenceScore', 'relationType'],
+                            properties: {
+                              sourcePaperId: { type: 'string' }, targetPaperId: { type: 'string' }, confidenceScore: { type: 'number' },
+                              relationType: { type: 'string', enum: ['REFERENCE', 'CITATION'] },
+                            },
+                          },
+                        },
+                        intersections: {
+                          type: 'array',
+                          description: 'For each expanded first-level paper, IDs in A ∩ Bₐ.',
+                          items: {
+                            type: 'object', required: ['paperId', 'commonNeighborIds'],
+                            properties: { paperId: { type: 'string' }, commonNeighborIds: { type: 'array', items: { type: 'string' } } },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+          '502': { description: 'OpenAlex paper discovery is temporarily unavailable' },
+          '503': { description: 'OpenAlex paper discovery is temporarily unavailable' },
+        },
+      },
+    },
+    '/papers/{paperId}/extract-references': {
+      post: {
+        tags: ['Papers & Full Text'],
+        summary: 'Queue snowballing reference extraction',
+        description: 'Queues GROBID reference extraction and returns immediately. Open the authenticated eventsUrl with fetch streaming to receive QUEUED, PROCESSING, COMPLETED, or FAILED status events.',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'paperId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          '202': {
+            description: 'Reference extraction queued or an existing active job returned',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    isSuccess: { type: 'boolean' },
+                    message: { type: 'string' },
+                    data: {
+                      type: 'object',
+                      properties: {
+                        jobId: { type: 'string' },
+                        status: { type: 'string', enum: ['QUEUED', 'PROCESSING'] },
+                        eventsUrl: { type: 'string' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+          '403': { description: 'User cannot extract references in this project' },
+          '404': { description: 'Paper not found' },
+          '409': { description: 'Paper has no uploaded PDF' },
+        },
+      },
+    },
+    '/papers/{paperId}/extract-references/{jobId}': {
+      get: {
+        tags: ['Papers & Full Text'],
+        summary: 'Get snowballing reference extraction status',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'paperId', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'jobId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: {
+          '200': {
+            description: 'Current extraction job status',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    isSuccess: { type: 'boolean' },
+                    data: { $ref: '#/components/schemas/PaperReferenceExtractionJob' },
+                  },
+                },
+              },
+            },
+          },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+          '403': { description: 'User is not a member of this project' },
+          '404': { description: 'Paper or job not found' },
+        },
+      },
+    },
+    '/papers/{paperId}/extract-references/{jobId}/events': {
+      get: {
+        tags: ['Papers & Full Text'],
+        summary: 'Stream snowballing reference extraction status',
+        description: 'Authenticated Server-Sent Events stream. Each status event carries the latest job state; the stream closes after COMPLETED or FAILED. Send the Firebase ID token in the Authorization header using fetch streaming.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'paperId', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'jobId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: {
+          '200': { description: 'Status event stream', content: { 'text/event-stream': { schema: { type: 'string' } } } },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+          '403': { description: 'User is not a member of this project' },
+          '404': { description: 'Paper or job not found' },
+        },
+      },
+    },
     '/projects/from-osf-file': {
       post: {
         tags: ['Projects & Members'],

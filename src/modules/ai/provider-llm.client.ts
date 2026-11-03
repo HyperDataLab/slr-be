@@ -28,6 +28,26 @@ const OPENAI_COMPATIBLE_BASE_URLS: Record<Exclude<Provider, 'gemini' | 'ollama'>
 export const getProviderApiKey = (provider: Provider = env.AI_PROVIDER): string | undefined =>
   provider === 'ollama' ? env.OLLAMA_API_KEY : env.AI_API_KEY;
 
+export const isLocalOllamaEndpoint = (baseUrl = env.OLLAMA_BASE_URL): boolean => {
+  try {
+    const hostname = new URL(baseUrl).hostname.toLowerCase();
+    return hostname === 'localhost'
+      || hostname === '127.0.0.1'
+      || hostname === '::1'
+      || hostname === 'host.docker.internal'
+      || hostname.endsWith('.localhost');
+  } catch {
+    return false;
+  }
+};
+
+export const isProviderConfigured = (
+  provider: Provider = env.AI_PROVIDER,
+  apiKey: string | undefined = getProviderApiKey(provider),
+): boolean => provider === 'ollama'
+  ? Boolean(apiKey) || isLocalOllamaEndpoint()
+  : Boolean(apiKey);
+
 export interface ProviderLlmClientOptions {
   provider?: Provider;
   apiKey?: string;
@@ -77,7 +97,9 @@ export class ProviderLlmClient implements LlmJsonClient {
   }
 
   async generateJson(prompt: string, options: { maxOutputTokens?: number; maxRetries?: number; temperature?: number; thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high' } = {}): Promise<unknown> {
-    if (!this.apiKey) throw new LlmError('AI_NOT_CONFIGURED', this.provider === 'ollama' ? 'OLLAMA_API_KEY is not configured' : 'AI_API_KEY is not configured');
+    if (!isProviderConfigured(this.provider, this.apiKey)) {
+      throw new LlmError('AI_NOT_CONFIGURED', this.provider === 'ollama' ? 'Ollama is not configured' : 'AI_API_KEY is not configured');
+    }
 
     let data: unknown;
     for (let attempt = 0; ; attempt += 1) {
@@ -109,8 +131,8 @@ export class ProviderLlmClient implements LlmJsonClient {
   }
 
   private async send(prompt: string, options: { maxOutputTokens?: number; temperature?: number; thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high' } = {}): Promise<unknown> {
-    const apiKey = this.apiKey!;
     if (this.provider === 'gemini') {
+      const apiKey = this.apiKey!;
       const { data } = await this.post(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model ?? '')}:generateContent`,
         {
@@ -124,6 +146,8 @@ export class ProviderLlmClient implements LlmJsonClient {
     const baseUrl = this.provider === 'ollama'
       ? (env.OLLAMA_BASE_URL ?? 'https://ollama.com/v1')
       : OPENAI_COMPATIBLE_BASE_URLS[this.provider];
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
     const { data } = await this.post(
       `${baseUrl.replace(/\/+$/, '')}/chat/completions`,
       {
@@ -133,7 +157,7 @@ export class ProviderLlmClient implements LlmJsonClient {
         temperature: options.temperature ?? 0.4,
         ...(options.maxOutputTokens ? { max_tokens: options.maxOutputTokens } : {}),
       },
-      { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` }, timeout: this.timeoutMs },
+      { headers, timeout: this.timeoutMs },
     );
     return data;
   }

@@ -27,11 +27,17 @@ for (const match of rootSource.matchAll(/import\s+([\s\S]*?)\s+from\s+['"](\.[^'
 
 const paths = new Map<string, Record<string, unknown>>();
 const repositoryPathDescriptions: Record<string, string> = {
+  '/public/v1/repository/capabilities': 'Return the authenticated Repository API client scopes and allowed project IDs. Requires a valid X-API-Key.',
   '/public/v1/repository/taxonomy': 'List the cached OpenAlex taxonomy. Requires repository:read.',
+  '/public/v1/repository/taxonomy/sync': 'Start or inspect a full OpenAlex taxonomy sync for the shared repository. Requires repository:write.',
   '/public/v1/repository/taxonomy/{level}/{taxonId}': 'Get one cached taxonomy node. Requires repository:read.',
   '/public/v1/repository/taxonomy/{level}/{taxonId}/children': 'List direct children of a cached taxonomy node. Requires repository:read.',
   '/public/v1/repository/works': 'Search Works already stored in the repository. This endpoint does not search the public Internet. Requires repository:read.',
-  '/public/v1/repository/works/import': 'Import a paper and its artifacts into the shared SYSTEM_WIDE repository without creating project membership. Requires repository:write.',
+  '/public/v1/repository/works/batch': 'Return metadata, rights, classification, availability, and optionally artifact manifests for up to 100 Works in one request. Optional provider enrichment is capped at 10 Works. Requires repository:read.',
+  '/public/v1/repository/works/facets': 'Return distinct values and counts for requested metadata and taxonomy facet fields over accessible Works, using the same filters as Work search. Results are capped at the scan budget and report truncation. Requires repository:read.',
+  '/public/v1/repository/changes': 'List accessible Works whose updatedAt is on or after since. Deletions are not tracked. Requires repository:read.',
+  '/public/v1/repository/works/{workId}/classification': 'Update the canonical OpenAlex Topic hierarchy for an existing Work. IDs are validated by taxonomy level. Requires repository:write and resource access.',
+  '/public/v1/repository/works/import': 'Import PDF or existing Work PDF/Markdown analysis into the shared SYSTEM_WIDE repository. A target workId permits DOI-free imports that reference an existing sourceArtifactId. Requires repository:write.',
   '/public/v1/repository/works/{workId}': 'Get canonical metadata, identifiers, classification, availability, and metadata provenance. Requires repository:read and resource access.',
   '/public/v1/repository/works/{workId}/metadata': 'Export canonical metadata as JSON, RIS, or BibTeX. Requires repository:read and resource access.',
   '/public/v1/repository/works/{workId}/artifacts': 'List READY artifacts available to this client. Requires repository:read and resource access.',
@@ -63,11 +69,34 @@ const repositoryQueryParameters: Record<string, Array<Record<string, unknown>>> 
     { name: 'openAlexId', in: 'query', required: false, schema: { type: 'string', description: 'OpenAlex Work ID or URL.' } },
     { name: 'journal', in: 'query', required: false, schema: { type: 'string', description: 'Case-insensitive substring match against journal/venue name.' } },
     { name: 'journalIssn', in: 'query', required: false, schema: { type: 'string', description: 'Exact ISSN match after removing hyphens and whitespace; accepts 7 digits followed by a digit or X.' } },
-    ...['language', 'publicationType'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } })),
+    ...['language', 'publicationType', 'articleGenre', 'license'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } })),
+    { name: 'textMiningAllowed', in: 'query', required: false, schema: { type: 'boolean', description: 'Exact match. Unknown permission values do not match true or false.' } },
+    { name: 'updatedSince', in: 'query', required: false, schema: { type: 'string', format: 'date-time' } },
     ...['yearFrom', 'yearTo'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'integer', minimum: 1000, maximum: 3000 } })),
-    ...['hasPdf', 'hasFullText', 'hasAnalysis'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'boolean' } })),
+    ...['hasPdf', 'hasFullText', 'hasAnalysis', 'openAccessOnly'].map((name) => ({
+      name,
+      in: 'query',
+      required: false,
+      schema: {
+        type: 'boolean',
+        ...(name === 'openAccessOnly' ? { description: 'Only include works OpenAlex confirms as open access; records with unknown status are checked from DOI or an exact title match.' } : {}),
+      },
+    })),
     { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 25 } },
     { name: 'cursor', in: 'query', required: false, schema: { type: 'string', description: 'Opaque nextCursor from the previous page; tied to filters. Cursors do not expire and do not provide snapshot consistency.' } },
+  ],
+  '/public/v1/repository/works/facets': [
+    ...['domainId', 'fieldId', 'subfieldId', 'topicId'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'string', description: 'OpenAlex taxonomy ID or URL.' } })),
+    ...['q', 'doi', 'openAlexId', 'journal', 'journalIssn', 'language', 'publicationType', 'articleGenre', 'license', 'updatedSince'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } })),
+    ...['yearFrom', 'yearTo'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'integer', minimum: 1000, maximum: 3000 } })),
+    ...['hasPdf', 'hasFullText', 'hasAnalysis', 'hasClassification', 'openAccessOnly', 'needsFetcherProcessing', 'textMiningAllowed'].map((name) => ({ name, in: 'query', required: false, schema: { type: 'boolean' } })),
+    { name: 'fields', in: 'query', required: false, schema: { type: 'string', description: 'Comma-separated facets: language,publicationType,articleGenre,fieldId,subfieldId,domainId,license,oaStatus,textMiningAllowed.' } },
+    { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 100 } },
+  ],
+  '/public/v1/repository/changes': [
+    { name: 'since', in: 'query', required: true, schema: { type: 'string', format: 'date-time' } },
+    { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 } },
+    { name: 'cursor', in: 'query', required: false, schema: { type: 'string' } },
   ],
   '/public/v1/repository/works/{workId}/metadata': [
     { name: 'format', in: 'query', required: false, schema: { type: 'string', enum: ['json', 'ris', 'bibtex'], default: 'json' } },
@@ -86,6 +115,7 @@ const tagForPath = (routePath: string) => {
   if (under('/admin/repository-api-clients') || under('/public/v1/repository')) return 'Research Repository';
   if (/^\/\{id\}(?:\/|$)/.test(routePath)) return 'Projects & Members';
   if (under('/auth') || under('/users') || under('/invitations') || under('/notifications')) return 'Accounts & Access';
+  if (under('/issue-reports') || under('/admin/issue-reports')) return 'Accounts & Access';
   const projectResource = routePath.match(/^\/projects?\/\{[^/]+\}\/([^/]+)/)?.[1];
   if (projectResource === 'papers') return 'Papers & Full Text';
   if (projectResource === 'data-extraction' || projectResource === 'extraction') return 'Data Extraction';
@@ -118,6 +148,8 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
     const openApiPath = routePath.replace(/:([A-Za-z0-9_]+)(?:\([^)]*\))?/g, '{$1}');
     const operations = paths.get(openApiPath) || {};
     const currentMarkdown = method === 'get' && openApiPath.endsWith('/papers/{paperId}/fulltext-markdown');
+    const issueReportCreate = method === 'post' && openApiPath === '/issue-reports';
+    const issueReportAdminUpdate = method === 'patch' && openApiPath === '/admin/issue-reports/{reportId}';
     const agentTaskList = method === 'get' && openApiPath === '/agent/v1/tasks';
     const agentTaskDetail = method === 'get' && openApiPath === '/agent/v1/tasks/{taskId}';
     const agentTaskMarkdown = method === 'get' && openApiPath === '/agent/v1/tasks/{taskId}/markdown';
@@ -128,9 +160,12 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
     const ownerScreeningTaskDelete = method === 'delete' && openApiPath === '/projects/{projectId}/agents/{agentId}/tasks/{taskId}';
     const reviewerTaskDelete = method === 'delete' && openApiPath === '/projects/{projectId}/ai-review/agents/{agentId}/tasks/{taskId}';
     const repositoryImport = method === 'post' && openApiPath === '/public/v1/repository/works/import';
+    const repositoryBatch = method === 'post' && openApiPath === '/public/v1/repository/works/batch';
+    const repositoryClassification = method === 'patch' && openApiPath === '/public/v1/repository/works/{workId}/classification';
     const publicProjectList = method === 'get' && openApiPath === '/public/papers/projects';
     const publicProjectUpload = openApiPath === '/public/papers/upload-signature' || openApiPath === '/public/papers/finalize-upload' || openApiPath === '/public/papers/upload-pdf';
     const projectAnalysisRun = openApiPath.startsWith('/public/projects/') && openApiPath.includes('/analysis-runs');
+    const projectAnalysisRunCreate = method === 'post' && projectAnalysisRun;
     const publicKeyPermissionDescription = publicProjectList
       ? 'Repository API client keys require project:read and return only allowedProjectIds. Legacy PUBLIC_UPLOAD_API_KEY remains supported.'
       : publicProjectUpload
@@ -147,12 +182,17 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
       ...(method === 'get' ? repositoryQueryParameters[openApiPath] || [] : []),
       ...(repositoryImport ? [{ name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', maxLength: 200 }, description: 'Stable key for deduplicating an identical import from this API client.' }] : []),
     ] : [];
+    const analysisRunParameters = projectAnalysisRunCreate
+      ? [{ name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', minLength: 1, maxLength: 200 }, description: 'Stable key for retrying an identical analysis upload.' }]
+      : [];
     const repositorySummary = repositoryApiPath
       ? `${method.toUpperCase()} ${openApiPath.split('/public/v1/repository')[1] || '/'}`
       : undefined;
     operations[method] = {
       tags: [tagForPath(openApiPath)],
-      summary: repositorySummary || (currentMarkdown ? 'Get the current GROBID full-text Markdown'
+      summary: repositorySummary || (issueReportCreate ? 'Submit an issue report'
+        : issueReportAdminUpdate ? 'Update an issue report status and user-visible response'
+          : currentMarkdown ? 'Get the current GROBID full-text Markdown'
         : agentTaskList ? 'List project-scoped agent screening tasks by review stage'
           : agentTaskDetail ? 'Get a stage-specific screening task and review context'
             : agentTaskMarkdown ? 'Get full-text Markdown for a Full Text screening task'
@@ -168,6 +208,7 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
         description: repositoryPathDescriptions[openApiPath] || 'Read-only Research Repository API endpoint. Requires X-API-Key and the scope indicated for the operation.',
         ...(repositoryParameters.length ? { parameters: repositoryParameters } : {}),
       } : {}),
+      ...(analysisRunParameters.length ? { parameters: analysisRunParameters } : {}),
       ...(publicKeyPermissionDescription ? { description: publicKeyPermissionDescription } : {}),
       ...(repositoryImport ? {
         requestBody: {
@@ -176,11 +217,14 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
             'multipart/form-data': {
               schema: {
                 type: 'object',
-                required: ['metadata', 'pdf'],
+                required: ['metadata'],
+                anyOf: [{ required: ['pdf'] }, { required: ['workId', 'sourceArtifactId'] }],
                 properties: {
                   doi: { type: 'string', description: 'DOI identifier; it may also be supplied in metadata or the analysis payload.' },
-                  metadata: { type: 'string', description: 'JSON string containing title, abstract, authors, publication fields, sourceUrl, sourceProvider, and external identifiers.' },
-                  pdf: { type: 'string', format: 'binary' },
+                  workId: { type: 'string', description: 'Existing repository Work ID for a DOI-free import.' },
+                  sourceArtifactId: { type: 'string', description: 'READY PDF or Markdown source artifact on workId; provide it with workId instead of pdf.' },
+                  metadata: { type: 'string', description: 'JSON string containing title, abstract, authors, publication fields, canonical OpenAlex classification IDs (topic, subfield, field, domain), isOpenAccess/openAccessUrl, sourceUrl, sourceProvider, and external identifiers.' },
+                  pdf: { type: 'string', format: 'binary', description: 'Source PDF for a new Work or a PDF replacement.' },
                   analysis: { type: 'string', format: 'binary', description: 'Optional Paper Fetcher response envelope as JSON. Supply with fullTextMapping.' },
                   fullTextMapping: { type: 'string', format: 'binary', description: 'Optional sibling .fulltext.json mapping. Requires analysis.' },
                 },
@@ -189,6 +233,71 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
           },
         },
       } : {}),
+      ...(repositoryBatch ? {
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object', required: ['workIds'], additionalProperties: false,
+                properties: {
+                  workIds: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'string', minLength: 1 }, description: 'Duplicate IDs are collapsed in the response.' },
+                  includeArtifacts: { type: 'boolean', default: false, description: 'Include up to 100 READY readable artifact manifests per Work.' },
+                  enrichMetadata: { type: 'boolean', default: false, description: 'Fill missing metadata from Crossref/OpenAlex using the existing enrichment cooldown; limited to 10 Works per request.' },
+                },
+              },
+              example: { workIds: ['work_abc123', 'work_def456'], includeArtifacts: true },
+            },
+          },
+        },
+      } : {}),
+      ...(repositoryClassification ? {
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                anyOf: [{ required: ['primaryTopicId'] }, { required: ['topicIds'] }],
+                additionalProperties: false,
+                properties: {
+                  primaryTopicId: { type: 'string', pattern: '^https://openalex\\.org/T[0-9]+$' },
+                  topicIds: { type: 'array', maxItems: 50, items: { type: 'string', pattern: '^https://openalex\\.org/T[0-9]+$' } },
+                  subfieldIds: { type: 'array', maxItems: 50, items: { type: 'string', pattern: '^https://openalex\\.org/subfields/[0-9]+$' } },
+                  fieldIds: { type: 'array', maxItems: 50, items: { type: 'string', pattern: '^https://openalex\\.org/fields/[0-9]+$' } },
+                  domainIds: { type: 'array', maxItems: 10, items: { type: 'string', pattern: '^https://openalex\\.org/domains/[1-4]$' } },
+                },
+              },
+              example: { primaryTopicId: 'https://openalex.org/T123', topicIds: ['https://openalex.org/T123'], subfieldIds: ['https://openalex.org/subfields/12'], fieldIds: ['https://openalex.org/fields/17'], domainIds: ['https://openalex.org/domains/2'] },
+            },
+          },
+        },
+      } : {}),
+      ...(projectAnalysisRunCreate ? {
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['analysis'],
+                anyOf: [{ required: ['fullTextMarkdown'] }, { required: ['fullTextMapping'] }],
+                properties: {
+                  paperId: { type: 'string', description: 'Existing project paper ID; otherwise supply doi and metadata.' },
+                  doi: { type: 'string', description: 'DOI from the analysis payload; required when paperId is absent.' },
+                  metadata: { type: 'string', description: 'JSON with bibliographic fields and optional classification { primaryTopicId, topicIds, subfieldIds, fieldIds, domainIds, taxonomyVersion } for the canonical Research Repository filters.' },
+                  analysis: { type: 'string', format: 'binary', description: 'Paper Fetcher response envelope JSON (maximum 10 MiB).' },
+                  fullTextMarkdown: { type: 'string', format: 'binary', description: 'Extracted Markdown, maximum 15 MiB; provide this or fullTextMapping.' },
+                  fullTextMapping: { type: 'string', format: 'binary', description: 'Validated Fetcher full-text mapping JSON, maximum 25 MiB; provide this or fullTextMarkdown.' },
+                  pdf: { type: 'string', format: 'binary', description: 'Source PDF when the project paper does not already have one; maximum 50 MiB.' },
+                },
+              },
+            },
+          },
+        },
+      } : {}),
+      ...(issueReportCreate ? { description: 'Submit a report visible only to its authenticated sender and global admins. The server records the sender identity and creation time.' } : {}),
+      ...(issueReportAdminUpdate ? { description: 'Only global admins can change the report status and the latest response shown to its sender.' } : {}),
       ...(agentTaskList ? {
         description: 'Returns paginated tasks scoped to the agent token, including paper title, abstract, and keywords (string array or null when unavailable). Optional stage=TITLE_ABSTRACT|FULL_TEXT filters tasks by round. Round 1 treats insufficient summary evidence as unclear; Round 2 requires completed full-text evidence. AI recommendations are advisory and never count as human votes.',
         parameters: [
@@ -206,6 +315,44 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
       ...(ownerScreeningTaskDelete ? { description: 'Delete only a project-scoped screening task with ASSIGNED status and no submitted result. Reviewer-owned and completed tasks cannot be deleted through this endpoint.' } : {}),
       ...(reviewerTaskDelete ? { description: 'Delete a task owned by the authenticated reviewer. Completed tasks cannot be removed.' } : {}),
       ...(ownerScreeningToken ? { description: 'Return the active project-scoped agent token only when the authenticated project owner has screening:leader capability. Round 1 and Round 2 share this token; task stage determines the round.' } : {}),
+      ...(issueReportCreate ? {
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['title', 'category', 'description', 'pageUrl'],
+                properties: {
+                  title: { type: 'string', minLength: 3, maxLength: 160 },
+                  category: { type: 'string', enum: ['BUG', 'ACCESS', 'DATA', 'OTHER'] },
+                  description: { type: 'string', minLength: 10, maxLength: 5000 },
+                  pageUrl: { type: 'string', format: 'uri', maxLength: 2048, description: 'Absolute HTTP(S) page URL whose origin must match a configured FRONTEND_URL.' },
+                },
+                additionalProperties: false,
+              },
+            },
+          },
+        },
+      } : {}),
+      ...(issueReportAdminUpdate ? {
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['status'],
+                properties: {
+                  status: { type: 'string', enum: ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS', 'RESOLVED'] },
+                  adminNote: { type: 'string', maxLength: 5000, description: 'Latest note visible to the report sender.' },
+                },
+                additionalProperties: false,
+              },
+            },
+          },
+        },
+      } : {}),
       ...(reviewerTaskCreate ? {
         requestBody: {
           required: true,
@@ -266,7 +413,18 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
         },
       } : {}),
       security: openApiPath.startsWith('/public/') ? [{ publicApiKey: [] }] : openApiPath.startsWith('/agent/v1/') ? [{ agentToken: [] }] : [{ bearerAuth: [] }],
-      responses: repositoryApiPath ? {
+      responses: issueReportCreate ? {
+        '201': { description: 'Issue report submitted' },
+        '400': { description: 'Invalid title, category, description, or page URL' },
+        '401': { description: 'Authentication required' },
+        '429': { description: 'Submission limit reached; try again after the Retry-After duration', headers: { 'Retry-After': { description: 'Seconds until another report can be submitted', schema: { type: 'integer' } } } },
+      } : issueReportAdminUpdate ? {
+        '200': { description: 'Issue report updated' },
+        '400': { description: 'Invalid status or response note' },
+        '401': { description: 'Authentication required' },
+        '403': { description: 'Global admin role required' },
+        '404': { description: 'Issue report not found' },
+      } : repositoryApiPath ? {
         '200': { description: 'Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream.' },
         '400': { description: 'Invalid query, identifier, cursor, or format.' },
         '401': { description: 'Missing, invalid, inactive, or rotated API key.' },
@@ -327,7 +485,7 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
 for (const match of rootSource.matchAll(/router\.use\(\s*(?:['"]([^'"]+)['"]\s*,\s*)?([A-Za-z][A-Za-z0-9]*)/g)) {
   const prefix = match[1] || '';
   const file = imports.get(match[2]);
-  if (file) addRoutes(fs.readFileSync(file, 'utf8'), prefix, ['adminAgentRoutes', 'projectAgentRoutes', 'reviewerAgentRoutes', 'externalAgentRoutes'].includes(match[2]) ? match[2] : undefined);
+  if (file) addRoutes(fs.readFileSync(file, 'utf8'), prefix, ['adminAgentRoutes', 'projectAgentRoutes', 'reviewerAgentRoutes', 'externalAgentRoutes', 'issueReportAdminRouter', 'issueReportUserRouter'].includes(match[2]) ? match[2] : undefined);
 }
 
 addRoutes(rootSource, '');

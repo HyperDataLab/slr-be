@@ -267,7 +267,7 @@ export async function uploadPaperPair(
   }
 }
 
-export async function removePaperAsset(file?: PaperAsset): Promise<void> {
+export async function removePaperAsset(file?: Pick<PaperAsset, 'publicId'>): Promise<void> {
   if (!file?.publicId) return;
   metadataCache.delete(file.publicId);
   try {
