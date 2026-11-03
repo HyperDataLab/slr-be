@@ -210,6 +210,21 @@ const seedIdentificationAndScreening = async (projectRef: FirebaseFirestore.Docu
       sourceId: source.id, projectId: PROJECT_ID, name: source.name, url: source.url,
       strategies: [strategy], createdAt: daysAgo(28), updatedAt: now, demoWalkthrough: DEMO_KEY,
     }, { merge: true });
+    await projectRef.collection('searchExecutions').doc(strategy.strategyId).set({
+      id: strategy.strategyId,
+      identificationProcessId: `ip_${PROJECT_ID}`,
+      searchSourceId: source.id,
+      searchSource: source.name,
+      searchQuery: strategy.searchString,
+      executedAt: strategy.executedAt,
+      resultCount: source.count,
+      type: 0,
+      typeText: 'DatabaseSearch',
+      notes: 'Demo search strategy for exploring the identification workspace.',
+      createdAt: daysAgo(24),
+      modifiedAt: now,
+      demoWalkthrough: DEMO_KEY,
+    }, { merge: true });
   }
   const batchPapers = papers.map((paper) => ({
     paperId: paper.id, title: paper.title, doi: paper.doi, status: 'IMPORTED',
@@ -218,6 +233,7 @@ const seedIdentificationAndScreening = async (projectRef: FirebaseFirestore.Docu
   await projectRef.collection('importBatches').doc(`${DEMO_KEY}-batch`).set({
     id: `${DEMO_KEY}-batch`, projectId: PROJECT_ID, source: 'DEMO_BIBLIOGRAPHIC_METADATA',
     searchSource: 'Multi-source demo search', fileName: null, fileType: 'API',
+    searchExecutionId: 'demo_arxiv_strategy',
     totalRecords: 100, count: papers.length, importedRecords: papers.length,
     duplicateRecords: 1, paperIds: papers.map((paper) => paper.id), papers: batchPapers,
     importedBy: 'leader_user', importedAt: daysAgo(23), createdAt: daysAgo(23), updatedAt: now,
