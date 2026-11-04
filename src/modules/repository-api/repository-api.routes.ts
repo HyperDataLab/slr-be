@@ -3,7 +3,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 import { requireRepositoryApiKey, requireRepositoryScope, repositoryRateLimit, type RepositoryApiRequest } from './repository-api.auth.js';
-import { analysisArtifactTypeSchema, analysisSchemaVersionSchema, analysisSummaryQuerySchema, artifactKindSchema, artifactListQuerySchema, batchWorksRequestSchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workChangesQuerySchema, workFacetsQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
+import { analysisArtifactTypeSchema, analysisSchemaVersionSchema, analysisSummaryQuerySchema, artifactKindSchema, artifactListQuerySchema, batchWorksRequestSchema, journalSearchQuerySchema, metadataFormatSchema, taxonomyLevelSchema, taxonomyQuerySchema, workChangesQuerySchema, workFacetsQuerySchema, workSearchQuerySchema } from './repository-api.schemas.js';
 import { getAnalysisSchema, listAnalysisSchemas } from '../paper-analysis/analysis-schema-registry.js';
 import { repositoryApiService } from './repository-api.service.js';
 import { buildArtifactManifest } from './repository-api.manifest.js';
@@ -11,6 +11,7 @@ import { getArtifactSchema, listArtifactSchemas, structuredSectionsExample } fro
 import { repositoryImportService } from './repository-import.service.js';
 import { researchRepository } from '../research-repository/research-repository.service.js';
 import { getResearchTaxonomySyncState, startResearchTaxonomySync } from '../research-repository/research-taxonomy-sync.js';
+import { repositoryJournalsService } from './repository-journals.service.js';
 
 const router = Router();
 router.use(requireRepositoryApiKey, repositoryRateLimit);
@@ -132,6 +133,15 @@ router.get('/works', requireRepositoryScope('repository:read'), async (req, res,
     if (!parsed.success) throw new BadRequestError('Invalid Work search query', 'INVALID_REPOSITORY_QUERY');
     const client = (req as RepositoryApiRequest).repositoryApiClient!;
     const data = await repositoryApiService.searchWorks(parsed.data, client);
+    return res.status(200).json({ isSuccess: true, data, errors: null });
+  } catch (error) { return next(error); }
+});
+
+router.get('/journals', requireRepositoryScope('repository:read'), async (req, res, next) => {
+  try {
+    const parsed = journalSearchQuerySchema.safeParse(req.query);
+    if (!parsed.success) throw new BadRequestError('Invalid journal search query', 'INVALID_JOURNAL_QUERY');
+    const data = await repositoryJournalsService.search(parsed.data);
     return res.status(200).json({ isSuccess: true, data, errors: null });
   } catch (error) { return next(error); }
 });

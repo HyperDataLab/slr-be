@@ -18,6 +18,15 @@ class CacheService {
     if (!env.REDIS_URL) return;
     this.redis = createClient({ url: env.REDIS_URL });
     this.redis.on('error', (err) => logger.warn({ err }, 'Redis cache connection error; using process-local cache when unavailable'));
+    this.redis.on('ready', () => logger.info('Redis cache connected'));
+  }
+
+  start(): void {
+    if (!this.redis) {
+      logger.warn('REDIS_URL is not configured; using process-local cache');
+      return;
+    }
+    void this.connectRedis();
   }
 
   private async connectRedis(): Promise<boolean> {

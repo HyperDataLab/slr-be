@@ -12592,6 +12592,84 @@
         }
       }
     },
+    "/public/v1/repository/journals": {
+      "get": {
+        "tags": [
+          "Research Repository"
+        ],
+        "summary": "GET /journals",
+        "description": "Search OpenAlex journal sources, enrich metadata from Crossref by ISSN, persist the records, and cache first-page results. Requires repository:read.",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 200,
+              "description": "Search OpenAlex sources filtered to type=journal."
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Opaque nextCursor from this endpoint; reuse with the same search and limit."
+            }
+          }
+        ],
+        "security": [
+          {
+            "publicApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response. JSON endpoints use the { isSuccess, data, errors } envelope; downloads return a private, no-store byte stream."
+          },
+          "400": {
+            "description": "Invalid query, identifier, cursor, or format."
+          },
+          "401": {
+            "description": "Missing, invalid, inactive, or rotated API key."
+          },
+          "403": {
+            "description": "Required API scope is not granted."
+          },
+          "404": {
+            "description": "Resource is absent, not READY, or not visible to this client."
+          },
+          "429": {
+            "description": "Client rate limit exceeded.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error."
+          }
+        }
+      }
+    },
     "/public/v1/repository/taxonomy": {
       "get": {
         "tags": [

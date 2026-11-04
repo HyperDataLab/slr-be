@@ -49,6 +49,12 @@ export const taxonomyQuerySchema = z.object({
   cursor: z.string().max(200).optional(),
 }).strict();
 
+export const journalSearchQuerySchema = z.object({
+  search: z.string().trim().min(2).max(200),
+  limit: z.coerce.number().int().min(1).max(50).default(25),
+  cursor: z.string().max(2048).optional(),
+}).strict();
+
 export const batchWorksRequestSchema = z.object({
   workIds: z.array(z.string().trim().min(1).max(200)).min(1).max(100),
   includeArtifacts: z.boolean().default(false),
@@ -143,6 +149,7 @@ export const analysisSummaryQuerySchema = z.object({
 export type AnalysisSummaryQuery = z.infer<typeof analysisSummaryQuerySchema>;
 
 export type WorkSearchQuery = z.infer<typeof workSearchQuerySchema>;
+export type JournalSearchQuery = z.infer<typeof journalSearchQuerySchema>;
 export type TaxonomyQuery = z.infer<typeof taxonomyQuerySchema>;
 export type WorkFacetsQuery = z.infer<typeof workFacetsQuerySchema>;
 export type WorkChangesQuery = z.infer<typeof workChangesQuerySchema>;

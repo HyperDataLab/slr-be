@@ -1,6 +1,6 @@
 # Public Research Repository API
 
-API cho hệ thống bên thứ ba tìm kiếm kho Work dùng chung và đọc metadata, artifact, cùng các lần phân tích AIF/Toulmin. API chỉ đọc; dữ liệu review theo project không bị trả về hay thay đổi.
+API cho hệ thống bên thứ ba tìm kiếm kho Work dùng chung và đọc metadata, artifact, cùng các lần phân tích AIF/Toulmin. Các route không đọc hoặc thay đổi dữ liệu review theo project; riêng tìm journal có thể cập nhật catalog metadata/cache dùng chung từ OpenAlex và Crossref.
 
 Base path: `/api/public/v1/repository`
 
@@ -27,6 +27,7 @@ Giới hạn hiện tại là 120 request/phút theo client và IP, lưu trong b
 | GET | `/taxonomy?level=domain\|field\|subfield\|topic&parentId=...&limit=50&cursor=...` | `repository:read` | Liệt kê taxonomy đã đồng bộ trong Firestore |
 | GET | `/taxonomy/:level/:taxonId` | `repository:read` | Chi tiết node taxonomy |
 | GET | `/taxonomy/:level/:taxonId/children?limit=50&cursor=...` | `repository:read` | Lấy cấp con trực tiếp |
+| GET | `/journals?search=...&limit=25&cursor=...` | `repository:read` | Tìm journal từ OpenAlex, bổ sung metadata Crossref theo ISSN và lưu vào Firestore |
 | GET | `/works?...` | `repository:read` | Tìm Work trong kho |
 | GET | `/analysis-schemas` | `analysis:read` | Liệt kê schema analysis được hỗ trợ |
 | GET | `/analysis-schemas/:schemaVersion` | `analysis:read` | JSON Schema theo version |
@@ -44,6 +45,19 @@ Giới hạn hiện tại là 120 request/phút theo client và IP, lưu trong b
 | GET | `/works/:workId/analysis-runs/:runId/artifacts/:analysis-json\|fulltext-markdown\|source-pdf` | `analysis:read`, `artifacts:download` | Tải artifact theo vai trò trong run |
 
 Taxonomy trả node được lưu sẵn; endpoint không gọi OpenAlex khi đọc. `parentId` nhận OpenAlex ID dạng `D...`, `F...`, `S...`, `T...`, hoặc URL OpenAlex tương ứng.
+
+### Danh mục journal
+
+`GET /journals` yêu cầu `search` từ 2 đến 200 ký tự và tìm OpenAlex Sources với `type=journal`. `limit` mặc định 25, tối đa 50. `nextCursor` là cursor opaque; khi dùng cursor, giữ nguyên `search` và `limit`.
+
+Mỗi journal được lưu/upsert trong Firestore collection `repositoryJournals`, định danh theo OpenAlex Source ID. Backend tra Crossref theo ISSN-L (hoặc ISSN đầu tiên hợp lệ) để bổ sung ISSN và publisher còn thiếu; lỗi Crossref không làm hỏng kết quả OpenAlex. Trang đầu của mỗi query được cache 24 giờ; metadata Crossref được lưu cùng bản ghi journal để tránh lookup lặp lại.
+
+Các trường trả về gồm `journalId`, `openAlexId`, `displayName`, `issnL`, `issns`, `publisher`, `countryCode`, `isOpenAccess`, `isInDoaj`, `worksCount`, `citedByCount`, `homepageUrl`, `crossrefTitle`, `metadataSources` và `openAlexUpdatedAt`. `metadataSources` cho biết journal có metadata từ `OPENALEX` và/hoặc `CROSSREF`.
+
+```http
+GET /api/public/v1/repository/journals?search=computer%20science&limit=25
+X-API-Key: <partner-key>
+```
 
 ### Tìm kiếm Work
 

@@ -6,6 +6,7 @@ import { structuredSectionsExample } from '../modules/structured-sections/struct
 const repositoryApiPrefix = '/public/v1/repository';
 const repositoryFeatureTags: OpenAPIV3.TagObject[] = [
   { name: 'Works & metadata', description: 'Search repository works and read bibliographic metadata and identifiers.' },
+  { name: 'Journals', description: 'Search and cache OpenAlex journal sources with optional Crossref metadata enrichment.' },
   { name: 'Analysis', description: 'Read analysis runs, compact analysis summaries, and complete analysis JSON.' },
   { name: 'Artifacts', description: 'List and download PDFs, analysis files, full-text mappings, and other work artifacts.' },
   { name: 'Taxonomy', description: 'Browse the cached OpenAlex domain, field, subfield, and topic hierarchy.' },
@@ -239,7 +240,7 @@ function errorResponse(description: string, input: ErrorCase | ErrorCase[], stat
   return response;
 }
 
-interface RouteErrors { badRequest?: { description: string; code: string; message: string } | Array<{ code: string; message: string; summary?: string }>; badRequestDescription?: string; conflict?: Array<{ code: string; message: string; summary?: string }>; conflictDescription?: string; notFound?: { description: string; code: string; message: string } | Array<{ code: string; message: string; summary?: string }>; notFoundDescription?: string; extra403?: string; extra413?: string; extra500?: string }
+interface RouteErrors { badRequest?: { description: string; code: string; message: string } | Array<{ code: string; message: string; summary?: string }>; badRequestDescription?: string; conflict?: Array<{ code: string; message: string; summary?: string }>; conflictDescription?: string; notFound?: { description: string; code: string; message: string } | Array<{ code: string; message: string; summary?: string }>; notFoundDescription?: string; extra403?: string; extra413?: string; extra429?: { description: string; errors: Array<{ code: string; message: string; summary?: string }> }; extra500?: string; extra502?: { description: string; code: string; message: string }; extra503?: { description: string; errors: Array<{ code: string; message: string; summary?: string }> } }
 function responses(success: OpenAPIV3.ResponseObject, errors: RouteErrors = {}, successStatus = 200): OpenAPIV3.ResponsesObject {
   return {
     [String(successStatus)]: success,
@@ -249,8 +250,12 @@ function responses(success: OpenAPIV3.ResponseObject, errors: RouteErrors = {}, 
     ...(errors.conflict ? { '409': errorResponse(errors.conflictDescription || 'The request conflicts with an existing Work or idempotency record. See each example for the returned error code and message.', errors.conflict, 409) } : {}),
     ...(errors.notFound ? { '404': errorResponse(typeof errors.notFound === 'object' && !Array.isArray(errors.notFound) ? errors.notFound.description : errors.notFoundDescription || 'The requested or visible resource was not found. See each example for the returned error code and message.', errors.notFound, 404) } : {}),
     ...(errors.extra413 ? { '413': errorResponse(errors.extra413, { code: 'ANALYSIS_SUMMARY_SOURCE_TOO_LARGE', message: 'Analysis JSON is too large to summarize' }, 413) } : {}),
-    '429': errorResponse('The client exceeded 120 requests per minute for this client and IP. Retry after the Retry-After interval.', { code: 'RATE_LIMITED', message: 'Repository API rate limit exceeded; retry after one minute' }, 429),
+    '429': errors.extra429
+      ? errorResponse(errors.extra429.description, errors.extra429.errors, 429)
+      : errorResponse('The client exceeded 120 requests per minute for this client and IP. Retry after the Retry-After interval.', { code: 'RATE_LIMITED', message: 'Repository API rate limit exceeded; retry after one minute' }, 429),
     '500': errorResponse(errors.extra500 || 'Unexpected server or upstream storage error. In development, the error may also include a stack field.', { code: 'INTERNAL_SERVER_ERROR', message: 'An unexpected error occurred. Please try again later.' }, 500),
+    ...(errors.extra502 ? { '502': errorResponse(errors.extra502.description, errors.extra502, 502) } : {}),
+    ...(errors.extra503 ? { '503': errorResponse(errors.extra503.description, errors.extra503.errors, 503) } : {}),
   };
 }
 
@@ -305,6 +310,39 @@ const responseDefinitions: Record<string, { success: OpenAPIV3.ResponseObject; e
       { code: 'INVALID_TAXONOMY_QUERY', message: 'Invalid taxonomy query', summary: 'Invalid level, limit, or cursor' },
       { code: 'INVALID_TAXONOMY_ID', message: 'Taxonomy ID must be an OpenAlex Domain, Field, Subfield, or Topic ID', summary: 'Invalid parentId' },
     ] },
+  },
+  'GET /public/v1/repository/journals': {
+    success: successResponse({
+      type: 'object', required: ['items', 'page'], properties: {
+        items: { type: 'array', items: { type: 'object', required: ['journalId', 'openAlexId', 'displayName', 'type', 'issns', 'metadataSources'], properties: {
+          journalId: { type: 'string' }, openAlexId: { type: 'string', format: 'uri' }, displayName: { type: 'string' }, type: { type: 'string', enum: ['journal'] },
+          issnL: nullableString, issns: { type: 'array', items: { type: 'string' } }, publisher: nullableString, countryCode: nullableString,
+          isOpenAccess: { type: 'boolean', nullable: true }, isInDoaj: { type: 'boolean', nullable: true }, worksCount: { type: 'integer', nullable: true },
+          citedByCount: { type: 'integer', nullable: true }, homepageUrl: nullableString, crossrefTitle: nullableString,
+          metadataSources: { type: 'array', items: { type: 'string', enum: ['OPENALEX', 'CROSSREF'] } }, openAlexUpdatedAt: nullableString,
+        } } },
+        page: { type: 'object', required: ['limit', 'nextCursor'], properties: { limit: { type: 'integer' }, nextCursor: nullableString } },
+      },
+    }, {
+      items: [{ journalId: 'S4306400194', openAlexId: 'https://openalex.org/S4306400194', displayName: 'Example Journal', type: 'journal', issnL: '1234-567X', issns: ['1234-567X'], publisher: 'Example Press', countryCode: 'US', isOpenAccess: true, isInDoaj: true, worksCount: 1200, citedByCount: 3500, homepageUrl: 'https://example.org/journal', crossrefTitle: 'Example Journal', metadataSources: ['OPENALEX', 'CROSSREF'], openAlexUpdatedAt: '2026-01-01T00:00:00.000Z' }],
+      page: { limit: 25, nextCursor: null },
+    }, 'Searches OpenAlex sources filtered to journals, enriches missing publisher/ISSN metadata from Crossref when an ISSN is available, and upserts returned records in Firestore. Crossref is best-effort; OpenAlex results are still returned when Crossref is unavailable. First-page results are cached for 24 hours.'),
+    errors: {
+      badRequestDescription: 'search must contain 2–200 characters; limit must be 1–50; cursor must belong to the same search and limit.',
+      badRequest: [
+        { code: 'INVALID_JOURNAL_QUERY', message: 'Invalid journal search query' },
+        { code: 'INVALID_JOURNAL_CURSOR', message: 'cursor is invalid or belongs to a different journal search' },
+      ],
+      extra429: { description: 'Either this API client exceeded its request limit or OpenAlex rate-limited the upstream journal search.', errors: [
+        { code: 'RATE_LIMITED', message: 'Repository API rate limit exceeded; retry after one minute' },
+        { code: 'OPENALEX_RATE_LIMITED', message: 'OpenAlex journal search is rate limited' },
+      ] },
+      extra502: { description: 'OpenAlex rejected the request or returned an upstream error.', code: 'OPENALEX_JOURNAL_SEARCH_FAILED', message: 'OpenAlex journal search is unavailable' },
+      extra503: { description: 'OpenAlex network service or Firestore journal storage is unavailable.', errors: [
+        { code: 'OPENALEX_JOURNAL_SEARCH_FAILED', message: 'OpenAlex journal search is unavailable' },
+        { code: 'JOURNAL_STORE_UNAVAILABLE', message: 'Journal catalog is unavailable' },
+      ] },
+    },
   },
   'POST /public/v1/repository/taxonomy/sync': {
     success: successResponse(anyObject, { state: { status: 'running', phase: 'Fetching domains', counts: { domains: 0, fields: 0, subfields: 0, topics: 0 }, taxonomyVersion: null, synchronizedAt: null, error: null } }, 'Starts the full OpenAlex taxonomy synchronization, or returns the current running job. Poll the GET operation until status is completed or failed.'),
@@ -549,7 +587,7 @@ export const repositoryOpenApiDocument: OpenAPIV3.Document = {
   info: {
     title: 'Research Repository API',
     version: '1.0.0',
-  description: 'Partner API for reading repository Works, taxonomy, metadata, artifacts, and analysis runs, and importing papers into the shared repository. The same API client key can authorize project uploads and shared repository imports by scope and allowed project IDs. Import requires repository:write; read operations require their documented scopes. Each operation documents its success body, status codes, and error JSON. Existing restricted Works remain restricted.',
+  description: 'Partner API for reading repository Works, journals, taxonomy, metadata, artifacts, and analysis runs, and importing papers into the shared repository. Journal search caches public OpenAlex/Crossref metadata in the shared catalog. The same API client key can authorize project uploads and shared repository imports by scope and allowed project IDs. Import requires repository:write; read operations require their documented scopes. Each operation documents its success body, status codes, and error JSON. Existing restricted Works remain restricted.',
   },
   tags: repositoryFeatureTags,
   components,

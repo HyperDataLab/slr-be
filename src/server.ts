@@ -16,6 +16,7 @@ const app = createApp();
 
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT, nodeEnv: env.NODE_ENV }, 'Server listening');
+  cacheService.start();
   pdfProcessingWorker.start();
   paperAiAnalysisWorker.start();
   paperReferenceExtractionWorker.start();
