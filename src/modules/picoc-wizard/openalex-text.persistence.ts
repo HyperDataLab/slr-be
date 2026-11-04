@@ -2,6 +2,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
 import { createLogger } from '../../config/logger.js';
+import { cacheService } from '../../shared/cache/cache.service.js';
 import {
   OPENALEX_TEXT_CACHE_TTL_MS,
   openAlexTextResultSchema,
@@ -49,6 +50,12 @@ export class FirestoreOpenAlexTextPersistence implements OpenAlexTextPersistence
   ) {}
 
   async getCache(key: string, nowMs: number): Promise<OpenAlexTextCacheEntry | undefined> {
+    const redisKey = `openalex-text:${key}`;
+    const l1 = await cacheService.get<OpenAlexTextCacheEntry>(redisKey);
+    if (l1) {
+      if (l1.expiresAtMs > nowMs && openAlexTextResultSchema.safeParse(l1.result).success) return l1;
+      await cacheService.delete(redisKey);
+    }
     const snapshot = await this.firestore.collection(CACHE_COLLECTION).doc(key).get();
     if (!snapshot.exists) return undefined;
     const data = snapshot.data();
@@ -57,16 +64,20 @@ export class FirestoreOpenAlexTextPersistence implements OpenAlexTextPersistence
     const expiresAtMs = timestampToMillis(data.expiresAt);
     const result = openAlexTextResultSchema.safeParse(data.result);
     if (!expiresAtMs || expiresAtMs <= nowMs || !result.success) return undefined;
-    return { result: result.data, expiresAtMs };
+    const entry = { result: result.data, expiresAtMs };
+    await cacheService.set(redisKey, entry, expiresAtMs - nowMs);
+    return entry;
   }
 
   async setCache(key: string, result: OpenAlexTextResult, nowMs: number): Promise<void> {
     const expiresAtMs = nowMs + this.cacheTtlMs;
+    const entry = { result, expiresAtMs };
     await this.firestore.collection(CACHE_COLLECTION).doc(key).set({
       result,
       createdAt: new Date(nowMs),
       expiresAt: new Date(expiresAtMs),
     });
+    await cacheService.set(`openalex-text:${key}`, entry, this.cacheTtlMs);
   }
 
   async acquireRateSlot(nowMs: number): Promise<OpenAlexRateSlot> {

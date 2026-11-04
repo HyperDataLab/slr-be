@@ -16,6 +16,8 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
   LOG_PRETTY: optionalBooleanEnv,
   PORT: z.coerce.number().default(5000),
+  // Optional shared cache. When omitted or unavailable, the API uses bounded process-local TTL caching.
+  REDIS_URL: z.string().url().optional(),
   DEV_AUTH_ENABLED: booleanEnv,
   DEV_AUTH_UID: z.string().optional(),
   DEV_AUTH_EMAIL: z.string().email().optional(),

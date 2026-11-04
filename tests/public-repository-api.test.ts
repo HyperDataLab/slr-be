@@ -29,6 +29,15 @@ vi.mock('../src/config/firebase.js', () => ({
     }),
   },
 }));
+vi.mock('../src/shared/cache/cache.service.js', () => ({
+  cacheService: {
+    get: vi.fn(async () => null),
+    set: vi.fn(async () => undefined),
+    delete: vi.fn(async () => undefined),
+    deleteByPrefix: vi.fn(async () => undefined),
+    close: vi.fn(async () => undefined),
+  },
+}));
 vi.mock('../src/modules/repository-api/repository-api.service.js', () => ({
   repositoryApiService: mocks,
 }));

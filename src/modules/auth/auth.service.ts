@@ -2,6 +2,7 @@ import { auth, db } from '../../config/firebase.js';
 import { createLogger } from '../../config/logger.js';
 import { env } from '../../config/env.js';
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
+import { invalidateStoredGlobalRole } from '../../middleware/auth.middleware.js';
 
 const logger = createLogger('AUTH');
 import { findDevAuthAccountByLogin, findDevAuthAccountByUid } from './dev-auth.js';
@@ -32,6 +33,7 @@ export class AuthService {
       createdAt: now,
       updatedAt: now,
     });
+    await invalidateStoredGlobalRole(uid);
 
     return {
       userId: uid,
@@ -109,24 +111,34 @@ export class AuthService {
     const email = decoded.email || '';
     const displayName = decoded.name || email.split('@')[0] || decoded.uid;
     const userRef = db.collection('users').doc(decoded.uid);
-    const userSnapshot = await userRef.get();
-    const existingUser = userSnapshot.data() || {};
-    const storedRole = String(existingUser.globalRole || existingUser.role || '').toUpperCase();
-    // Firestore profile is the source of truth; an ADMIN claim can still elevate.
-    const role = claimRole === 'ADMIN' || storedRole === 'ADMIN' ? 'ADMIN' : 'USER';
+    let existingUser: Record<string, unknown> = {};
+    let role = claimRole;
     const now = new Date().toISOString();
 
-    // A successful Google sign-in must also create the Firestore profile
-    // consumed by GET /api/users/me. Keep existing profile fields and roles.
-    await userRef.set({
-      email: email || existingUser.email || '',
-      displayName: displayName || existingUser.displayName || '',
-      photoURL: decoded.picture || existingUser.photoURL || '',
-      username: existingUser.username || email.split('@')[0] || decoded.uid,
-      globalRole: role,
-      createdAt: existingUser.createdAt || now,
-      updatedAt: now,
-    }, { merge: true });
+    try {
+      const userSnapshot = await userRef.get();
+      existingUser = userSnapshot.data() || {};
+      const storedRole = String(existingUser.globalRole || existingUser.role || '').toUpperCase();
+      // Firestore profile is the source of truth; an ADMIN claim can still elevate.
+      role = claimRole === 'ADMIN' || storedRole === 'ADMIN' ? 'ADMIN' : 'USER';
+
+      // Keep existing profile fields and roles while syncing verified identity data.
+      await userRef.set({
+        email: email || String(existingUser.email || ''),
+        displayName: displayName || String(existingUser.displayName || ''),
+        photoURL: decoded.picture || String(existingUser.photoURL || ''),
+        username: existingUser.username || email.split('@')[0] || decoded.uid,
+        globalRole: role,
+        createdAt: existingUser.createdAt || now,
+        updatedAt: now,
+      }, { merge: true });
+      await invalidateStoredGlobalRole(decoded.uid);
+    } catch (err) {
+      // Token verification is sufficient to establish identity. Profile provisioning
+      // can be retried by GET /users/me; never elevate from a role we could not read.
+      role = claimRole;
+      logger.error({ err, uid: decoded.uid }, 'Google sign-in profile sync failed; continuing with verified token');
+    }
 
     const expiresAt = decoded.exp
       ? new Date(decoded.exp * 1000).toISOString()

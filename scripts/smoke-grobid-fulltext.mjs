@@ -3,14 +3,15 @@ import { GrobidService } from '../src/modules/grobid/grobid.service.ts';
 import { parseTei } from '../src/modules/grobid/tei-parser.ts';
 import { buildFullTextInfo, renderPaperMarkdown, parsePaperFullTextInfo } from '../src/modules/papers/paper-markdown.ts';
 
-const pdf = await readFile(process.argv[2] || 'SLR_AFL_PRISMA.pdf');
+if (!process.argv[2]) throw new Error('Usage: node --import tsx scripts/smoke-grobid-fulltext.mjs <path-to-pdf>');
+const pdf = await readFile(process.argv[2]);
 const started = Date.now();
 const tei = await new GrobidService().processFulltext(pdf);
 const doc = parseTei(tei);
 const info = buildFullTextInfo(doc);
 const metadata = {
-  title: doc.title || 'SLR_AFL_PRISMA',
-  normalizedTitle: (doc.title || 'SLR_AFL_PRISMA').toLowerCase(),
+  title: doc.title || 'Untitled paper',
+  normalizedTitle: (doc.title || 'Untitled paper').toLowerCase(),
   abstract: doc.abstract || '',
   authors: doc.authors.map((author) => ({ name: author.name, affiliation: author.affiliation })),
   doi: doc.doi,

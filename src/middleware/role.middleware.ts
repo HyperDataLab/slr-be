@@ -3,6 +3,12 @@ import { db } from '../config/firebase.js';
 import { ForbiddenError, NotFoundError } from '../shared/errors/app-error.js';
 import { AuthenticatedRequest, AuthenticatedUser } from '../shared/types/common.types.js';
 import { PAPERS_COLLECTION } from '../modules/papers/paper-collection.js';
+import { cacheService } from '../shared/cache/cache.service.js';
+
+const PROJECT_ROLE_TTL_MS = 10_000;
+const projectRoleCacheKey = (projectId: string, userId: string) => `auth:project-role:${projectId}:${userId}`;
+export const invalidateProjectRoleCache = (projectId: string, userId: string) =>
+  cacheService.delete(projectRoleCacheKey(projectId, userId));
 
 export type ProjectRole = 'OWNER' | 'LECTURER' | 'REVIEWER';
 export type RequiredProjectRole = ProjectRole | 'MEMBER';
@@ -43,26 +49,39 @@ export async function resolveProjectRole(
     throw new NotFoundError('Project ID is required in URL');
   }
 
+  const cacheKey = projectRoleCacheKey(projectId, user.uid);
+  const cached = await cacheService.get<{ role: ProjectRole | null; projectExists: boolean }>(cacheKey);
+  if (cached) {
+    if (!cached.projectExists) throw new NotFoundError(`Project with ID ${projectId} not found`);
+    if (!cached.role) throw new ForbiddenError('You are not a member of this project');
+    return cached.role;
+  }
+
   const projectRef = db.collection('projects').doc(projectId);
   const projectDoc = await projectRef.get();
   if (!projectDoc.exists) {
+    await cacheService.set(cacheKey, { role: null, projectExists: false }, PROJECT_ROLE_TTL_MS);
     throw new NotFoundError(`Project with ID ${projectId} not found`);
   }
 
   const memberDoc = await projectRef.collection('members').doc(user.uid).get();
   if (!memberDoc.exists) {
     if (projectDoc.data()?.ownerId === user.uid) {
+      await cacheService.set(cacheKey, { role: 'OWNER', projectExists: true }, PROJECT_ROLE_TTL_MS);
       return 'OWNER';
     }
 
+    await cacheService.set(cacheKey, { role: null, projectExists: true }, PROJECT_ROLE_TTL_MS);
     throw new ForbiddenError('You are not a member of this project');
   }
 
   const memberRole = normalizeProjectRole(memberDoc.data()?.role);
   if (!memberRole) {
+    await cacheService.set(cacheKey, { role: null, projectExists: true }, PROJECT_ROLE_TTL_MS);
     throw new ForbiddenError('Project member has no recognized role');
   }
 
+  await cacheService.set(cacheKey, { role: memberRole, projectExists: true }, PROJECT_ROLE_TTL_MS);
   return memberRole;
 }
 

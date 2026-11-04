@@ -1,0 +1,48 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: slr-redis-cache
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  grobid:
+    image: grobid/grobid:0.9.1-crf
+    container_name: slr-grobid
+    restart: unless-stopped
+    init: true
+    ulimits:
+      core: 0
+    ports:
+      - "8070:8070"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8070/api/isalive || curl -fs http://localhost:8070/api/isalive || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  slr-backend:
+    image: ghcr.io/researchpulse/slr-be:latest
+    container_name: slr-backend
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      REDIS_URL: redis://redis:6379
+      GROBID_URL: http://grobid:8070
+      FIRESTORE_EMULATOR_HOST: ""
+    depends_on:
+      redis:
+        condition: service_healthy
+      grobid:
+        condition: service_started
+    volumes:
+      - ./service-account.json:/app/service-account.json:ro

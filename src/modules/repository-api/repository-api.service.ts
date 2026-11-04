@@ -4,6 +4,8 @@ import type { ArtifactKind, ArtifactRecord, CanonicalMetadata, ResearchWorkRecor
 import type { PaperAnalysisRun } from '../paper-analysis/paper-analysis.service.js';
 import { resolveAnalysisSchemaVersion } from '../paper-analysis/analysis-schema-registry.js';
 import { db } from '../../config/firebase.js';
+import { createHash } from 'node:crypto';
+import { cacheService } from '../../shared/cache/cache.service.js';
 import { createLogger } from '../../config/logger.js';
 import { paperArtifactDeliveryUrl } from '../papers/paper-assets.js';
 import { AppError, BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
@@ -19,6 +21,10 @@ const taxonomyCollections = {
   domain: 'researchTaxonomyDomains', field: 'researchTaxonomyFields',
   subfield: 'researchTaxonomySubfields', topic: 'researchTaxonomyTopics',
 } as const;
+const REPOSITORY_TAXONOMY_CACHE_PREFIX = 'repository-taxonomy:';
+const REPOSITORY_TAXONOMY_CACHE_TTL_MS = 60 * 60 * 1000;
+const REPOSITORY_QUERY_CACHE_TTL_MS = 5_000;
+const REPOSITORY_ARTIFACT_LIST_CACHE_TTL_MS = 3_000;
 const classificationFields = {
   domain: 'domainIds', field: 'fieldIds', subfield: 'subfieldIds', topic: 'topicIds',
 } as const;
@@ -127,8 +133,31 @@ function decodeCursor(cursor: string | undefined, fingerprint: string): string |
   }
 }
 
+function repositoryQueryCacheKey(kind: string, query: unknown, client: RepositoryApiClient): string {
+  const allowedProjectIds = [...client.allowedProjectIds].sort();
+  const scope = createHash('sha256').update(JSON.stringify([client.clientId, allowedProjectIds])).digest('hex');
+  const dimensions = createHash('sha256').update(JSON.stringify(query)).digest('hex');
+  return `repository-api:${kind}:${scope}:${dimensions}`;
+}
+
 export class RepositoryApiService {
   async listTaxonomy(query: TaxonomyQuery) {
+    const key = createHash('sha256').update(JSON.stringify([
+      query.level,
+      query.parentId || null,
+      query.limit,
+      query.cursor || null,
+    ])).digest('hex');
+    const cacheKey = `${REPOSITORY_TAXONOMY_CACHE_PREFIX}page:${key}`;
+    const cached = await cacheService.get<Awaited<ReturnType<RepositoryApiService['listTaxonomyFromStore']>>>(cacheKey);
+    if (cached) return cached;
+
+    const data = await this.listTaxonomyFromStore(query);
+    await cacheService.set(cacheKey, data, REPOSITORY_TAXONOMY_CACHE_TTL_MS);
+    return data;
+  }
+
+  private async listTaxonomyFromStore(query: TaxonomyQuery) {
     const collectionName = taxonomyCollections[query.level];
     let ref = db.collection(collectionName).orderBy('id');
     if (query.parentId) ref = db.collection(collectionName)
@@ -149,6 +178,15 @@ export class RepositoryApiService {
   }
 
   async searchWorks(query: WorkSearchQuery, client: RepositoryApiClient) {
+    const cacheKey = repositoryQueryCacheKey('work-search', query, client);
+    const cached = await cacheService.get<Awaited<ReturnType<RepositoryApiService['searchWorksFromStore']>>>(cacheKey);
+    if (cached !== null) return cached;
+    const result = await this.searchWorksFromStore(query, client);
+    await cacheService.set(cacheKey, result, REPOSITORY_QUERY_CACHE_TTL_MS);
+    return result;
+  }
+
+  private async searchWorksFromStore(query: WorkSearchQuery, client: RepositoryApiClient) {
     const fingerprint = cursorFingerprint(query);
     let scanAfter = decodeCursor(query.cursor, fingerprint);
     const taxonomies = (['domain', 'field', 'subfield', 'topic'] as const)
@@ -327,6 +365,15 @@ export class RepositoryApiService {
   }
 
   async getWorkFacets(query: WorkFacetsQuery, client: RepositoryApiClient) {
+    const cacheKey = repositoryQueryCacheKey('work-facets', query, client);
+    const cached = await cacheService.get<Awaited<ReturnType<RepositoryApiService['getWorkFacetsFromStore']>>>(cacheKey);
+    if (cached !== null) return cached;
+    const result = await this.getWorkFacetsFromStore(query, client);
+    await cacheService.set(cacheKey, result, REPOSITORY_QUERY_CACHE_TTL_MS);
+    return result;
+  }
+
+  private async getWorkFacetsFromStore(query: WorkFacetsQuery, client: RepositoryApiClient) {
     const { fields: requestedFields, ...workQuery } = query;
     const taxonomyFilters = (['domain', 'field', 'subfield', 'topic'] as const)
       .filter((level) => workQuery[`${level}Id`])
@@ -514,6 +561,15 @@ export class RepositoryApiService {
 
   async getWorkMetadataSources(workId: string, client: RepositoryApiClient) {
     await this.getWork(workId, client);
+    const cacheKey = repositoryQueryCacheKey('metadata-sources', { workId }, client);
+    const cached = await cacheService.get<Awaited<ReturnType<RepositoryApiService['getWorkMetadataSourcesFromStore']>>>(cacheKey);
+    if (cached !== null) return cached;
+    const sources = await this.getWorkMetadataSourcesFromStore(workId);
+    await cacheService.set(cacheKey, sources, REPOSITORY_QUERY_CACHE_TTL_MS);
+    return sources;
+  }
+
+  private async getWorkMetadataSourcesFromStore(workId: string) {
     const snapshot = await db.collection('researchWorks').doc(workId).collection('sourceRecords')
       .orderBy('retrievedAt', 'desc').limit(50).get();
     return snapshot.docs.map((doc) => {
@@ -530,10 +586,15 @@ export class RepositoryApiService {
 
   async getWorkArtifacts(workId: string, client: RepositoryApiClient, kind?: ArtifactKind, limit = 50): Promise<ArtifactRecord[]> {
     const work = await this.getWork(workId, client);
+    const cacheKey = repositoryQueryCacheKey('artifacts', { workId, kind: kind || null, limit }, client);
+    const cached = await cacheService.get<ArtifactRecord[]>(cacheKey);
+    if (cached !== null) return cached;
     const snapshot = await db.collection('researchWorks').doc(workId).collection('artifacts').orderBy('createdAt', 'desc').limit(500).get();
-    return snapshot.docs.map((doc) => doc.data() as ArtifactRecord)
+    const artifacts = snapshot.docs.map((doc) => doc.data() as ArtifactRecord)
       .filter((artifact) => artifact.status === 'READY' && (!kind || artifact.kind === kind) && canReadArtifact(artifact, work, client))
       .slice(0, limit);
+    await cacheService.set(cacheKey, artifacts, REPOSITORY_ARTIFACT_LIST_CACHE_TTL_MS);
+    return artifacts;
   }
 
   async getWorkArtifact(workId: string, artifactId: string, client: RepositoryApiClient): Promise<{ work: ResearchWorkRecord; artifact: ArtifactRecord }> {
@@ -632,9 +693,14 @@ export class RepositoryApiService {
 
   async getTaxonomyNode(level: TaxonomyQuery['level'], openAlexId: string) {
     const id = normalizeOpenAlexTaxonId(openAlexId);
+    const cacheKey = `${REPOSITORY_TAXONOMY_CACHE_PREFIX}node:${level}:${id}`;
+    const cached = await cacheService.get<Record<string, unknown>>(cacheKey);
+    if (cached) return cached;
     const snapshot = await db.collection(taxonomyCollections[level]).doc(taxonomyDocumentId(id)).get();
     if (!snapshot.exists) throw new NotFoundError('Taxonomy node not found', 'TAXONOMY_NODE_NOT_FOUND');
-    return snapshot.data();
+    const data = snapshot.data();
+    await cacheService.set(cacheKey, data, REPOSITORY_TAXONOMY_CACHE_TTL_MS);
+    return data;
   }
 
   private matchesWork(work: ResearchWorkRecord, query: WorkSearchQuery, taxonomyFilters: Array<{ field: string; id: string }>, hasAnalysis: boolean): boolean {

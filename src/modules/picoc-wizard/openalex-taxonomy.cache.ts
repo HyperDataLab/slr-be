@@ -3,12 +3,14 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
 import { createLogger } from '../../config/logger.js';
+import { cacheService } from '../../shared/cache/cache.service.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import type { OpenAlexTaxonomyService } from './openalex-taxonomy.service.js';
 import { taxonomyPageSchema, type TaxonomyLevel, type TaxonomyQuery } from './openalex-taxonomy.schemas.js';
 
 const logger = createLogger('OPENALEX_TAXONOMY');
 const CACHE_COLLECTION = 'openalexTaxonomyCache';
+const REDIS_CACHE_PREFIX = 'openalex-taxonomy:';
 const STATIC_LEVELS: TaxonomyLevel[] = ['domain', 'field'];
 
 type TaxonomyPage = Awaited<ReturnType<OpenAlexTaxonomyService['browse']>>;
@@ -24,12 +26,20 @@ export class FirestoreTaxonomyCacheStore implements TaxonomyCacheStore {
   constructor(private readonly firestore: Firestore = db) {}
 
   async get(key: string, nowMs: number): Promise<TaxonomyPage | undefined> {
+    const redisKey = `${REDIS_CACHE_PREFIX}${key}`;
+    const l1 = await cacheService.get<{ page: TaxonomyPage; expiresAtMs: number }>(redisKey);
+    if (l1) {
+      if (l1.expiresAtMs > nowMs && taxonomyPageSchema.safeParse(l1.page).success) return l1.page;
+      await cacheService.delete(redisKey);
+    }
     const snapshot = await this.firestore.collection(CACHE_COLLECTION).doc(key).get();
     const data = snapshot.exists ? snapshot.data() : undefined;
     const expiresAt = data?.expiresAt;
     const expiresAtMs = expiresAt instanceof Date ? expiresAt.getTime() : typeof expiresAt?.toMillis === 'function' ? expiresAt.toMillis() : 0;
     const page = taxonomyPageSchema.safeParse(data?.page);
-    return expiresAtMs > nowMs && page.success ? page.data : undefined;
+    if (expiresAtMs <= nowMs || !page.success) return undefined;
+    await cacheService.set(redisKey, { page: page.data, expiresAtMs }, expiresAtMs - nowMs);
+    return page.data;
   }
 
   async set(key: string, level: TaxonomyLevel, page: TaxonomyPage, nowMs: number, ttlMs: number): Promise<void> {
@@ -39,10 +49,12 @@ export class FirestoreTaxonomyCacheStore implements TaxonomyCacheStore {
       createdAt: new Date(nowMs),
       expiresAt: new Date(nowMs + ttlMs),
     });
+    await cacheService.set(`${REDIS_CACHE_PREFIX}${key}`, { page, expiresAtMs: nowMs + ttlMs }, ttlMs);
   }
 
   async clear(): Promise<void> {
     await this.firestore.recursiveDelete(this.firestore.collection(CACHE_COLLECTION));
+    await cacheService.deleteByPrefix(REDIS_CACHE_PREFIX);
   }
 }
 

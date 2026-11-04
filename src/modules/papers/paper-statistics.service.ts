@@ -12,7 +12,18 @@ import type {
 } from './paper-statistics.types.js';
 
 import { papersForProject } from './paper-collection.js';
-type PaperStatisticsRecord = Paper & {
+import { cacheService } from '../../shared/cache/cache.service.js';
+type PaperStatisticsRecord = {
+  year?: number | null;
+  doi?: boolean | string | null;
+  abstract?: boolean | string | null;
+  authors?: unknown[];
+  pdfUrl?: boolean | string | null;
+  pdf?: { storagePath?: boolean | string | null };
+  pdfFileName?: boolean | string | null;
+  fullText?: boolean | string | null;
+  source?: string;
+  journal?: string;
   conference?: string;
   bookTitle?: string;
   venue?: string;
@@ -23,7 +34,6 @@ type PaperStatisticsRecord = Paper & {
   publicationType?: string;
   documentType?: string;
   sourceType?: string;
-  fullText?: string;
   keywords?: string[] | string;
 };
 
@@ -34,19 +44,65 @@ const limitValue = (value: number, fallback: number): number =>
   Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
 
 export class PaperStatisticsService {
+  private readonly datasetLoads = new Map<string, Promise<PaperStatisticsRecord[]>>();
+
   private async getFilteredPapers(
     projectId: string,
     filter: PaperStatisticsFilter = {},
   ): Promise<PaperStatisticsRecord[]> {
     const cleanProjectId = projectId.replace(/^(?:rp_|sp_)/, '');
-    const snapshot = await papersForProject(db
-      .collection('projects')
-      .doc(cleanProjectId))
-      .get();
-
-    let papers = (await hydratePapers(snapshot.docs
-      .map((doc) => ({ id: doc.id, ...doc.data() }) as PaperStatisticsRecord)))
-      .filter(isPaperPoolVisible);
+    const cacheKey = `paper-stats:v2:dataset:${cleanProjectId}`;
+    let papers = await cacheService.get<PaperStatisticsRecord[]>(cacheKey);
+    if (!papers) {
+      let load = this.datasetLoads.get(cacheKey);
+      if (!load) {
+        load = (async () => {
+          const snapshot = await papersForProject(db.collection('projects').doc(cleanProjectId)).get();
+          const hydrated = await hydratePapers(snapshot.docs
+            .map((doc) => ({ id: doc.id, ...doc.data() }) as Paper));
+          // Keep only fields used by these aggregates; never put paper titles, author names, or abstracts in Redis.
+          const visible = hydrated.filter(isPaperPoolVisible).map((paper): PaperStatisticsRecord => {
+            const raw = paper as unknown as Record<string, unknown>;
+            const pdf = raw.pdf && typeof raw.pdf === 'object' ? raw.pdf as Record<string, unknown> : {};
+            const textField = (field: string) => typeof raw[field] === 'string' ? raw[field] as string : undefined;
+            const rawKeywords = raw.keywords;
+            return {
+              year: paper.year,
+              doi: hasText(paper.doi),
+              abstract: hasText(paper.abstract),
+              authors: Array.isArray(paper.authors) && paper.authors.length ? [true] : [],
+              pdfUrl: hasText(paper.pdfUrl),
+              pdf: hasText(pdf.storagePath) ? { storagePath: true } : undefined,
+              pdfFileName: hasText(raw.pdfFileName),
+              fullText: hasText(raw.fullText),
+              source: paper.source,
+              sourceType: textField('sourceType'),
+              publicationType: textField('publicationType'),
+              documentType: textField('documentType'),
+              conference: textField('conference'),
+              bookTitle: textField('bookTitle'),
+              venue: textField('venue'),
+              containerTitle: textField('containerTitle'),
+              proceedings: textField('proceedings'),
+              publisher: textField('publisher'),
+              language: textField('language'),
+              journal: paper.journal,
+              keywords: Array.isArray(rawKeywords)
+                ? rawKeywords.filter((keyword): keyword is string => typeof keyword === 'string')
+                : typeof rawKeywords === 'string' ? rawKeywords : undefined,
+            };
+          });
+          await cacheService.set(cacheKey, visible, 15_000);
+          return visible;
+        })();
+        this.datasetLoads.set(cacheKey, load);
+      }
+      try {
+        papers = await load;
+      } finally {
+        if (this.datasetLoads.get(cacheKey) === load) this.datasetLoads.delete(cacheKey);
+      }
+    }
 
     if (filter.yearFrom !== undefined && Number.isFinite(Number(filter.yearFrom))) {
       const yearFrom = Number(filter.yearFrom);

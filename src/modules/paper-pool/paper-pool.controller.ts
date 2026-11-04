@@ -4,6 +4,7 @@ import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { BadRequestError, NotFoundError } from '../../shared/errors/app-error.js';
 
 import { papersForProject } from '../papers/paper-collection.js';
+import { cacheService } from '../../shared/cache/cache.service.js';
 const availableMasterSources = [
   { id: 'crossref', name: 'Crossref' },
   { id: 'semantic-scholar', name: 'Semantic Scholar' },
@@ -49,30 +50,36 @@ export class PaperPoolController {
   getFilterMetadata = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { projectId } = req.params;
-      const [sourcesSnapshot, batchesSnapshot, papersSnapshot] = await Promise.all([
-        db.collection('projects').doc(projectId).collection('searchSources').get(),
-        db.collection('projects').doc(projectId).collection('importBatches').get(),
-        papersForProject(db.collection('projects').doc(projectId)).get(),
-      ]);
+      const cacheKey = `paper-pool:filter-metadata:${projectId}`;
+      let metadata = await cacheService.get<{ searchSources: unknown[]; importBatches: unknown[]; paperSources: string[] }>(cacheKey);
+      if (!metadata) {
+        const [sourcesSnapshot, batchesSnapshot, papersSnapshot] = await Promise.all([
+          db.collection('projects').doc(projectId).collection('searchSources').get(),
+          db.collection('projects').doc(projectId).collection('importBatches').get(),
+          papersForProject(db.collection('projects').doc(projectId)).get(),
+        ]);
 
-      const searchSources = sourcesSnapshot.docs.map((doc) => ({
-        id: doc.id,
-        name: doc.data().name || doc.data().source || doc.id,
-      }));
-      const importBatches = batchesSnapshot.docs.map((doc) => ({
-        id: doc.id,
-        name: `${doc.data().source || 'Import'} (${doc.data().count || 0})`,
-      }));
-      const paperSourceByKey = new Map<string, string>();
-      for (const doc of papersSnapshot.docs) {
-        const source = String(doc.data().source || '').trim() || 'Unknown source';
-        if (!paperSourceByKey.has(source.toLowerCase())) {
-          paperSourceByKey.set(source.toLowerCase(), source);
+        const searchSources = sourcesSnapshot.docs.map((doc) => ({
+          id: doc.id,
+          name: doc.data().name || doc.data().source || doc.id,
+        }));
+        const importBatches = batchesSnapshot.docs.map((doc) => ({
+          id: doc.id,
+          name: `${doc.data().source || 'Import'} (${doc.data().count || 0})`,
+        }));
+        const paperSourceByKey = new Map<string, string>();
+        for (const doc of papersSnapshot.docs) {
+          const source = String(doc.data().source || '').trim() || 'Unknown source';
+          if (!paperSourceByKey.has(source.toLowerCase())) {
+            paperSourceByKey.set(source.toLowerCase(), source);
+          }
         }
+        const paperSources = [...paperSourceByKey.values()].sort((left, right) => left.localeCompare(right));
+        metadata = { searchSources, importBatches, paperSources };
+        await cacheService.set(cacheKey, metadata, 15_000);
       }
-      const paperSources = [...paperSourceByKey.values()].sort((left, right) => left.localeCompare(right));
 
-      res.status(200).json(success({ searchSources, importBatches, paperSources }));
+      res.status(200).json(success(metadata));
     } catch (error) {
       next(error);
     }

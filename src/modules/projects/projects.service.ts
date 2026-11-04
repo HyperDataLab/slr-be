@@ -1,4 +1,5 @@
 import { db } from '../../config/firebase.js';
+import { invalidateProjectRoleCache } from '../../middleware/role.middleware.js';
 import { createLogger } from '../../config/logger.js';
 import { NotFoundError, ForbiddenError } from '../../shared/errors/app-error.js';
 import { normalizeProjectRole, ProjectRole } from '../../middleware/role.middleware.js';
@@ -651,6 +652,7 @@ export class ProjectsService {
     }
 
     await batch.commit();
+    await invalidateProjectRoleCache(projectId, newMember.userId);
     return { userId: newMember.userId, role: newMember.role };
   }
 
@@ -658,6 +660,7 @@ export class ProjectsService {
     const projectRef = db.collection('projects').doc(projectId);
     const memberRef = projectRef.collection('members').doc(targetUserId);
     const now = new Date().toISOString();
+    let previousOwnerId = '';
 
     await db.runTransaction(async (transaction: Transaction) => {
       const projectDoc = await transaction.get(projectRef);
@@ -667,6 +670,7 @@ export class ProjectsService {
       if (!memberDoc.exists) throw new NotFoundError('Member not found in project');
 
       const currentOwnerId = String(projectDoc.data()?.ownerId || '');
+      previousOwnerId = currentOwnerId;
       if (role === 'OWNER' && currentOwnerId !== targetUserId) {
         const previousOwnerRef = currentOwnerId
           ? projectRef.collection('members').doc(currentOwnerId)
@@ -684,6 +688,13 @@ export class ProjectsService {
 
       transaction.update(memberRef, { role, updatedAt: now });
     });
+
+    await Promise.all([
+      invalidateProjectRoleCache(projectId, targetUserId),
+      ...(previousOwnerId && previousOwnerId !== targetUserId
+        ? [invalidateProjectRoleCache(projectId, previousOwnerId)]
+        : []),
+    ]);
 
     return { userId: targetUserId, role };
   }
@@ -711,6 +722,7 @@ export class ProjectsService {
     });
 
     await batch.commit();
+    await invalidateProjectRoleCache(projectId, targetUserId);
     return { success: true };
   }
 

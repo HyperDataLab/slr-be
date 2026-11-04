@@ -7,6 +7,7 @@ import { createLogger } from './config/logger.js';
 import { pdfProcessingWorker } from './modules/pdf-processing/index.js';
 import { paperAiAnalysisWorker } from './modules/paper-ai-analysis/index.js';
 import { paperReferenceExtractionWorker } from './modules/papers/paper-reference-extraction.worker.js';
+import { cacheService } from './shared/cache/cache.service.js';
 // Reloaded with local Firebase Emulator
 
 const logger = createLogger('SERVER');
@@ -31,7 +32,7 @@ const gracefulShutdown = () => {
   ]).catch((error) => logger.error({ err: error }, 'Worker stop failed'));
   server.close(() => {
     logger.info('Closed out remaining connections');
-    void workerStopped.finally(() => logger.flush(() => process.exit(0)));
+    void Promise.all([workerStopped, cacheService.close()]).finally(() => logger.flush(() => process.exit(0)));
   });
 };
 
