@@ -12598,17 +12598,17 @@
           "Research Repository"
         ],
         "summary": "GET /journals",
-        "description": "Search OpenAlex journal sources, enrich metadata from Crossref by ISSN, persist the records, and cache first-page results. Requires repository:read.",
+        "description": "List or search OpenAlex journal sources, enrich metadata from Crossref by ISSN, persist the records, and cache first-page results. Omit search to browse journals. Requires repository:read.",
         "parameters": [
           {
             "name": "search",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "minLength": 2,
               "maxLength": 200,
-              "description": "Search OpenAlex sources filtered to type=journal."
+              "description": "Optional search term. Omit to browse OpenAlex sources filtered to type=journal."
             }
           },
           {

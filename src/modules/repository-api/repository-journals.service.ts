@@ -63,7 +63,7 @@ function sourceDocumentId(source: OpenAlexSource): string | undefined {
 }
 
 function queryFingerprint(query: Pick<JournalSearchQuery, 'search' | 'limit'>): string {
-  return hash(JSON.stringify([query.search.trim().toLocaleLowerCase(), query.limit]));
+  return hash(JSON.stringify([(query.search || '').trim().toLocaleLowerCase(), query.limit]));
 }
 
 function encodeCursor(fingerprint: string, cursor: string): string {
@@ -169,10 +169,10 @@ class RepositoryJournalsService {
 
     const params: Record<string, string | number> = {
       filter: 'type:journal',
-      search: query.search,
       per_page: query.limit,
       cursor: pageCursor,
     };
+    if (query.search) params.search = query.search;
     if (env.OPENALEX_API_KEY) params.api_key = env.OPENALEX_API_KEY;
 
     let providerPage: OpenAlexSourcePage;

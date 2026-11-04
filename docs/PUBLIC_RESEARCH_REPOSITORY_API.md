@@ -48,7 +48,7 @@ Taxonomy trả node được lưu sẵn; endpoint không gọi OpenAlex khi đ�
 
 ### Danh mục journal
 
-`GET /journals` yêu cầu `search` từ 2 đến 200 ký tự và tìm OpenAlex Sources với `type=journal`. `limit` mặc định 25, tối đa 50. `nextCursor` là cursor opaque; khi dùng cursor, giữ nguyên `search` và `limit`.
+`GET /journals` nhận `search` tùy chọn (nếu có phải từ 2 đến 200 ký tự) và truy vấn OpenAlex Sources với `type=journal`. Bỏ `search` để duyệt danh sách journal. `limit` mặc định 25, tối đa 50. `nextCursor` là cursor opaque; khi dùng cursor, giữ nguyên `search` và `limit`.
 
 Mỗi journal được lưu/upsert trong Firestore collection `repositoryJournals`, định danh theo OpenAlex Source ID. Backend tra Crossref theo ISSN-L (hoặc ISSN đầu tiên hợp lệ) để bổ sung ISSN và publisher còn thiếu; lỗi Crossref không làm hỏng kết quả OpenAlex. Trang đầu của mỗi query được cache 24 giờ; metadata Crossref được lưu cùng bản ghi journal để tránh lookup lặp lại.
 
@@ -56,6 +56,8 @@ Các trường trả về gồm `journalId`, `openAlexId`, `displayName`, `issnL
 
 ```http
 GET /api/public/v1/repository/journals?search=computer%20science&limit=25
+# Or browse journals without a search term:
+GET /api/public/v1/repository/journals?limit=25
 X-API-Key: <partner-key>
 ```
 

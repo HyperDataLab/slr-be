@@ -50,7 +50,10 @@ export const taxonomyQuerySchema = z.object({
 }).strict();
 
 export const journalSearchQuerySchema = z.object({
-  search: z.string().trim().min(2).max(200),
+  search: z.preprocess(
+    (value) => typeof value === 'string' && !value.trim() ? undefined : value,
+    z.string().trim().min(2).max(200).optional(),
+  ),
   limit: z.coerce.number().int().min(1).max(50).default(25),
   cursor: z.string().max(2048).optional(),
 }).strict();

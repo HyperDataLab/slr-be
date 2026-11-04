@@ -326,9 +326,9 @@ const responseDefinitions: Record<string, { success: OpenAPIV3.ResponseObject; e
     }, {
       items: [{ journalId: 'S4306400194', openAlexId: 'https://openalex.org/S4306400194', displayName: 'Example Journal', type: 'journal', issnL: '1234-567X', issns: ['1234-567X'], publisher: 'Example Press', countryCode: 'US', isOpenAccess: true, isInDoaj: true, worksCount: 1200, citedByCount: 3500, homepageUrl: 'https://example.org/journal', crossrefTitle: 'Example Journal', metadataSources: ['OPENALEX', 'CROSSREF'], openAlexUpdatedAt: '2026-01-01T00:00:00.000Z' }],
       page: { limit: 25, nextCursor: null },
-    }, 'Searches OpenAlex sources filtered to journals, enriches missing publisher/ISSN metadata from Crossref when an ISSN is available, and upserts returned records in Firestore. Crossref is best-effort; OpenAlex results are still returned when Crossref is unavailable. First-page results are cached for 24 hours.'),
+    }, 'Lists or searches OpenAlex sources filtered to journals, enriches missing publisher/ISSN metadata from Crossref when an ISSN is available, and upserts returned records in Firestore. Omit search to browse journal sources. Crossref is best-effort; OpenAlex results are still returned when Crossref is unavailable. First-page results are cached for 24 hours.'),
     errors: {
-      badRequestDescription: 'search must contain 2–200 characters; limit must be 1–50; cursor must belong to the same search and limit.',
+      badRequestDescription: 'When provided, search must contain 2–200 characters; limit must be 1–50; cursor must belong to the same search and limit.',
       badRequest: [
         { code: 'INVALID_JOURNAL_QUERY', message: 'Invalid journal search query' },
         { code: 'INVALID_JOURNAL_CURSOR', message: 'cursor is invalid or belongs to a different journal search' },

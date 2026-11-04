@@ -29,7 +29,7 @@ const paths = new Map<string, Record<string, unknown>>();
 const repositoryPathDescriptions: Record<string, string> = {
   '/public/v1/repository/capabilities': 'Return the authenticated Repository API client scopes and allowed project IDs. Requires a valid X-API-Key.',
   '/public/v1/repository/taxonomy': 'List the cached OpenAlex taxonomy. Requires repository:read.',
-  '/public/v1/repository/journals': 'Search OpenAlex journal sources, enrich metadata from Crossref by ISSN, persist the records, and cache first-page results. Requires repository:read.',
+  '/public/v1/repository/journals': 'List or search OpenAlex journal sources, enrich metadata from Crossref by ISSN, persist the records, and cache first-page results. Omit search to browse journals. Requires repository:read.',
   '/public/v1/repository/taxonomy/sync': 'Start or inspect a full OpenAlex taxonomy sync for the shared repository. Requires repository:write.',
   '/public/v1/repository/taxonomy/{level}/{taxonId}': 'Get one cached taxonomy node. Requires repository:read.',
   '/public/v1/repository/taxonomy/{level}/{taxonId}/children': 'List direct children of a cached taxonomy node. Requires repository:read.',
@@ -54,7 +54,7 @@ const repositoryPathDescriptions: Record<string, string> = {
 };
 const repositoryQueryParameters: Record<string, Array<Record<string, unknown>>> = {
   '/public/v1/repository/journals': [
-    { name: 'search', in: 'query', required: true, schema: { type: 'string', minLength: 2, maxLength: 200, description: 'Search OpenAlex sources filtered to type=journal.' } },
+    { name: 'search', in: 'query', required: false, schema: { type: 'string', minLength: 2, maxLength: 200, description: 'Optional search term. Omit to browse OpenAlex sources filtered to type=journal.' } },
     { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 50, default: 25 } },
     { name: 'cursor', in: 'query', required: false, schema: { type: 'string', description: 'Opaque nextCursor from this endpoint; reuse with the same search and limit.' } },
   ],
