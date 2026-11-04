@@ -64,9 +64,14 @@ jobs:
         shell: bash
         run: |
           if git diff --quiet "${{ github.event.before }}" "${{ github.sha }}" -- firebase.json firestore.indexes.json; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
+            if [ "${{ vars.FIREBASE_INDEX_DEPLOY_ENABLED }}" = "true" ]; then
+              echo "deploy=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "deploy=false" >> "$GITHUB_OUTPUT"
+            fi
           fi
 
       - name: Copy production Compose configuration to server
@@ -97,7 +102,7 @@ jobs:
             echo "Navigating to $TARGET_DIR..."
             mkdir -p "$TARGET_DIR"
             cp "$DEPLOY_PAYLOAD/docker-compose.production.yml" "$TARGET_DIR/docker-compose.production.yml"
-            if [ "${{ steps.firestore-indexes.outputs.changed }}" = "true" ]; then
+            if [ "${{ steps.firestore-indexes.outputs.deploy }}" = "true" ]; then
               cp "$DEPLOY_PAYLOAD/firebase.json" "$TARGET_DIR/firebase.json"
               cp "$DEPLOY_PAYLOAD/firestore.indexes.json" "$TARGET_DIR/firestore.indexes.json"
             fi
@@ -105,7 +110,7 @@ jobs:
             test -f .env
             test -f service-account.json
 
-            if [ "${{ steps.firestore-indexes.outputs.changed }}" = "true" ]; then
+            if [ "${{ steps.firestore-indexes.outputs.deploy }}" = "true" ]; then
               echo "Deploying changed Firestore indexes..."
               docker run --rm \
                 -v "$PWD:/workspace" \
@@ -114,7 +119,7 @@ jobs:
                 node:22-alpine \
                 sh -c 'npx --yes firebase-tools@14.23.0 deploy --only firestore:indexes --project systematic-literature-re-52b46 --non-interactive'
             else
-              echo "Firestore index files unchanged; skipping Firebase deployment."
+              echo "Firebase deployment is disabled or no Firestore index files changed; skipping Firebase API calls."
             fi
 
             echo "Logging in to GHCR on server..."
