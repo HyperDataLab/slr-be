@@ -27,7 +27,7 @@ services:
       start_period: 60s
 
   slr-backend:
-    image: ghcr.io/researchpulse/slr-be:latest
+    image: ${SLR_BACKEND_IMAGE:-ghcr.io/hyperdatalab/slr-be:latest}
     container_name: slr-backend
     restart: unless-stopped
     ports:

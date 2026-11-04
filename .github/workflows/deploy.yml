@@ -38,7 +38,7 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=raw,value=latest
-            type=sha,prefix=
+            type=sha,format=long,prefix=
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v5
@@ -125,11 +125,12 @@ jobs:
             echo "Logging in to GHCR on server..."
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
+            export SLR_BACKEND_IMAGE="ghcr.io/hyperdatalab/slr-be:${{ github.sha }}"
             echo "Pulling latest Docker image from GHCR..."
-            docker compose -f docker-compose.production.yml pull || docker-compose -f docker-compose.production.yml pull
+            docker compose -f docker-compose.production.yml pull
 
             echo "Restarting containers with Docker Compose..."
-            docker compose -f docker-compose.production.yml up -d --remove-orphans || docker-compose -f docker-compose.production.yml up -d --remove-orphans
+            docker compose -f docker-compose.production.yml up -d --remove-orphans
 
             echo "Waiting for backend health check..."
             for attempt in $(seq 1 36); do
