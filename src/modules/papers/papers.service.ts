@@ -32,9 +32,18 @@ import { researchRepository } from '../research-repository/research-repository.s
 import { createHash } from 'node:crypto';
 import { downloadPaperPdf } from '../pdf-processing/pdf-download.js';
 import { enqueuePaperAiAnalysis } from '../paper-ai-analysis/paper-ai-analysis.queue.js';
+import { cacheService } from '../../shared/cache/cache.service.js';
 
 const logger = createLogger('PAPERS');
 const createSha256 = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex');
+
+type PaperPoolListResult = {
+  items: Array<Record<string, unknown> & { id: string }>;
+  pageNumber: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+};
 
 async function queuePaperAiAnalysis(projectId: string, paperId: string, context: string): Promise<void> {
   await enqueuePaperAiAnalysis(projectId, paperId).catch((error) => {
@@ -512,7 +521,27 @@ export class PapersService {
     recentlyImported?: boolean;
     pageNumber?: number;
     pageSize?: number;
-  }) {
+  }): Promise<PaperPoolListResult> {
+    const cacheDimensions = [
+      projectId,
+      options.searchText?.trim().toLocaleLowerCase() || '',
+      options.keyword?.trim().toLocaleLowerCase() || '',
+      options.yearFrom ?? null,
+      options.yearTo ?? null,
+      options.paperSource?.trim().toLocaleLowerCase() || '',
+      options.searchSourceId || '',
+      options.importBatchId || '',
+      options.doiState || 'all',
+      options.fullTextState || 'all',
+      options.onlyUnused === true,
+      options.recentlyImported === true,
+      options.pageNumber ?? 1,
+      options.pageSize ?? 25,
+    ];
+    const cacheKey = `paper-pool:list:${createHash('sha256').update(JSON.stringify(cacheDimensions)).digest('hex')}`;
+    const cached = await cacheService.get<Awaited<ReturnType<PapersService['listPaperPool']>>>(cacheKey);
+    if (cached !== null) return cached;
+
     const snapshot = await papersForProject(db
       .collection('projects')
       .doc(projectId))
@@ -595,13 +624,15 @@ export class PapersService {
       keywords: '',
     }));
 
-    return {
+    const result = {
       items,
       pageNumber,
       pageSize,
       totalCount,
       totalPages,
     };
+    await cacheService.set(cacheKey, result, 2_000);
+    return result;
   }
 
   async getPaper(projectId: string, paperId: string): Promise<Paper> {

@@ -3,6 +3,9 @@ import { NotFoundError } from '../../shared/errors/app-error.js';
 import { AuthenticatedRequest } from '../../shared/types/common.types.js';
 import { PrismaService } from './prisma.service.js';
 import { generatePrismaFlowDiagramDocx } from './prisma-flow-diagram.generator.js';
+import { cacheService } from '../../shared/cache/cache.service.js';
+
+const LIVE_PRISMA_CACHE_TTL_MS = 3_000;
 
 const DOCX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -11,7 +14,12 @@ export class PrismaController {
 
   getLive = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const stats = await this.prismaService.calculateLiveStatistics(req.params.projectId);
+      const cacheKey = `prisma:live:${req.params.projectId}`;
+      let stats = await cacheService.get<Awaited<ReturnType<PrismaService['calculateLiveStatistics']>>>(cacheKey);
+      if (stats === null) {
+        stats = await this.prismaService.calculateLiveStatistics(req.params.projectId);
+        await cacheService.set(cacheKey, stats, LIVE_PRISMA_CACHE_TTL_MS);
+      }
       res.status(200).json({ success: true, data: stats });
     } catch (error) {
       next(error);

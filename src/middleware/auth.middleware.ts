@@ -5,8 +5,11 @@ import { AuthenticatedRequest } from '../shared/types/common.types.js';
 import { createLogger } from '../config/logger.js';
 import { env } from '../config/env.js';
 import { findDevAuthAccountByLogin, findDevAuthAccountByUid } from '../modules/auth/dev-auth.js';
+import { cacheService } from '../shared/cache/cache.service.js';
 
 const logger = createLogger('AUTH');
+const GLOBAL_ROLE_TTL_MS = 15_000;
+const globalRoleCacheKey = (uid: string) => `auth:global-role:${uid}`;
 
 const createDevUser = (uid?: string) => {
   if (!env.DEV_AUTH_ENABLED || env.NODE_ENV === 'production') {
@@ -30,15 +33,21 @@ const createDevUser = (uid?: string) => {
 };
 
 export const getStoredGlobalRole = async (uid: string): Promise<'ADMIN' | 'USER'> => {
+  const cached = await cacheService.get<'ADMIN' | 'USER'>(globalRoleCacheKey(uid));
+  if (cached) return cached;
   try {
     const snapshot = await db.collection('users').doc(uid).get();
     const data = snapshot.data() || {};
-    return String(data.globalRole || data.role || '').toUpperCase() === 'ADMIN' ? 'ADMIN' : 'USER';
+    const role = String(data.globalRole || data.role || '').toUpperCase() === 'ADMIN' ? 'ADMIN' : 'USER';
+    await cacheService.set(globalRoleCacheKey(uid), role, GLOBAL_ROLE_TTL_MS);
+    return role;
   } catch (err) {
     logger.warn({ err, uid }, 'Failed to load global role from Firestore');
     return 'USER';
   }
 };
+
+export const invalidateStoredGlobalRole = (uid: string) => cacheService.delete(globalRoleCacheKey(uid));
 
 export const requireAuth =async (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
   try {

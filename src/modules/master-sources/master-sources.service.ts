@@ -1,5 +1,10 @@
 import { db } from '../../config/firebase.js';
 import { ConflictError } from '../../shared/errors/app-error.js';
+import { cacheService } from '../../shared/cache/cache.service.js';
+
+const MASTER_SOURCES_CACHE_KEY = 'master-sources:all';
+const MASTER_SOURCES_CACHE_TTL_MS = 15_000;
+const MASTER_SOURCE_USAGE_CACHE_PREFIX = 'master-sources:usage:';
 
 export interface MasterSearchSource {
   id: string;
@@ -47,19 +52,22 @@ export class MasterSourcesService {
   private collection = db.collection('masterSearchSources');
 
   async getAll(filters?: MasterSourceFilters): Promise<MasterSearchSource[]> {
-    const snapshot = await this.collection.get();
+    let sources = await cacheService.get<MasterSearchSource[]>(MASTER_SOURCES_CACHE_KEY);
+    if (!sources) {
+      const snapshot = await this.collection.get();
+      if (snapshot.empty) {
+        await this.seedDefaults();
+        return this.getAll(filters);
+      }
 
-    if (snapshot.empty) {
-      await this.seedDefaults();
-      return this.getAll(filters);
+      const usageCounts = await this.getUsageCounts();
+      sources = snapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...(doc.data() as Omit<MasterSearchSource, 'id'>),
+        usageCount: usageCounts.get(doc.id) || 0,
+      })).sort((a, b) => a.sourceName.localeCompare(b.sourceName));
+      await cacheService.set(MASTER_SOURCES_CACHE_KEY, sources, MASTER_SOURCES_CACHE_TTL_MS);
     }
-
-    const usageCounts = await this.getUsageCounts();
-    let sources = snapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...(doc.data() as Omit<MasterSearchSource, 'id'>),
-      usageCount: usageCounts.get(doc.id) || 0,
-    }));
 
     if (filters?.sourceName && filters.sourceName.trim()) {
       const term = filters.sourceName.trim().toLowerCase();
@@ -100,6 +108,7 @@ export class MasterSourcesService {
     };
 
     await docRef.set(newSource);
+    await this.invalidateCaches();
     return newSource;
   }
 
@@ -118,6 +127,7 @@ export class MasterSourcesService {
     };
 
     await docRef.set(updated);
+    await this.invalidateCaches();
     return updated;
   }
 
@@ -128,6 +138,15 @@ export class MasterSourcesService {
   }
 
   async getUsageCount(id: string): Promise<number> {
+    const cacheKey = `${MASTER_SOURCE_USAGE_CACHE_PREFIX}${id}`;
+    const cached = await cacheService.get<{ count: number }>(cacheKey);
+    if (cached) return cached.count;
+    const count = await this.loadUsageCount(id);
+    await cacheService.set(cacheKey, { count }, MASTER_SOURCES_CACHE_TTL_MS);
+    return count;
+  }
+
+  private async loadUsageCount(id: string): Promise<number> {
     const snapshot = await db.collectionGroup('searchSources').get();
     return snapshot.docs.reduce(
       (count, doc) => count + (doc.data().masterSourceId === id ? 1 : 0),
@@ -139,10 +158,12 @@ export class MasterSourcesService {
     const docRef = this.collection.doc(id);
     const doc = await docRef.get();
     if (!doc.exists) return false;
-    if (await this.getUsageCount(id)) {
+    // Deletion is guarded by a fresh usage scan; a short-lived count cache must never allow deleting an in-use source.
+    if (await this.loadUsageCount(id)) {
       throw new ConflictError('Search source is in use and cannot be deleted');
     }
     await docRef.delete();
+    await this.invalidateCaches();
     return true;
   }
 
@@ -174,5 +195,13 @@ export class MasterSourcesService {
     }
 
     await batch.commit();
+    await this.invalidateCaches();
+  }
+
+  private async invalidateCaches(): Promise<void> {
+    await Promise.all([
+      cacheService.delete(MASTER_SOURCES_CACHE_KEY),
+      cacheService.deleteByPrefix(MASTER_SOURCE_USAGE_CACHE_PREFIX),
+    ]);
   }
 }

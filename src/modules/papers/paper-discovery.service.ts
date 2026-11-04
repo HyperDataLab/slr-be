@@ -7,6 +7,7 @@ import { AppError } from '../../shared/errors/app-error.js';
 import { hydratePaper } from './paper-assets.js';
 import { findPaperById } from './paper-lookup.js';
 import type { Paper } from './papers.types.js';
+import { cacheService } from '../../shared/cache/cache.service.js';
 
 const logger = createLogger('PAPER_DISCOVERY');
 const CACHE_COLLECTION = 'paperDiscoveryCache';
@@ -156,7 +157,13 @@ export class PaperDiscoveryService {
     loader: () => Promise<T>,
     options: { readTimeoutMs?: number; writeTimeoutMs?: number; shouldWrite?: (value: T) => boolean } = {},
   ): Promise<T> {
-    const ref = db.collection(CACHE_COLLECTION).doc(cacheId(key));
+    const id = cacheId(key);
+    const redisKey = `paper-discovery:${id}`;
+    const redisCached = await cacheService.get<{ value: T; expiresAtMs: number }>(redisKey);
+    if (redisCached && redisCached.expiresAtMs > Date.now()) return redisCached.value;
+    if (redisCached) await cacheService.delete(redisKey);
+
+    const ref = db.collection(CACHE_COLLECTION).doc(id);
     try {
       const snapshot = options.readTimeoutMs
         ? await withTimeout(ref.get(), options.readTimeoutMs, 'Citation cache read timed out')
@@ -164,7 +171,9 @@ export class PaperDiscoveryService {
       const data = snapshot.data();
       const expiresAt = data?.expiresAt?.toDate?.().getTime?.();
       if (snapshot.exists && typeof expiresAt === 'number' && expiresAt > Date.now() && data?.value !== undefined) {
-        return data.value as T;
+        const value = data.value as T;
+        await cacheService.set(redisKey, { value, expiresAtMs: expiresAt }, expiresAt - Date.now());
+        return value;
       }
     } catch (error) {
       logger.warn({ err: error }, 'Could not read paper discovery cache; fetching provider data');
@@ -180,6 +189,7 @@ export class PaperDiscoveryService {
     } catch (error) {
       logger.warn({ err: error }, 'Could not write paper discovery cache');
     }
+    await cacheService.set(redisKey, { value, expiresAtMs: Date.now() + CACHE_TTL_MS }, CACHE_TTL_MS);
     return value;
   }
 

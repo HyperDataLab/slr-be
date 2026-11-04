@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { db } from '../../config/firebase.js';
+import { cacheService } from '../../shared/cache/cache.service.js';
 import { NotFoundError } from '../../shared/errors/app-error.js';
 import { hydratePaper } from '../papers/paper-assets.js';
 import {
@@ -18,6 +20,13 @@ import type {
 } from './extraction.types.js';
 
 import { papersForProject } from '../papers/paper-collection.js';
+const EXTRACTION_SUMMARY_CACHE_TTL_MS = 3_000;
+
+function extractionSummaryCacheKey(kind: string, dimensions: unknown[]): string {
+  const digest = createHash('sha256').update(JSON.stringify(dimensions)).digest('hex');
+  return `extraction-summary:${kind}:${digest}`;
+}
+
 interface PaperStatusRow {
   paperId: string;
   title: string;
@@ -185,6 +194,17 @@ export class ExtractionReportingService {
     role: string,
     options: { pageNumber: number; pageSize: number; search?: string },
   ) {
+    const cacheKey = extractionSummaryCacheKey('dashboard', [
+      projectId,
+      viewerId,
+      role,
+      options.pageNumber,
+      options.pageSize,
+      options.search?.toLocaleLowerCase().trim() || '',
+    ]);
+    const cached = await cacheService.get<any>(cacheKey);
+    if (cached !== null) return cached;
+
     const projectRef = db.collection('projects').doc(projectId);
     const [projectSnapshot, paperSnapshot] = await Promise.all([
       projectRef.get(),
@@ -261,7 +281,7 @@ export class ExtractionReportingService {
     const completed = visible.filter((row) => row.status === 'COMPLETED').length;
     const awaitingConsensus = visible.filter((row) => row.status === 'AWAITING_CONSENSUS').length;
     const inProgress = visible.filter((row) => row.status === 'IN_PROGRESS').length;
-    return {
+    const result = {
       metadata: {
         startedAt: phaseStartedAt,
         lastUpdatedAt: latestExtractionTimestamp(phaseUpdatedAt, ...eligibleRows.map((row) => row.lastUpdatedAt)),
@@ -272,9 +292,15 @@ export class ExtractionReportingService {
         totalPages: Math.max(1, Math.ceil(totalCount / options.pageSize)),
       },
     };
+    await cacheService.set(cacheKey, result, EXTRACTION_SUMMARY_CACHE_TTL_MS);
+    return result;
   }
 
   async getWorkload(projectId: string, viewerId: string, role: string) {
+    const cacheKey = extractionSummaryCacheKey('workload', [projectId, viewerId, role]);
+    const cached = await cacheService.get<any>(cacheKey);
+    if (cached !== null) return cached;
+
     const projectRef = db.collection('projects').doc(projectId);
     const [assignmentSnapshot, membersSnapshot] = await Promise.all([
       projectRef.collection('extractionAssignments').get(),
@@ -316,12 +342,14 @@ export class ExtractionReportingService {
         workloadByReviewer.set(reviewerId, workload);
       }
     }
-    return {
+    const result = {
       overallProgressPercentage: totalAssignments ? Math.round((completedAssignments / totalAssignments) * 100) : 0,
       reviewerWorkloads: [...workloadByReviewer.values()].map((workload) => ({
         ...workload, reviewerName: members.get(workload.reviewerId) ?? workload.reviewerId,
       })),
     };
+    await cacheService.set(cacheKey, result, EXTRACTION_SUMMARY_CACHE_TTL_MS);
+    return result;
   }
 
   async getEditableGrid(projectId: string, viewerId: string, role: string) {

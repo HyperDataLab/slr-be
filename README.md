@@ -202,9 +202,9 @@ The paper's `pdf.processingStatus` moves through `PENDING`, `PROCESSING`, and `C
 
 For a stable link, authenticated project members can request `GET /api/projects/:projectId/papers/:paperId/fulltext-markdown`. It returns HTTP 202 with `Retry-After: 10` while extraction runs, HTTP 409 if extraction failed or the paper only has legacy metadata, and HTTP 303 to the current Cloudinary Markdown when GROBID finishes. This endpoint reads the latest Firestore asset pointer on every request, so clients do not need to retain the provisional Cloudinary URL from upload.
 
-The backend worker runs when `PDF_PROCESSING_ENABLED=true`. Set `GROBID_URL` to the GROBID server and configure `GROBID_FULLTEXT_TIMEOUT_MS`, `PDF_PROCESSING_CONCURRENCY`, `PDF_PROCESSING_MAX_ATTEMPTS`, and `PDF_PROCESSING_MAX_BYTES` for the deployment. Docker Compose points the backend at its `grobid` service.
+The backend worker runs when `PDF_PROCESSING_ENABLED=true`. Set `GROBID_URL` to the GROBID server and configure `GROBID_FULLTEXT_TIMEOUT_MS`, `PDF_PROCESSING_CONCURRENCY`, `PDF_PROCESSING_MAX_ATTEMPTS`, and `PDF_PROCESSING_MAX_BYTES` for the deployment. Docker Compose points the backend at its `grobid` service and Redis at `redis://redis:6379` on the internal Compose network; the Redis port is bound to host loopback only.
 
-Docker Compose clears a host-only `FIRESTORE_EMULATOR_HOST` inherited from `.env`; set `DOCKER_FIRESTORE_EMULATOR_HOST` only when the emulator is reachable from inside the container. The backend also needs Firebase credentials. For a local `service-account.json`, create an ignored `docker-compose.override.yml` with a read-only mount:
+For server deployment using the published image, copy `.env.docker.example` to `.env`, fill in the Firebase and service credentials, then run `docker compose -f docker-compose.production.yml up -d`. This starts Redis and GROBID; the backend connects to Redis at `redis://redis:6379` over the private Compose network and connects Firebase Admin to the configured Firebase project. The default `docker compose up -d --build` remains available for building from source. Firestore Emulator is opt-in: set `DOCKER_FIRESTORE_EMULATOR_HOST=firebase-emulator:18080` in `.env` and start with `docker compose --profile emulator up -d --build`. Keep that variable empty on the server. The backend also needs Firebase credentials. For a local `service-account.json`, create an ignored `docker-compose.override.yml` with a read-only mount:
 
 ```yaml
 services:
@@ -221,7 +221,7 @@ For a direct local HTTP check, use `GET http://localhost:8070/api/isalive` and `
 
 ```powershell
 curl.exe http://localhost:8070/api/isalive
-curl.exe --fail-with-body -F "input=@SLR_AFL_PRISMA.pdf;type=application/pdf" -F "consolidateHeader=0" -F "consolidateCitations=0" http://localhost:8070/api/processFulltextDocument -o grobid-test.tei.xml
+curl.exe --fail-with-body -F "input=@path/to/paper.pdf;type=application/pdf" -F "consolidateHeader=0" -F "consolidateCitations=0" http://localhost:8070/api/processFulltextDocument -o grobid-test.tei.xml
 ```
 
 To check the backend pipeline result, request `GET /api/projects/:projectId/papers/:paperId` with a Firebase bearer token after upload. Read `pdf.processingStatus`, `pdf.fullText.status`, and the current `metadataFile.url`. Upload responses are asynchronous and their initial Markdown URL contains metadata only.

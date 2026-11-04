@@ -1,4 +1,9 @@
 import { db } from '../../config/firebase.js';
+import { cacheService } from '../../shared/cache/cache.service.js';
+
+const CHECKLIST_TEMPLATE_CACHE_PREFIX = 'checklist-templates:';
+const CHECKLIST_TEMPLATE_LIST_KEY = `${CHECKLIST_TEMPLATE_CACHE_PREFIX}list`;
+const CHECKLIST_TEMPLATE_CACHE_TTL_MS = 30 * 60 * 1000;
 
 export interface ChecklistTemplateSummaryDto {
   id: string;
@@ -84,39 +89,47 @@ export class ChecklistTemplatesService {
   private collection = db.collection('checklistTemplates');
 
   async getTemplates(isSystem?: boolean): Promise<ChecklistTemplateSummaryDto[]> {
-    const snapshot = await this.collection.get();
-    if (snapshot.empty) {
-      await this.seedDefaults();
-      return this.getTemplates(isSystem);
-    }
+    let templates = await cacheService.get<ChecklistTemplateSummaryDto[]>(CHECKLIST_TEMPLATE_LIST_KEY);
+    if (!templates) {
+      const snapshot = await this.collection.get();
+      if (snapshot.empty) {
+        await this.seedDefaults();
+        return this.getTemplates(isSystem);
+      }
 
-    let templates = snapshot.docs.map((doc) => {
-      const data = doc.data() as ChecklistTemplateDetailDto;
-      const itemCount = data.sections?.length
-        ? data.sections.reduce((count, section) => count + countNestedItems(section.items || []), 0)
-        : (data.items || []).length;
-      return {
-        id: doc.id,
-        name: data.name,
-        description: data.description || null,
-        type: data.type ?? 0,
-        typeName: data.type === 1 ? 'Abstract' : 'Full Review',
-        isSystem: data.isSystem ?? false,
-        version: data.version || '1.0.0',
-        itemCount,
-        createdAt: data.createdAt,
-        updatedAt: data.updatedAt,
-      };
-    });
+      templates = snapshot.docs.map((doc) => {
+        const data = doc.data() as ChecklistTemplateDetailDto;
+        const itemCount = data.sections?.length
+          ? data.sections.reduce((count, section) => count + countNestedItems(section.items || []), 0)
+          : (data.items || []).length;
+        return {
+          id: doc.id,
+          name: data.name,
+          description: data.description || null,
+          type: data.type ?? 0,
+          typeName: data.type === 1 ? 'Abstract' : 'Full Review',
+          isSystem: data.isSystem ?? false,
+          version: data.version || '1.0.0',
+          itemCount,
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+        };
+      }).sort((a, b) => (b.isSystem ? 1 : 0) - (a.isSystem ? 1 : 0));
+      await cacheService.set(CHECKLIST_TEMPLATE_LIST_KEY, templates, CHECKLIST_TEMPLATE_CACHE_TTL_MS);
+    }
 
     if (isSystem !== undefined) {
       templates = templates.filter((t) => t.isSystem === isSystem);
     }
 
-    return templates.sort((a, b) => (b.isSystem ? 1 : 0) - (a.isSystem ? 1 : 0));
+    return templates;
   }
 
   async getTemplateById(id: string): Promise<ChecklistTemplateDetailDto | null> {
+    const cacheKey = `${CHECKLIST_TEMPLATE_CACHE_PREFIX}detail:${id}`;
+    const cached = await cacheService.get<ChecklistTemplateDetailDto>(cacheKey);
+    if (cached) return cached;
+
     const doc = await this.collection.doc(id).get();
     if (!doc.exists) {
       // If empty collection, try seeding first
@@ -124,11 +137,17 @@ export class ChecklistTemplatesService {
       if (countSnap.empty) {
         await this.seedDefaults();
         const retryDoc = await this.collection.doc(id).get();
-        if (retryDoc.exists) return { id: retryDoc.id, ...(retryDoc.data() as Omit<ChecklistTemplateDetailDto, 'id'>) };
+        if (retryDoc.exists) {
+          const template = { id: retryDoc.id, ...(retryDoc.data() as Omit<ChecklistTemplateDetailDto, 'id'>) };
+          await cacheService.set(cacheKey, template, CHECKLIST_TEMPLATE_CACHE_TTL_MS);
+          return template;
+        }
       }
       return null;
     }
-    return { id: doc.id, ...(doc.data() as Omit<ChecklistTemplateDetailDto, 'id'>) };
+    const template = { id: doc.id, ...(doc.data() as Omit<ChecklistTemplateDetailDto, 'id'>) };
+    await cacheService.set(cacheKey, template, CHECKLIST_TEMPLATE_CACHE_TTL_MS);
+    return template;
   }
 
   async createCustomTemplate(payload: Record<string, any>): Promise<ChecklistTemplateDetailDto> {
@@ -201,6 +220,7 @@ export class ChecklistTemplatesService {
     };
 
     await docRef.set(newTemplate);
+    await this.invalidateCaches();
     return newTemplate;
   }
 
@@ -339,5 +359,10 @@ export class ChecklistTemplatesService {
     };
 
     await docRef.set(prismaTemplate);
+    await this.invalidateCaches();
+  }
+
+  private async invalidateCaches(): Promise<void> {
+    await cacheService.deleteByPrefix(CHECKLIST_TEMPLATE_CACHE_PREFIX);
   }
 }

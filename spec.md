@@ -232,7 +232,7 @@ Key dependencies (versions in package.json; installed versions verified in node_
 
 **Other root config:** `.firebaserc` (default project `hyperdatalab-slr`, NOTE: differs from the project IDs used in CI/compose: `slr-system-dev`, `systematic-literature-re-52b46`); `.dockerignore` (excludes node_modules, dist, .git, .github, .env*, service-account.json, *.log); `.gitignore` (node_modules, dist, .env, .env.local, *.log, coverage, .firebase/, service-account.json, `.firebase-emulator-data/`, `.jdk21/`, docker-compose.override.yml, AGENTS.md, .mcp.json, .hs.json, .codegraph/, .agents/).
 
-Stray root artifacts (not source): `SLR_AFL_PRISMA.pdf`, `SLR_AFL_fulltext_can_lay_1 (1).xlsx`, `firebase-debug.log`, `firestore-debug.log`, `dist/` build output, `.jdk21/` (bundled JDK 21 for emulators on Windows; ~large).
+Root cleanup (2026-11-04): removed the stray `SLR_AFL_PRISMA.pdf`, `SLR_AFL_fulltext_can_lay_1 (1).xlsx`, empty `firestore-debug.log`, and regenerated `dist/` build output. `firebase-debug.log` and `.jdk21/` were not present during cleanup.
 
 ---
 

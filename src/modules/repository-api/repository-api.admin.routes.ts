@@ -6,7 +6,7 @@ import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireGlobalAdmin } from '../../middleware/global-admin.middleware.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
 import type { AuthenticatedRequest } from '../../shared/types/common.types.js';
-import { repositoryScopes } from './repository-api.auth.js';
+import { invalidateRepositoryApiClientCache, repositoryScopes } from './repository-api.auth.js';
 
 const clients = db.collection('repositoryApiClients');
 const clientIdSchema = z.string().trim().min(1).max(100).regex(/^[A-Za-z0-9_.-]+$/);
@@ -115,6 +115,7 @@ router.post('/', handle(async (req, res) => {
     }
     throw error;
   }
+  await invalidateRepositoryApiClientCache(credential.apiKeyHash);
   return send(res, { client: safeClient(input.clientId, record), apiKey: credential.apiKey }, 201);
 }));
 
@@ -124,8 +125,10 @@ router.patch('/:clientId', handle(async (req, res) => {
   const ref = clients.doc(clientId);
   const existing = await ref.get();
   if (!existing.exists) throw new NotFoundError('Repository API client not found', 'REPOSITORY_API_CLIENT_NOT_FOUND');
+  const previousHash = String(existing.get('apiKeyHash') || '');
   const now = new Date().toISOString();
   await ref.update({ ...input, updatedAt: now, updatedBy: req.user!.uid });
+  if (previousHash) await invalidateRepositoryApiClientCache(previousHash);
   return send(res, safeClient(clientId, { ...existing.data(), ...input, updatedAt: now }));
 }));
 
@@ -135,8 +138,11 @@ router.post('/:clientId/rotate', handle(async (req, res) => {
   const existing = await ref.get();
   if (!existing.exists) throw new NotFoundError('Repository API client not found', 'REPOSITORY_API_CLIENT_NOT_FOUND');
   const credential = newCredential();
+  const previousHash = String(existing.get('apiKeyHash') || '');
   const now = new Date().toISOString();
   await ref.update({ apiKeyHash: credential.apiKeyHash, keyPrefix: credential.keyPrefix, updatedAt: now, updatedBy: req.user!.uid, rotatedAt: now });
+  if (previousHash) await invalidateRepositoryApiClientCache(previousHash);
+  await invalidateRepositoryApiClientCache(credential.apiKeyHash);
   return send(res, { client: safeClient(clientId, { ...existing.data(), keyPrefix: credential.keyPrefix, updatedAt: now }), apiKey: credential.apiKey });
 }));
 

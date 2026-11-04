@@ -1,5 +1,6 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
+import { cacheService } from '../../shared/cache/cache.service.js';
 
 export type ResearchTaxonomyLevel = 'domain' | 'field' | 'subfield' | 'topic';
 const collectionFor: Record<ResearchTaxonomyLevel, string> = {
@@ -37,6 +38,7 @@ export class ResearchTaxonomyService {
       await batch.commit();
     }
     await this.firestore.collection('researchTaxonomySyncs').doc('openalex').set({ taxonomyVersion, synchronizedAt: new Date().toISOString(), nodeCount: count }, { merge: true });
+    await cacheService.deleteByPrefix('repository-taxonomy:');
     return count;
   }
 
