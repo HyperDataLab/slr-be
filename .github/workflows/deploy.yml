@@ -56,6 +56,29 @@ jobs:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Firestore index changes
+        id: firestore-indexes
+        shell: bash
+        run: |
+          if git diff --quiet "${{ github.event.before }}" "${{ github.sha }}" -- firebase.json firestore.indexes.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Copy production Compose configuration to server
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USERNAME }}
+          password: ${{ secrets.SERVER_PASSWORD }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          source: "docker-compose.production.yml,firebase.json,firestore.indexes.json"
+          target: "/tmp/slr-be-deploy-${{ github.sha }}"
+
       - name: Deploy to Server via SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -64,35 +87,63 @@ jobs:
           password: ${{ secrets.SERVER_PASSWORD }}
           port: ${{ secrets.SERVER_PORT || 22 }}
           script: |
+            set -e
             TARGET_DIR="${{ secrets.SERVER_PROJECT_PATH }}"
             if [ -z "$TARGET_DIR" ]; then
-              TARGET_DIR="~/slr-be"
+              TARGET_DIR="$HOME/slr-be"
             fi
+            DEPLOY_PAYLOAD="/tmp/slr-be-deploy-${{ github.sha }}"
 
             echo "Navigating to $TARGET_DIR..."
-            cd "$TARGET_DIR" || exit 1
+            mkdir -p "$TARGET_DIR"
+            cp "$DEPLOY_PAYLOAD/docker-compose.production.yml" "$TARGET_DIR/docker-compose.production.yml"
+            if [ "${{ steps.firestore-indexes.outputs.changed }}" = "true" ]; then
+              cp "$DEPLOY_PAYLOAD/firebase.json" "$TARGET_DIR/firebase.json"
+              cp "$DEPLOY_PAYLOAD/firestore.indexes.json" "$TARGET_DIR/firestore.indexes.json"
+            fi
+            cd "$TARGET_DIR"
+            test -f .env
+            test -f service-account.json
 
-            echo "Pulling latest docker-compose.yml and repository changes..."
-            git pull origin main
-
-            echo "Deploying Firestore indexes to production..."
-            docker run --rm \
-              -v "$PWD:/workspace" \
-              -w /workspace \
-              -e GOOGLE_APPLICATION_CREDENTIALS=/workspace/service-account.json \
-              node:22-alpine \
-              sh -c 'npx --yes firebase-tools@14.23.0 deploy --only firestore:indexes --project systematic-literature-re-52b46 --non-interactive'
+            if [ "${{ steps.firestore-indexes.outputs.changed }}" = "true" ]; then
+              echo "Deploying changed Firestore indexes..."
+              docker run --rm \
+                -v "$PWD:/workspace" \
+                -w /workspace \
+                -e GOOGLE_APPLICATION_CREDENTIALS=/workspace/service-account.json \
+                node:22-alpine \
+                sh -c 'npx --yes firebase-tools@14.23.0 deploy --only firestore:indexes --project systematic-literature-re-52b46 --non-interactive'
+            else
+              echo "Firestore index files unchanged; skipping Firebase deployment."
+            fi
 
             echo "Logging in to GHCR on server..."
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
             echo "Pulling latest Docker image from GHCR..."
-            docker compose pull || docker-compose pull
+            docker compose -f docker-compose.production.yml pull || docker-compose -f docker-compose.production.yml pull
 
             echo "Restarting containers with Docker Compose..."
-            docker compose up -d --remove-orphans || docker-compose up -d --remove-orphans
+            docker compose -f docker-compose.production.yml up -d --remove-orphans || docker-compose -f docker-compose.production.yml up -d --remove-orphans
+
+            echo "Waiting for backend health check..."
+            for attempt in $(seq 1 36); do
+              STATUS="$(docker inspect --format='{{.State.Health.Status}}' slr-backend 2>/dev/null || true)"
+              if [ "$STATUS" = "healthy" ]; then
+                break
+              fi
+              sleep 5
+            done
+            if [ "$STATUS" != "healthy" ]; then
+              docker compose -f docker-compose.production.yml ps
+              echo "Backend health check did not become healthy."
+              exit 1
+            fi
 
             echo "Cleaning up dangling images..."
             docker image prune -f
+
+            rm -f "$DEPLOY_PAYLOAD/docker-compose.production.yml" "$DEPLOY_PAYLOAD/firebase.json" "$DEPLOY_PAYLOAD/firestore.indexes.json"
+            rmdir "$DEPLOY_PAYLOAD" 2>/dev/null || true
 
             echo "Deployment completed successfully!"
