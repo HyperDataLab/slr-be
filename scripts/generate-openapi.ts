@@ -118,7 +118,7 @@ const repositoryQueryParameters: Record<string, Array<Record<string, unknown>>> 
 const tagForPath = (routePath: string) => {
   const under = (prefix: string) => routePath === prefix || routePath.startsWith(`${prefix}/`);
   if (under('/agent/v1') || under('/admin/agents') || /^\/projects\/\{[^/]+\}\/(?:agents|ai-review)(?:\/|$)/.test(routePath)) return 'AI Agents';
-  if (under('/admin/repository-api-clients') || under('/public/v1/repository')) return 'Research Repository';
+  if (under('/admin/repository-api-clients') || under('/me/repository-api-keys') || under('/public/v1/repository')) return 'Research Repository';
   if (/^\/\{id\}(?:\/|$)/.test(routePath)) return 'Projects & Members';
   if (under('/auth') || under('/users') || under('/invitations') || under('/notifications')) return 'Accounts & Access';
   if (under('/issue-reports') || under('/admin/issue-reports')) return 'Accounts & Access';
@@ -156,6 +156,9 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
     const currentMarkdown = method === 'get' && openApiPath.endsWith('/papers/{paperId}/fulltext-markdown');
     const issueReportCreate = method === 'post' && openApiPath === '/issue-reports';
     const issueReportAdminUpdate = method === 'patch' && openApiPath === '/admin/issue-reports/{reportId}';
+    const selfServiceApiKey = openApiPath === '/me/repository-api-keys' || openApiPath.startsWith('/me/repository-api-keys/');
+    const selfServiceApiKeyCreate = method === 'post' && openApiPath === '/me/repository-api-keys';
+    const selfServiceApiKeyUpdate = method === 'patch' && openApiPath === '/me/repository-api-keys/{keyId}';
     const agentTaskList = method === 'get' && openApiPath === '/agent/v1/tasks';
     const agentTaskDetail = method === 'get' && openApiPath === '/agent/v1/tasks/{taskId}';
     const agentTaskMarkdown = method === 'get' && openApiPath === '/agent/v1/tasks/{taskId}/markdown';
@@ -213,6 +216,26 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
       ...(repositoryApiPath ? {
         description: repositoryPathDescriptions[openApiPath] || 'Read-only Research Repository API endpoint. Requires X-API-Key and the scope indicated for the operation.',
         ...(repositoryParameters.length ? { parameters: repositoryParameters } : {}),
+      } : {}),
+      ...(selfServiceApiKey ? {
+        description: 'Manage only API keys owned by the authenticated Firebase user. These routes require a Firebase ID token, never an X-API-Key. Self-service keys are read-only, limited to SYSTEM_WIDE data, and capped at 10 active keys per user. Secrets are returned only on create or rotate.',
+      } : {}),
+      ...(selfServiceApiKeyCreate || selfServiceApiKeyUpdate ? {
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  displayName: { type: 'string', minLength: 1, maxLength: 120 },
+                  scopes: { type: 'array', minItems: 1, items: { type: 'string', enum: ['repository:read', 'project:read', 'analysis:read', 'artifacts:download'] }, description: 'Read-only scopes. Omit on create to use repository:read, project:read, and analysis:read.' },
+                },
+                additionalProperties: false,
+              },
+            },
+          },
+        },
       } : {}),
       ...(analysisRunParameters.length ? { parameters: analysisRunParameters } : {}),
       ...(publicKeyPermissionDescription ? { description: publicKeyPermissionDescription } : {}),
@@ -419,7 +442,18 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
         },
       } : {}),
       security: openApiPath.startsWith('/public/') ? [{ publicApiKey: [] }] : openApiPath.startsWith('/agent/v1/') ? [{ agentToken: [] }] : [{ bearerAuth: [] }],
-      responses: issueReportCreate ? {
+      responses: selfServiceApiKeyCreate ? {
+        '201': { description: 'API key created. Response includes safe metadata and the one-time secret; secret is never returned again.' },
+        '400': { description: 'Invalid name or unsupported scope.' },
+        '401': { description: 'Firebase authentication required.' },
+        '403': { description: 'The user already has 10 active API keys.' },
+      } : selfServiceApiKey ? {
+        '200': { description: 'API key metadata updated, rotated, or revoked.' },
+        '400': { description: 'Invalid update.' },
+        '401': { description: 'Firebase authentication required.' },
+        '403': { description: 'Key is inactive or the requested action is not allowed.' },
+        '404': { description: 'Key was not found for the current user.' },
+      } : issueReportCreate ? {
         '201': { description: 'Issue report submitted' },
         '400': { description: 'Invalid title, category, description, or page URL' },
         '401': { description: 'Authentication required' },

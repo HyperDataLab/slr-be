@@ -11,6 +11,7 @@ export interface RepositoryApiClient {
   clientId: string;
   scopes: RepositoryScope[];
   allowedProjectIds: string[];
+  ownerUid?: string;
 }
 
 export type RepositoryApiRequest = Request & { repositoryApiClient?: RepositoryApiClient };
@@ -40,12 +41,16 @@ export async function findRepositoryApiClient(apiKey: string): Promise<Repositor
       cached = { client: null, inactive: true };
     } else {
       const data = document.data();
-      cached = {
+      const ownerUid = typeof data.ownerUid === 'string' ? data.ownerUid : undefined;
+      const owner = ownerUid ? await db.collection('users').doc(ownerUid).get() : null;
+      const ownerInactive = owner?.exists && owner.get('isActive') === false;
+      cached = ownerInactive ? { client: null, inactive: true } : {
         inactive: false,
         client: {
           clientId: String(data.clientId || document.id),
           scopes: Array.isArray(data.scopes) ? data.scopes as RepositoryScope[] : [],
           allowedProjectIds: Array.isArray(data.allowedProjectIds) ? data.allowedProjectIds as string[] : [],
+          ...(ownerUid ? { ownerUid } : {}),
         },
       };
     }
