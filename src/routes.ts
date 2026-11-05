@@ -36,6 +36,7 @@ import publicPaperAnalysisRoutes from './modules/paper-analysis/public-paper-ana
 import publicRepositoryRoutes from './modules/repository-api/repository-api.routes.js';
 import sharedRepositoryRoutes from './modules/shared-repository/shared-repository.routes.js';
 import repositoryApiAdminRoutes from './modules/repository-api/repository-api.admin.routes.js';
+import repositoryApiMeRoutes from './modules/repository-api/repository-api.me.routes.js';
 import adminPaperAssetsRoutes from './modules/admin-paper-assets/admin-paper-assets.routes.js';
 import { issueReportAdminRouter, issueReportUserRouter } from './modules/issue-reports/issue-reports.routes.js';
 import paperDiscoveryRoutes from './modules/papers/paper-discovery.routes.js';
@@ -86,6 +87,7 @@ router.use('/repository', sharedRepositoryRoutes);
 router.use('/public', publicPaperAnalysisRoutes);
 router.use('/admin/agents', adminAgentRoutes);
 router.use('/admin/repository-api-clients', repositoryApiAdminRoutes);
+router.use('/me/repository-api-keys', repositoryApiMeRoutes);
 router.use('/admin/paper-assets', adminPaperAssetsRoutes);
 router.use('/admin/issue-reports', issueReportAdminRouter);
 router.use('/agent/v1', externalAgentRoutes);

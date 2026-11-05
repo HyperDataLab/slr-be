@@ -20,6 +20,20 @@ Work và artifact có `SYSTEM_WIDE` được chia sẻ cho mọi client. Đặt 
 
 Giới hạn hiện tại là 120 request/phút theo client và IP, lưu trong bộ nhớ của từng backend process. HTTP 429 `RATE_LIMITED` có header `Retry-After` tính bằng giây; client nên đợi theo header hoặc dùng exponential backoff có jitter. Khi deploy nhiều instance nên thay bằng rate limit dùng chung (ví dụ Redis/API gateway).
 
+## Tự quản lý API key
+
+Người dùng đã đăng nhập bằng Firebase ID token có thể quản lý key riêng qua `/api/me/repository-api-keys`. Những route này dùng `Authorization: Bearer <Firebase ID token>`, không dùng `X-API-Key`:
+
+| Method | Path | Chức năng |
+|---|---|---|
+| GET | `/api/me/repository-api-keys` | Liệt kê metadata các key của chính người dùng |
+| POST | `/api/me/repository-api-keys` | Tạo key và trả `data.secret` đúng một lần |
+| PATCH | `/api/me/repository-api-keys/:keyId` | Đổi tên hoặc scope đọc |
+| POST | `/api/me/repository-api-keys/:keyId/rotate` | Vô hiệu key cũ và trả secret mới một lần |
+| DELETE | `/api/me/repository-api-keys/:keyId` | Thu hồi key |
+
+Key self-service giới hạn tối đa 10 key đang hoạt động, chỉ cấp scope đọc và tùy chọn `artifacts:download`; quyền ghi và project-scoped access chưa được hỗ trợ. Vì vậy các key này chỉ đọc được tài nguyên `SYSTEM_WIDE`. Mọi thao tác kiểm tra `ownerUid` phía server. List chỉ trả metadata, không gồm hash hoặc secret. Các thay đổi được ghi vào `repositoryApiKeyAudit` mà không lưu secret.
+
 ## Endpoints
 
 | Method | Path | Scope | Mô tả |

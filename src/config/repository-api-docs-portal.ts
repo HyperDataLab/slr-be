@@ -1,4 +1,4 @@
-﻿export const repositoryApiDocsHtml = String.raw`<!doctype html>
+export const repositoryApiDocsHtml = String.raw`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -33,10 +33,10 @@
   <dialog class="auth-dialog" id="authDialog" aria-labelledby="authTitle">
     <form method="dialog" id="authForm">
       <div class="dialog-heading"><div><p class="eyebrow">Credentials</p><h2 id="authTitle">Connect to the API</h2></div><button class="icon-button" value="cancel" aria-label="Close">×</button></div>
-      <p class="dialog-copy">The key stays in this browser tab and is sent as <code>X-API-Key</code> when you try a request.</p>
+      <p class="dialog-copy">The key stays in memory in this page and is sent as <code>X-API-Key</code> when you try a request. Close this page to clear it. <a href="__FRONTEND_URL__/profile/api-keys" target="_blank" rel="noreferrer">Create or manage a key</a>.</p>
       <label class="field-label" for="baseUrlInput">API base URL</label><input class="text-input" id="baseUrlInput" type="url" autocomplete="url" spellcheck="false">
       <label class="field-label" for="apiKeyInput">Repository API key</label><input class="text-input" id="apiKeyInput" type="password" autocomplete="off" placeholder="Paste your API client key">
-      <div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" id="saveCredentials" value="default">Save key</button></div>
+      <div class="dialog-actions"><button class="secondary-button" id="clearCredentials" type="button">Clear key</button><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" id="saveCredentials" value="default">Save key</button></div>
     </form>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -62,7 +62,7 @@ export const repositoryApiDocsJs = String.raw`
   "use strict";
   const SPEC_URL = "/repository-api-docs.json";
   const METHODS = ["get", "post", "put", "patch", "delete", "options", "head"];
-  const state = { spec: null, groups: [], operations: [], query: "", key: sessionStorage.getItem("repository-api-key") || "", baseUrl: sessionStorage.getItem("repository-api-base") || location.origin + "/api" };
+  const state = { spec: null, groups: [], operations: [], query: "", key: "", baseUrl: location.origin + "/api" };
   const $ = (selector, root = document) => root.querySelector(selector);
   const escapeHtml = (value) => String(value == null ? "" : value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const pretty = (value) => JSON.stringify(value, null, 2);
@@ -194,9 +194,9 @@ export const repositoryApiDocsJs = String.raw`
   const renderMain = () => {
     const info = state.spec.info || {};
     const total = state.operations.length;
-    const server = state.spec.servers && state.spec.servers[0] && state.spec.servers[0].url || "/api";
+    const server = "/api";
     const groupsHtml = state.groups.map((group) => '<section class="feature-section" id="feature-' + encodeURIComponent(group.name) + '" data-feature-section="' + escapeHtml(group.name) + '"><h3 class="feature-title">' + escapeHtml(group.name) + '<span class="feature-count">' + group.operations.length + "</span></h3><p class=\"feature-description\">" + escapeHtml(group.description) + "</p>" + group.operations.map(renderOperation).join("") + "</section>").join("");
-    $("#mainContent").innerHTML = '<div class="content"><section class="hero" id="overview"><div><p class="eyebrow">Developer guide · OpenAPI ' + escapeHtml(state.spec.openapi || "") + '</p><h1>' + escapeHtml(info.title || "Research Repository API") + '</h1><p class="hero-copy">' + escapeHtml(info.description || "Search and integrate research works, analysis, and artifacts.") + '</p><div class="hero-tags"><span class="tag-pill green">● Interactive API</span><span class="tag-pill">' + state.groups.length + " feature groups</span><span class=\"tag-pill\">" + total + " operations</span></div></div><div class=\"code-card\"><div class=\"code-head\"><span>QUICK START · cURL</span><button class=\"copy-button\" id=\"copyCurl\" type=\"button\">Copy</button></div><pre><code>curl -H \"X-API-Key: $SLR_API_KEY\" \\\\\\n  \"$SLR_API_BASE" + escapeHtml(server) + '/public/v1/repository/works?limit=20"</code></pre></div></section><p class="callout" id="authentication"><strong>Authentication</strong> · Create a Repository API client and grant the scopes listed for each operation. Use <em>Set API key</em> to authorize requests from this page. Your key is kept in this browser tab.</p><section class="reference-heading" id="reference"><div><p class="eyebrow">Browse and try</p><h2>API reference</h2><p>Open a feature and endpoint to inspect its contract, examples, and status responses.</p></div><span class="endpoint-total">' + total + " endpoints</span></section>" + groupsHtml + '<footer class="footer">Contract source: <a href="/repository-api-docs.json" target="_blank" rel="noreferrer">OpenAPI JSON</a>. API base URL: <code>' + escapeHtml(server) + "</code>.</footer></div>";
+    $("#mainContent").innerHTML = '<div class="content"><section class="hero" id="overview"><div><p class="eyebrow">Developer guide · OpenAPI ' + escapeHtml(state.spec.openapi || "") + '</p><h1>' + escapeHtml(info.title || "Research Repository API") + '</h1><p class="hero-copy">' + escapeHtml(info.description || "Search and integrate research works, analysis, and artifacts.") + '</p><div class="hero-tags"><span class="tag-pill green">● Interactive API</span><span class="tag-pill">' + state.groups.length + " feature groups</span><span class=\"tag-pill\">" + total + " operations</span></div></div><div class=\"code-card\"><div class=\"code-head\"><span>QUICK START · cURL</span><button class=\"copy-button\" id=\"copyCurl\" type=\"button\">Copy</button></div><pre><code>curl -H \"X-API-Key: $SLR_API_KEY\" \\\\\\n  \"$SLR_API_BASE" + escapeHtml(server) + '/public/v1/repository/works?limit=20"</code></pre></div></section><p class="callout" id="authentication"><strong>Authentication</strong> · Create an API key from Account → API Keys and grant only the read scopes you need. Use <em>Set API key</em> to authorize requests from this page. Your key stays in page memory and is cleared when this page closes.</p><section class="reference-heading" id="reference"><div><p class="eyebrow">Browse and try</p><h2>API reference</h2><p>Open a feature and endpoint to inspect its contract, examples, and status responses.</p></div><span class="endpoint-total">' + total + " endpoints</span></section>" + groupsHtml + '<footer class="footer">Contract source: <a href="/repository-api-docs.json" target="_blank" rel="noreferrer">OpenAPI JSON</a>. API base URL: <code>' + escapeHtml(state.baseUrl) + "</code>.</footer></div>";
   };
   const operationHash = (entry) => "#operation=" + encodeURIComponent(entry.method + " " + entry.path);
   const showOperation = (entry) => {
@@ -256,7 +256,7 @@ export const repositoryApiDocsJs = String.raw`
     } catch (error) {
       output.classList.add("visible");
       meta.textContent = "Request error";
-      pre.textContent = error instanceof SyntaxError ? "Request body is not valid JSON." : error.message || "Could not send request.";
+      pre.textContent = error instanceof SyntaxError ? "Request body is not valid JSON." : (error instanceof TypeError ? "Could not connect to " + state.baseUrl + ". Check the API URL and CORS configuration." : error.message || "Could not send request.");
     } finally { button.disabled = false; button.textContent = "Send request"; }
   };
   const bindMain = () => {
@@ -344,11 +344,16 @@ export const repositoryApiDocsJs = String.raw`
       if (!base) { notify("Enter a valid API base URL."); return; }
       state.baseUrl = base;
       state.key = $("#apiKeyInput").value.trim();
-      sessionStorage.setItem("repository-api-base", state.baseUrl);
-      if (state.key) sessionStorage.setItem("repository-api-key", state.key); else sessionStorage.removeItem("repository-api-key");
       $("#authDialog").close();
-      notify(state.key ? "API key saved for this tab." : "API key cleared.");
+      notify(state.key ? "API key held in page memory." : "API key cleared.");
       $("#authorizeButton").textContent = state.key ? "API key set" : "Set API key";
+    });
+    $("#clearCredentials").addEventListener("click", () => {
+      state.key = "";
+      $("#apiKeyInput").value = "";
+      $("#authorizeButton").textContent = "Set API key";
+      $("#authDialog").close();
+      notify("API key cleared from this page.");
     });
     document.addEventListener("keydown", (event) => {
       if (event.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) { event.preventDefault(); $("#searchInput").focus(); }
@@ -368,6 +373,7 @@ export const repositoryApiDocsJs = String.raw`
       $("#versionPill").textContent = "v" + ((state.spec.info || {}).version || "1.0.0");
       renderNav();
       renderMain();
+      $("#authentication").insertAdjacentHTML("afterend", '<section style="max-width:900px;margin:20px auto;padding:22px;border:1px solid #e5e9f0;border-radius:14px;background:#fff"><h2>Quickstart and integration guide</h2><p>Read these docs without signing in. To try a request, <a href="__FRONTEND_URL__/auth/signin">sign in</a> and <a href="__FRONTEND_URL__/profile/api-keys">create an API key</a>. Send the secret in the <code>X-API-Key</code> header; it is kept in this page memory and cleared when the page closes. Keys support read scopes and optional <code>artifacts:download</code>.</p><p>List operations use an opaque cursor for pagination. Pass the returned cursor unchanged to fetch the next page, and restart when changing filters. The limit is 120 requests per minute per client and IP. On <code>429</code>, wait for <code>Retry-After</code>; <code>401</code> means the key is invalid or revoked, and <code>403</code> means a required scope is missing. Retry transient network and <code>5xx</code> failures with backoff; avoid replaying non-idempotent imports.</p><h3>JavaScript</h3><pre><code>const API_BASE = process.env.SLR_API_BASE || "http://localhost:3000/api";\nconst API_KEY = process.env.SLR_API_KEY;\nconst response = await fetch(API_BASE + "/public/v1/repository/works?limit=20", { headers: { "X-API-Key": API_KEY } });\nconst result = await response.json();</code></pre><h3>Python</h3><pre><code>import os\nimport requests\nAPI_BASE = os.getenv("SLR_API_BASE", "http://localhost:3000/api")\nAPI_KEY = os.environ["SLR_API_KEY"]\nresponse = requests.get(f"{API_BASE}/public/v1/repository/works", params={"limit": 20}, headers={"X-API-Key": API_KEY}, timeout=30)\nresponse.raise_for_status()\nresult = response.json()</code></pre></section>');
       bindMain();
       bindNav();
       $("#authorizeButton").textContent = state.key ? "API key set" : "Set API key";
