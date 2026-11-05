@@ -9,6 +9,9 @@ import { invalidateRepositoryApiClientCache } from './repository-api.auth.js';
 
 const clients = db.collection('repositoryApiClients');
 const audit = db.collection('repositoryApiKeyAudit');
+const keyLimits = db.collection('repositoryApiKeyLimits');
+const MAX_ACTIVE_KEYS = 10;
+const MAX_KEY_CREATIONS_PER_HOUR = 10;
 const selfServiceScopes = ['repository:read', 'project:read', 'analysis:read', 'artifacts:download'] as const;
 const metadataSchema = z.object({
   displayName: z.string().trim().min(1).max(120).optional(),
@@ -80,23 +83,36 @@ router.get('/', handle(async (req, res) => {
 
 router.post('/', handle(async (req, res) => {
   const input = parse(createSchema, req.body);
-  const active = await clients.where('ownerUid', '==', req.user!.uid).get();
-  const activeCount = active.docs.filter((doc) => doc.get('ownerType') === 'user' && doc.get('isActive') !== false).length;
-  if (activeCount >= 10) throw new ForbiddenError('You can have at most 10 active API keys', 'REPOSITORY_API_KEY_LIMIT');
-
+  const uid = req.user!.uid;
   const keyId = `user_${randomBytes(18).toString('base64url')}`;
   const secret = credential();
   const now = new Date().toISOString();
+  const hourWindow = Math.floor(Date.now() / 3_600_000);
   const record = {
-    clientId: keyId, ownerUid: req.user!.uid, ownerType: 'user',
+    clientId: keyId, ownerUid: uid, ownerType: 'user',
     displayName: input.displayName, apiKeyHash: secret.apiKeyHash, keyPrefix: secret.keyPrefix,
     scopes: input.scopes, allowedProjectIds: [], isActive: true,
-    createdAt: now, updatedAt: now, createdBy: req.user!.uid, updatedBy: req.user!.uid,
+    createdAt: now, updatedAt: now, createdBy: uid, updatedBy: uid,
   };
-  const batch = db.batch();
-  batch.create(clients.doc(keyId), record);
-  batch.set(audit.doc(), auditRecord(req.user!.uid, keyId, 'create', { displayName: input.displayName, scopes: input.scopes }, now));
-  await batch.commit();
+  const limitRef = keyLimits.doc(uid);
+  await db.runTransaction(async (transaction) => {
+    const [owned, limit] = await Promise.all([
+      transaction.get(clients.where('ownerUid', '==', uid)),
+      transaction.get(limitRef),
+    ]);
+    const activeCount = owned.docs.filter((doc) => doc.get('ownerType') === 'user' && doc.get('isActive') !== false).length;
+    if (activeCount >= MAX_ACTIVE_KEYS) throw new ForbiddenError(`You can have at most ${MAX_ACTIVE_KEYS} active API keys`, 'REPOSITORY_API_KEY_LIMIT');
+
+    const previous = limit.data();
+    const createdCount = previous?.hourWindow === hourWindow ? Number(previous.createdCount || 0) : 0;
+    if (createdCount >= MAX_KEY_CREATIONS_PER_HOUR) {
+      throw new ForbiddenError('API key creation limit reached; try again in an hour', 'REPOSITORY_API_KEY_CREATION_LIMIT');
+    }
+
+    transaction.create(clients.doc(keyId), record);
+    transaction.create(audit.doc(), auditRecord(uid, keyId, 'create', { displayName: input.displayName, scopes: input.scopes }, now));
+    transaction.set(limitRef, { hourWindow, createdCount: createdCount + 1, updatedAt: now });
+  });
   return send(res, { key: safeKey(keyId, record), secret: secret.secret }, 201);
 }));
 
