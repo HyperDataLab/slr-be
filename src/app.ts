@@ -8,7 +8,6 @@ import { env } from './config/env.js';
 import swaggerUi from 'swagger-ui-express';
 import { openApiDocument } from './config/openapi.js';
 import { repositoryOpenApiDocument } from './config/repository-openapi.js';
-import { repositoryApiDocsCss, repositoryApiDocsHtml, repositoryApiDocsJs } from './config/repository-api-docs-portal.js';
 import { requestLogger } from './middleware/request-logger.middleware.js';
 
 export const createApp = () => {
@@ -30,10 +29,11 @@ export const createApp = () => {
   app.get('/api-docs.json', (_req, res) => res.json(openApiDocument));
   app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
   app.get('/repository-api-docs.json', (_req, res) => res.json(repositoryOpenApiDocument));
-  app.get('/repository-api-docs-ui.css', (_req, res) => res.type('text/css').send(repositoryApiDocsCss));
   const frontendOrigin = env.FRONTEND_URL.split(',')[0]?.trim().replace(/\/+$/, '') || '';
-  app.get('/repository-api-docs-ui.js', (_req, res) => res.type('application/javascript').send(repositoryApiDocsJs.replaceAll('__FRONTEND_URL__', frontendOrigin)));
-  app.get('/repository-api-docs', (_req, res) => res.type('html').send(repositoryApiDocsHtml.replaceAll('__FRONTEND_URL__', frontendOrigin)));
+  app.get('/repository-api-docs', (_req, res) => {
+    if (!frontendOrigin) return res.status(503).send('Set FRONTEND_URL to open the public Repository API docs.');
+    return res.redirect(302, frontendOrigin + '/repository-api-docs');
+  });
 
 
   // API Routes
