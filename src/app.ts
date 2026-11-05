@@ -31,8 +31,9 @@ export const createApp = () => {
   app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
   app.get('/repository-api-docs.json', (_req, res) => res.json(repositoryOpenApiDocument));
   app.get('/repository-api-docs-ui.css', (_req, res) => res.type('text/css').send(repositoryApiDocsCss));
-  app.get('/repository-api-docs-ui.js', (_req, res) => res.type('application/javascript').send(repositoryApiDocsJs));
-  app.get('/repository-api-docs', (_req, res) => res.type('html').send(repositoryApiDocsHtml));
+  const frontendOrigin = env.FRONTEND_URL.split(',')[0]?.trim().replace(/\/+$/, '') || '';
+  app.get('/repository-api-docs-ui.js', (_req, res) => res.type('application/javascript').send(repositoryApiDocsJs.replaceAll('__FRONTEND_URL__', frontendOrigin)));
+  app.get('/repository-api-docs', (_req, res) => res.type('html').send(repositoryApiDocsHtml.replaceAll('__FRONTEND_URL__', frontendOrigin)));
 
 
   // API Routes
