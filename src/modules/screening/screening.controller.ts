@@ -13,7 +13,8 @@ export class ScreeningController {
         projectId,
         paperId,
         reviewerId,
-        req.body
+        req.body,
+        req.projectContext?.role === 'OWNER',
       );
       res.status(201).json({ success: true, data: decision });
     } catch (error) {

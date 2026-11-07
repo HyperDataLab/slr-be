@@ -401,6 +401,7 @@ export class StudySelectionController {
           exclusionReasonId: req.body.exclusionReasonId || undefined,
           comment: (req.body.comment ?? req.body.reason)?.trim() || undefined,
         },
+        req.projectContext?.role === 'OWNER',
       );
 
       const data = await this.service.getPaper(

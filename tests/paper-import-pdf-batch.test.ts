@@ -70,7 +70,7 @@ describe('PDF batch import (/api/papers/import/pdf/batch)', () => {
 
   it('imports multiple PDFs under one import batch', async () => {
     const res = await request(app)
-      .post('/api/papers/import/pdf/batch')
+      .post('/api/papers/import/pdf/batch').query({ projectId: 'proj-1' })
       .field('projectId', 'proj-1')
       .field('searchSourceId', 'src-1')
       .attach('files', pdf('a'), 'a.pdf')
@@ -94,7 +94,7 @@ describe('PDF batch import (/api/papers/import/pdf/batch)', () => {
 
   it('keeps importing the other files when one file is invalid', async () => {
     const res = await request(app)
-      .post('/api/papers/import/pdf/batch')
+      .post('/api/papers/import/pdf/batch').query({ projectId: 'proj-1' })
       .field('projectId', 'proj-1')
       .attach('files', pdf('ok'), 'ok.pdf')
       .attach('files', Buffer.from('not a pdf'), 'broken.pdf')
@@ -112,7 +112,7 @@ describe('PDF batch import (/api/papers/import/pdf/batch)', () => {
     mocks.createPaper.mockRejectedValueOnce(new Error('cloudinary secret detail'));
 
     const res = await request(app)
-      .post('/api/papers/import/pdf/batch')
+      .post('/api/papers/import/pdf/batch').query({ projectId: 'proj-1' })
       .field('projectId', 'proj-1')
       .attach('files', pdf('a'), 'a.pdf');
 
@@ -124,7 +124,7 @@ describe('PDF batch import (/api/papers/import/pdf/batch)', () => {
   });
 
   it('rejects more than 10 files with 400', async () => {
-    let req = request(app).post('/api/papers/import/pdf/batch').field('projectId', 'proj-1');
+    let req = request(app).post('/api/papers/import/pdf/batch').query({ projectId: 'proj-1' }).field('projectId', 'proj-1');
     for (let i = 0; i < 11; i += 1) req = req.attach('files', pdf(String(i)), `p${i}.pdf`);
     const res = await req;
 
@@ -138,7 +138,7 @@ describe('PDF batch import (/api/papers/import/pdf/batch)', () => {
     big.write('%PDF-1.4', 0);
 
     const res = await request(app)
-      .post('/api/papers/import/pdf/batch')
+      .post('/api/papers/import/pdf/batch').query({ projectId: 'proj-1' })
       .field('projectId', 'proj-1')
       .attach('files', big, 'big.pdf');
 
@@ -151,7 +151,7 @@ describe('PDF batch import (/api/papers/import/pdf/batch)', () => {
     big.write('%PDF-1.4', 0);
 
     const res = await request(app)
-      .post('/api/papers/import/pdf/batch')
+      .post('/api/papers/import/pdf/batch').query({ projectId: 'proj-1' })
       .field('projectId', 'proj-1')
       .attach('files', big, 'big.pdf');
 
@@ -161,7 +161,7 @@ describe('PDF batch import (/api/papers/import/pdf/batch)', () => {
 
   it('requires at least one file', async () => {
     const res = await request(app)
-      .post('/api/papers/import/pdf/batch')
+      .post('/api/papers/import/pdf/batch').query({ projectId: 'proj-1' })
       .field('projectId', 'proj-1');
 
     expect(res.status).toBe(400);

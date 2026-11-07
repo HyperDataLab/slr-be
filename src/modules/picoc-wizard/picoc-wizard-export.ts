@@ -21,11 +21,11 @@ export const picocWizardImportRequestSchema = z.object({
   expectedRevision: z.number().int().min(0),
   document: z.object({
     schema_version: z.literal(PICOC_EXPORT_SCHEMA_VERSION),
-    picoc: z.record(z.unknown()),
+    picoc: z.record(z.string(), z.unknown()),
   }).passthrough(),
 }).strict();
 
-const DRAFT_KEYS = Object.keys(picocWizardDraftSchema.innerType().shape) as Array<keyof PicocWizardDraft>;
+const DRAFT_KEYS = Object.keys(picocWizardDraftSchema.shape) as Array<keyof PicocWizardDraft>;
 
 /** Client-editable part of a stored/exported record; server metadata and gate results are dropped. */
 export function draftOf(record: Record<string, unknown>): Record<string, unknown> {

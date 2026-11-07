@@ -5417,6 +5417,18 @@
           "Papers & Full Text"
         ],
         "summary": "POST /papers/import/bibtex",
+        "description": "Requires project OWNER authorization before multipart parsing. Send projectId as a query parameter (or x-project-id header); the multipart body projectId must match.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Target project; x-project-id header is also accepted."
+          }
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -5507,6 +5519,18 @@
           "Papers & Full Text"
         ],
         "summary": "POST /papers/import/pdf",
+        "description": "Requires project OWNER authorization before multipart parsing. Send projectId as a query parameter (or x-project-id header); the multipart body projectId must match.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Target project; x-project-id header is also accepted."
+          }
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -5537,6 +5561,18 @@
           "Papers & Full Text"
         ],
         "summary": "POST /papers/import/pdf/batch",
+        "description": "Requires project OWNER authorization before multipart parsing. Send projectId as a query parameter (or x-project-id header); the multipart body projectId must match.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Target project; x-project-id header is also accepted."
+          }
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -5627,6 +5663,18 @@
           "Papers & Full Text"
         ],
         "summary": "POST /papers/import/ris",
+        "description": "Requires project OWNER authorization before multipart parsing. Send projectId as a query parameter (or x-project-id header); the multipart body projectId must match.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Target project; x-project-id header is also accepted."
+          }
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -7650,6 +7698,36 @@
           "Papers & Full Text"
         ],
         "summary": "PATCH /projects/{projectId}/duplicate-pairs/{pairId}/resolve",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/export/slr": {
+      "get": {
+        "tags": [
+          "Projects & Members"
+        ],
+        "summary": "GET /projects/{projectId}/export/slr",
         "security": [
           {
             "bearerAuth": []
@@ -17426,6 +17504,18 @@
           "Accounts & Access"
         ],
         "summary": "GET /users/search",
+        "description": "Searches user contact details for project membership. Requires projectId and project OWNER/global ADMIN authorization.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Project whose owner may search member candidates."
+          }
+        ],
         "security": [
           {
             "bearerAuth": []

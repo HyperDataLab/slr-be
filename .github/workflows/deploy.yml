@@ -20,12 +20,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -33,7 +35,7 @@ jobs:
 
       - name: Extract metadata (tags, labels) for Docker
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
@@ -41,7 +43,7 @@ jobs:
             type=sha,format=long,prefix=
 
       - name: Build and push Docker image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
         with:
           context: .
           push: true
@@ -55,37 +57,42 @@ jobs:
     needs: build-and-push
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Check Firestore index changes
+      - name: Check Firestore configuration changes
         id: firestore-indexes
         shell: bash
         run: |
-          if git diff --quiet "${{ github.event.before }}" "${{ github.sha }}" -- firebase.json firestore.indexes.json; then
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+          if ! git diff --quiet "${{ github.event.before }}" "${{ github.sha }}" -- firebase.json firestore.indexes.json; then
             if [ "${{ vars.FIREBASE_INDEX_DEPLOY_ENABLED }}" = "true" ]; then
-              echo "deploy=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "deploy=false" >> "$GITHUB_OUTPUT"
+              echo "deploy-indexes=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          if ! git diff --quiet "${{ github.event.before }}" "${{ github.sha }}" -- firestore.rules; then
+            if [ "${{ vars.FIREBASE_RULES_DEPLOY_ENABLED }}" = "true" ]; then
+              echo "deploy-rules=true" >> "$GITHUB_OUTPUT"
             fi
           fi
 
       - name: Copy production Compose configuration to server
-        uses: appleboy/scp-action@v1
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USERNAME }}
           password: ${{ secrets.SERVER_PASSWORD }}
           port: ${{ secrets.SERVER_PORT || 22 }}
-          source: "docker-compose.production.yml,firebase.json,firestore.indexes.json"
+          source: "docker-compose.production.yml,firebase.json,firestore.indexes.json,firestore.rules"
           target: "/tmp/slr-be-deploy-${{ github.sha }}"
 
       - name: Deploy to Server via SSH
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@029f5b4aeeeb58fdfe1410a5d17f967dacf36262 # v1.0.3
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USERNAME }}
@@ -102,24 +109,36 @@ jobs:
             echo "Navigating to $TARGET_DIR..."
             mkdir -p "$TARGET_DIR"
             cp "$DEPLOY_PAYLOAD/docker-compose.production.yml" "$TARGET_DIR/docker-compose.production.yml"
-            if [ "${{ steps.firestore-indexes.outputs.deploy }}" = "true" ]; then
+            if [ "${{ steps.firestore-indexes.outputs.deploy-indexes }}" = "true" ] || [ "${{ steps.firestore-indexes.outputs.deploy-rules }}" = "true" ]; then
               cp "$DEPLOY_PAYLOAD/firebase.json" "$TARGET_DIR/firebase.json"
+            fi
+            if [ "${{ steps.firestore-indexes.outputs.deploy-indexes }}" = "true" ]; then
               cp "$DEPLOY_PAYLOAD/firestore.indexes.json" "$TARGET_DIR/firestore.indexes.json"
+            fi
+            if [ "${{ steps.firestore-indexes.outputs.deploy-rules }}" = "true" ]; then
+              cp "$DEPLOY_PAYLOAD/firestore.rules" "$TARGET_DIR/firestore.rules"
             fi
             cd "$TARGET_DIR"
             test -f .env
             test -f service-account.json
 
-            if [ "${{ steps.firestore-indexes.outputs.deploy }}" = "true" ]; then
+            if [ "${{ steps.firestore-indexes.outputs.deploy-indexes }}" = "true" ]; then
               echo "Deploying changed Firestore indexes..."
               docker run --rm \
                 -v "$PWD:/workspace" \
                 -w /workspace \
                 -e GOOGLE_APPLICATION_CREDENTIALS=/workspace/service-account.json \
                 node:22-alpine \
-                sh -c 'npx --yes firebase-tools@14.23.0 deploy --only firestore:indexes --project systematic-literature-re-52b46 --non-interactive'
-            else
-              echo "Firebase deployment is disabled or no Firestore index files changed; skipping Firebase API calls."
+                sh -c 'npx --yes firebase-tools@15.35.0 deploy --only firestore:indexes --project systematic-literature-re-52b46 --non-interactive'
+            fi
+            if [ "${{ steps.firestore-indexes.outputs.deploy-rules }}" = "true" ]; then
+              echo "Deploying changed Firestore rules..."
+              docker run --rm \
+                -v "$PWD:/workspace" \
+                -w /workspace \
+                -e GOOGLE_APPLICATION_CREDENTIALS=/workspace/service-account.json \
+                node:22-alpine \
+                sh -c 'npx --yes firebase-tools@15.35.0 deploy --only firestore:rules --project systematic-literature-re-52b46 --non-interactive'
             fi
 
             echo "Logging in to GHCR on server..."

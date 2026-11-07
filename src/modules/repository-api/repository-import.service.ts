@@ -174,6 +174,10 @@ export class RepositoryImportService {
         },
         classification,
         identifier: { doi, openAlexId: metadata.openAlexId, external: metadata.externalIdentifiers },
+        rejectRestrictedWork: {
+          message: 'This DOI is attached to a restricted Work and cannot be imported into the shared repository',
+          code: 'RESTRICTED_WORK_IMPORT',
+        },
         source: { provider: sourceProvider, externalId: sourceId, sourceUrl: metadata.sourceUrl, originalMetadata: metadata, priority: metadata.sourcePriority ?? 10 },
       });
       resolvedWorkId = work.workId;

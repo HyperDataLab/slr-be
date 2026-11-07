@@ -12,7 +12,7 @@ export interface ExtractionAiDraft {
 }
 
 const responseSchema = z.object({
-  values: z.record(z.unknown()),
+  values: z.record(z.string(), z.unknown()),
   evidenceRefs: z.array(z.object({ fieldId: z.string().min(1), quote: z.string().min(1) }).strict()),
 }).strict();
 

@@ -4,7 +4,7 @@ export const filterSettingSchema = z.object({
   body: z.object({
     name: z.string().trim().min(1).max(200),
     searchText: z.string().optional(),
-    filters: z.record(z.unknown()).default({}),
+    filters: z.record(z.string(), z.unknown()).default({}),
   }),
 });
 

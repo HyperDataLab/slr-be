@@ -154,6 +154,13 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
     const openApiPath = routePath.replace(/:([A-Za-z0-9_]+)(?:\([^)]*\))?/g, '{$1}');
     const operations = paths.get(openApiPath) || {};
     const currentMarkdown = method === 'get' && openApiPath.endsWith('/papers/{paperId}/fulltext-markdown');
+    const preauthorizedPaperImport = method === 'post' && [
+      '/papers/import/ris',
+      '/papers/import/bibtex',
+      '/papers/import/pdf',
+      '/papers/import/pdf/batch',
+    ].includes(openApiPath);
+    const projectOwnerUserSearch = method === 'get' && openApiPath === '/users/search';
     const issueReportCreate = method === 'post' && openApiPath === '/issue-reports';
     const issueReportAdminUpdate = method === 'patch' && openApiPath === '/admin/issue-reports/{reportId}';
     const selfServiceApiKey = openApiPath === '/me/repository-api-keys' || openApiPath.startsWith('/me/repository-api-keys/');
@@ -216,6 +223,18 @@ const addRoutes = (source: string, prefix: string, onlyRouter?: string) => {
       ...(repositoryApiPath ? {
         description: repositoryPathDescriptions[openApiPath] || 'Read-only Research Repository API endpoint. Requires X-API-Key and the scope indicated for the operation.',
         ...(repositoryParameters.length ? { parameters: repositoryParameters } : {}),
+      } : {}),
+      ...(preauthorizedPaperImport || projectOwnerUserSearch ? {
+        description: preauthorizedPaperImport
+          ? 'Requires project OWNER authorization before multipart parsing. Send projectId as a query parameter (or x-project-id header); the multipart body projectId must match.'
+          : 'Searches user contact details for project membership. Requires projectId and project OWNER/global ADMIN authorization.',
+        parameters: [{
+          name: 'projectId',
+          in: 'query',
+          required: true,
+          schema: { type: 'string' },
+          description: preauthorizedPaperImport ? 'Target project; x-project-id header is also accepted.' : 'Project whose owner may search member candidates.',
+        }],
       } : {}),
       ...(selfServiceApiKey ? {
         description: 'Manage only API keys owned by the authenticated Firebase user. These routes require a Firebase ID token, never an X-API-Key. Self-service keys are read-only, limited to SYSTEM_WIDE data, and capped at 10 active keys per user. Secrets are returned only on create or rotate.',

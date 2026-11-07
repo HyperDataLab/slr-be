@@ -28,10 +28,21 @@ service cloud.firestore {
       return role == 'OWNER' || role == 'ADMIN' || isGlobalAdmin();
     }
 
+    function isAuditLogDocument(documentPath) {
+      return documentPath.matches('(^|.*/)auditLogs/[^/]+$');
+    }
+
     match /users/{userId} {
-      // Users can read/write their own profile, Admins can read/write all
-      allow read: if isAuthenticated();
-      allow write: if isAuthenticated() && (request.auth.uid == userId || isGlobalAdmin());
+      // User profile reads are private; client writes cannot change role or identity fields.
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isGlobalAdmin());
+      allow create: if isGlobalAdmin();
+      allow update: if isGlobalAdmin() || (
+        isAuthenticated()
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['displayName', 'photoURL', 'username', 'updatedAt'])
+      );
+      allow delete: if isGlobalAdmin();
       
       match /notifications/{notificationId} {
         allow read, write: if isAuthenticated() && request.auth.uid == userId;
@@ -47,15 +58,16 @@ service cloud.firestore {
       allow delete: if isProjectOwnerOrAdmin(projectId);
 
       match /{document=**} {
-        // Application writes go through the backend, which applies role-specific permissions.
-        allow read: if isProjectMember(projectId) || isGlobalAdmin();
+        // Project subcollection writes go through the backend, which applies role-specific permissions.
+        // Keep the recursive project read grant from exposing owner-only audit logs.
+        allow read: if (isProjectMember(projectId) || isGlobalAdmin()) && !isAuditLogDocument(document);
         allow write: if false;
       }
       
       match /auditLogs/{auditId} {
-        // Audit logs are append-only. Only backend should ideally write, but if from client:
+        // Audit records are written through the backend so their actor and payload are authoritative.
         allow read: if isProjectOwnerOrAdmin(projectId);
-        allow create: if isProjectMember(projectId);
+        allow create: if false;
         allow update, delete: if false;
       }
     }

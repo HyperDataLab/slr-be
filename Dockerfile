@@ -32,6 +32,9 @@ RUN npm ci --omit=dev
 # Copy compiled files from builder stage
 COPY --from=builder /app/dist ./dist
 
+# Run the service without root privileges; Node's base image provides this account.
+USER node
+
 # Expose backend port
 EXPOSE 5000
 

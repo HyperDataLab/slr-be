@@ -23,6 +23,7 @@ router.get('/', controller.list);
 router.get('/my', controller.list);
 router.get('/deleted', controller.listDeleted);
 router.get('/export/excel', controller.exportExcel);
+router.get('/:projectId/export/slr', requireProjectRole('OWNER'), controller.exportSlrPackage);
 // Any authenticated researcher can create a project; the creator becomes its owner.
 router.post('/', validate(createProjectSchema), controller.create);
 router.post('/from-osf-file', upload.single('file'), controller.createFromOsfFile);

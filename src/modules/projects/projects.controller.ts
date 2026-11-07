@@ -8,6 +8,7 @@ import { AISetupService } from '../ai-setup/ai-setup.service.js';
 import { InvitationsService } from '../invitations/invitations.service.js';
 import { ReviewProcessesService } from '../review-processes/review-processes.service.js';
 import { normalizeProjectRole } from '../../middleware/role.middleware.js';
+import { createProjectSlrArchive } from './project-package.service.js';
 
 export class ProjectsController {
   private projectsService = new ProjectsService();
@@ -566,6 +567,20 @@ export class ProjectsController {
     }
   };
 
+  exportSlrPackage = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const projectId = req.params.projectId;
+      const archive = await createProjectSlrArchive(projectId);
+      const safeId = projectId.replace(/[^a-zA-Z0-9_-]/g, '_');
+      res.setHeader('Content-Type', 'application/vnd.slr+zip');
+      res.setHeader('Content-Disposition', `attachment; filename="slr-project-${safeId}.slr"`);
+      archive.on('error', (error) => res.destroy(error));
+      archive.pipe(res);
+      void archive.finalize().catch((error: Error) => res.destroy(error));
+    } catch (error) {
+      next(error);
+    }
+  };
   listInvitations = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { projectId } = req.params;

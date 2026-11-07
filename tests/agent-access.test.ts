@@ -598,7 +598,7 @@ describe('reviewer-scoped AI agent access', () => {
     const incompleteSubmit = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit`).set(bearerToken)
       .send({ challengeId: challenge.body.data.challengeId });
     expect(incompleteSubmit.status).toBe(400);
-    expect(incompleteSubmit.body.error.message).toContain('payloadDigest: Required');
+    expect(incompleteSubmit.body.error.message).toContain('payloadDigest');
     const missingIdempotency = await request(app).post(`/api/agent/v1/extraction/tasks/${task.body.data.id}/submit`).set(bearerToken)
       .send({ challengeId: challenge.body.data.challengeId, payloadDigest: challenge.body.data.payloadDigest });
     expect(missingIdempotency.status).toBe(400);

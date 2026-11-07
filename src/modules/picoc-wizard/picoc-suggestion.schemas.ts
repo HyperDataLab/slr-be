@@ -23,7 +23,7 @@ export const picocSuggestionContextSchema = z.object({
       comparison: terms,
       outcome: terms,
       context: terms,
-    }).strict().default({}),
+    }).strict().default({ population: [], intervention: [], comparison: [], outcome: [], context: [] }),
   }).strict();
 
 export const picocSuggestionRequestSchema = z.object({

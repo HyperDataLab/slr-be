@@ -1,11 +1,13 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import type { CollectionReference, DocumentReference } from 'firebase-admin/firestore';
 import { db } from '../config/firebase.js';
+import { papersForProject } from '../modules/papers/paper-collection.js';
 
 /**
  * Creates four isolated UI demo projects from the rich SLR artifacts demo.
  * Run `npm run seed:ui-demo` first. This script is emulator-only and only
- * rewrites its own four project IDs when their demo marker matches.
+ * rewrites its own project IDs when their demo marker matches. Pass `3` to
+ * seed only the Quality Assessment project.
  */
 const SOURCE_PROJECT_ID = 'proj_slr_artifacts_rich';
 const SOURCE_DEMO_KEY = 'slr-artifacts-rich-v1';
@@ -18,6 +20,13 @@ const steps = [
   { number: 3, id: 'phase_b_ui_step_3_quality', title: 'Quality Assessment' },
   { number: 4, id: 'phase_b_ui_step_4_synthesis', title: 'Synthesis' },
 ] as const;
+const requestedStep = process.argv[2] ? Number(process.argv[2]) : undefined;
+if (requestedStep !== undefined && !steps.some((step) => step.number === requestedStep)) {
+  throw new Error(`Unsupported Phase B demo step: ${process.argv[2]}. Choose 1, 2, 3, or 4.`);
+}
+const selectedSteps = requestedStep === undefined
+  ? steps
+  : steps.filter((step) => step.number === requestedStep);
 
 type StatusText = 'NotStarted' | 'InProgress' | 'Completed';
 type PhaseStatus = { status: 0 | 1 | 2; statusText: StatusText; startedAt?: string; completedAt?: string | null };
@@ -95,7 +104,7 @@ async function clearProjectCollection(projectRef: DocumentReference, collectionN
 }
 
 async function removeNestedPaperCollection(projectRef: DocumentReference, collectionName: string) {
-  const papers = await projectRef.collection('papers').get();
+  const papers = await papersForProject(projectRef).get();
   for (const paper of papers.docs) {
     await db.recursiveDelete(paper.ref.collection(collectionName));
   }
@@ -113,7 +122,7 @@ async function trimDataAfterStep(projectRef: DocumentReference, step: number) {
     await clearProjectCollection(projectRef, 'qualityAssignments');
     await clearProjectCollection(projectRef, 'qualityTemplates');
     await removeNestedPaperCollection(projectRef, 'qualityAssessments');
-    const papers = await projectRef.collection('papers').get();
+    const papers = await papersForProject(projectRef).get();
     for (const paper of papers.docs) {
       await paper.ref.set({ qualityResolution: FieldValue.delete(), updatedAt: now }, { merge: true });
     }
@@ -128,7 +137,7 @@ async function trimDataAfterStep(projectRef: DocumentReference, step: number) {
 }
 
 async function leaveOneItemInProgress(projectRef: DocumentReference, step: number) {
-  const papers = await projectRef.collection('papers').get();
+  const papers = await papersForProject(projectRef).get();
   if (step === 1) {
     const assigned = await projectRef.collection('reviewProcessPapers').get();
     const paperId = assigned.docs[0]?.id;
@@ -158,6 +167,34 @@ async function leaveOneItemInProgress(projectRef: DocumentReference, step: numbe
   }
 }
 
+async function seedStepFourFindings(projectRef: DocumentReference, marker: string) {
+  const protocol = await projectRef.collection('protocol').doc('main').get();
+  const questions = Array.isArray(protocol.data()?.researchQuestions)
+    ? protocol.data()!.researchQuestions as Array<{ id?: unknown; code?: unknown }>
+    : [];
+  const answers = [
+    'DEMO ONLY: The illustrative studies examine Codex and GitHub Copilot across code-generation and software-engineering tasks. This synthetic synthesis is provided for interface review only.',
+    'DEMO ONLY: The illustrative evidence covers functional correctness and security weaknesses, with reported outcomes varying by task and evaluation setup.',
+    'DEMO ONLY: The illustrative set includes a controlled productivity study; treat this summary as synthetic walkthrough content, not a review conclusion.',
+  ];
+
+  for (const [index, question] of questions.entries()) {
+    if (typeof question.id !== 'string') continue;
+    const findingRef = projectRef.collection('synthesisFindings').doc(question.id);
+    if ((await findingRef.get()).exists) continue;
+    const code = typeof question.code === 'string' ? question.code : `RQ${index + 1}`;
+    await findingRef.set({
+      projectId: projectRef.id,
+      researchQuestionId: question.id,
+      answerText: answers[index] ?? `DEMO ONLY: Synthetic response for ${code}, for UI walkthrough use only.`,
+      status: index < 2 ? 'Finalized' : 'Draft',
+      authorId: 'leader_user',
+      createdAt: now,
+      modifiedAt: now,
+      demoWalkthrough: marker,
+    });
+  }
+}
 async function seedStep(step: (typeof steps)[number], sourceRef: DocumentReference) {
   const projectRef = db.collection('projects').doc(step.id);
   const marker = `${DEMO_KEY}-${step.number}`;
@@ -167,12 +204,16 @@ async function seedStep(step: (typeof steps)[number], sourceRef: DocumentReferen
     if (existingKey !== marker) {
       throw new Error(`Project ${step.id} already exists and is not owned by this seed; refusing to overwrite it.`);
     }
+    const existingPapers = await papersForProject(projectRef).get();
+    for (const paper of existingPapers.docs) await db.recursiveDelete(paper.ref);
     await db.recursiveDelete(projectRef);
   }
 
-  const replacements = new Map([
+  const sourcePapers = await papersForProject(SOURCE_PROJECT_ID).get();
+  const replacements = new Map<string, string>([
     [SOURCE_PROJECT_ID, step.id],
     [SOURCE_DEMO_KEY, marker],
+    ...sourcePapers.docs.map((paper): [string, string] => [paper.id, `${step.id}_${paper.id}`]),
   ]);
   const sourceData = await sourceRef.get();
   const rewritten = rewriteValue(sourceData.data(), replacements) as Record<string, unknown>;
@@ -221,8 +262,13 @@ async function seedStep(step: (typeof steps)[number], sourceRef: DocumentReferen
   };
 
   await copyDocument(sourceRef, projectRef, replacements, rootData);
+  for (const sourcePaper of sourcePapers.docs) {
+    const targetPaperId = rewriteString(sourcePaper.id, replacements);
+    await copyDocument(sourcePaper.ref, db.collection('papers').doc(targetPaperId), replacements);
+  }
   await trimDataAfterStep(projectRef, step.number);
   await leaveOneItemInProgress(projectRef, step.number);
+  if (step.number === 4) await seedStepFourFindings(projectRef, marker);
   console.log(`Seeded ${step.id} - Step ${step.number}: ${step.title}`);
 }
 
@@ -241,8 +287,10 @@ async function main() {
     throw new Error(`Source project ${SOURCE_PROJECT_ID} is not the rich UI demo; refusing to copy it.`);
   }
 
-  for (const step of steps) await seedStep(step, sourceRef);
-  console.log('Created four emulator-only Phase B UI demo projects.');
+  for (const step of selectedSteps) await seedStep(step, sourceRef);
+  console.log(requestedStep === undefined
+    ? 'Created four emulator-only Phase B UI demo projects.'
+    : `Created the emulator-only Phase B Step ${requestedStep} UI demo project.`);
 }
 
 main().catch((error) => {

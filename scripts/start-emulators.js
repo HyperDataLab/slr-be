@@ -12,6 +12,7 @@ const firebaseConfig = JSON.parse(readFileSync(path.join(rootDir, 'firebase.json
 const projectId = runtimeEnvironment[['FIREBASE', 'PROJECT_ID'].join('_')]
   || 'slr-system-dev';
 const tsxCli = path.join(rootDir, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+const firebaseCli = path.join(rootDir, 'node_modules', 'firebase-tools', 'lib', 'bin', 'firebase.js');
 const jdkDir = path.join(rootDir, '.jdk21');
 const jdkBin = path.join(jdkDir, 'bin');
 const localHost = '127.0.0.1';
@@ -73,15 +74,14 @@ function configureChildEnvironment() {
 }
 
 function startFirebaseEmulators() {
-  const command = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-  return spawn(command, [
-    'firebase',
+  if (!existsSync(firebaseCli)) throw new Error('The local Firebase CLI is missing. Run npm install before starting emulators.');
+  return spawn(globalThis.process.execPath, [
+    firebaseCli,
     'emulators:start',
     '--project', projectId,
   ], {
     cwd: rootDir,
     stdio: 'inherit',
-    shell: process.platform === 'win32',
   });
 }
 
@@ -175,11 +175,15 @@ async function main() {
 
   const removeSignalHandlers = firebaseChild ? stopChildOnSignal(firebaseChild) : undefined;
   try {
-    console.log('Seeding the Blockchain IoT corpus, full-text sources and AI argument graphs...');
-    await runTsx('src/scripts/seed-emulator-corpus.ts');
-    console.log('Seeding the four SLR phases...');
-    await runTsx('src/scripts/seed-quick-login-full.ts');
-    console.log('Firebase Emulator data is ready.');
+    if (runtimeEnvironment.SEED_EMULATOR_DATA === 'true') {
+      console.log('Seeding the Blockchain IoT corpus, full-text sources and AI argument graphs...');
+      await runTsx('src/scripts/seed-emulator-corpus.ts');
+      console.log('Seeding the four SLR phases...');
+      await runTsx('src/scripts/seed-quick-login-full.ts');
+      console.log('Firebase Emulator data is ready.');
+    } else {
+      console.log('Skipping demo data seeding. Set SEED_EMULATOR_DATA=true to load the Cloudinary-backed walkthrough corpus.');
+    }
   } catch (error) {
     if (firebaseChild && firebaseChild.exitCode === null) firebaseChild.kill('SIGTERM');
     throw error;

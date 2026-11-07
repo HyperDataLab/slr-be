@@ -33,7 +33,7 @@ const router = Router();
 router.use(requireAgentToken);
 const extractionWorkflow = new ExtractionWorkflowService();
 
-const valuesSchema = z.record(z.unknown());
+const valuesSchema = z.record(z.string(), z.unknown());
 const evidenceSchema = z.object({
   fieldId: z.string().trim().min(1),
   sourceAssetId: z.string().trim().min(1),

@@ -1,5 +1,5 @@
 import { Router, type RequestHandler } from 'express';
-import type { ZodType } from 'zod';
+import { z, type ZodType } from 'zod';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { requireProjectRole } from '../../middleware/role.middleware.js';
 import { BadRequestError } from '../../shared/errors/app-error.js';
@@ -23,13 +23,13 @@ export interface SlrArtifactsRouteOptions {
   member?: RequestHandler;
 }
 
-function parse<T>(schema: ZodType<T, any, any>, value: unknown, code: string): T {
+function parse<Schema extends ZodType>(schema: Schema, value: unknown, code: string): z.output<Schema> {
   const result = schema.safeParse(value);
   if (!result.success) {
     const detail = result.error.issues.map((issue) => `${issue.path.join('.') || 'body'}: ${issue.message}`).join('; ');
     throw new BadRequestError(`Invalid request: ${detail}`, code);
   }
-  return result.data;
+  return result.data as z.output<Schema>;
 }
 
 // `isSuccess` is the flag the frontend envelope checks; `success` is kept for existing callers.
