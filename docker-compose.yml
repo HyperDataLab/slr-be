@@ -73,8 +73,6 @@ services:
       REDIS_URL: redis://redis:6379
       GROBID_URL: http://grobid:8070
       GROBID_FULLTEXT_TIMEOUT_MS: ${GROBID_FULLTEXT_TIMEOUT_MS:-180000}
-      # Reach Ollama running on the developer's host from this backend container.
-      OLLAMA_BASE_URL: ${DOCKER_OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
       # Empty in production so Firebase Admin connects to the real project.
       # Set DOCKER_FIRESTORE_EMULATOR_HOST=firebase-emulator:18080 and enable the emulator profile for local work.
       FIRESTORE_EMULATOR_HOST: ${DOCKER_FIRESTORE_EMULATOR_HOST:-}

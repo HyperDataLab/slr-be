@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
+import { ForbiddenError } from '../../shared/errors/app-error.js';
 import { canonicalMetadataSchema, type ArtifactKind, type ArtifactProvenance, type ArtifactRecord, type CanonicalMetadata, type DocumentStructureRecord, type ResearchWorkRecord } from './repository.types.js';
 import { buildRepositoryStorageLocation } from './repository-storage-location.js';
 
@@ -48,6 +49,7 @@ export class ResearchRepositoryService {
     source: { provider: string; externalId?: string; sourceUrl?: string; originalMetadata?: unknown; priority?: number };
     projectId?: string;
     internalIdentity?: string;
+    rejectRestrictedWork?: { message: string; code: string };
     retrievedAt?: string;
     classification?: Partial<ResearchWorkRecord['classification']>;
   }): Promise<{ workId: string; created: boolean }> {
@@ -76,6 +78,9 @@ export class ResearchRepositoryService {
       const targetRef = this.firestore.collection('researchWorks').doc(workId);
       const existingWork = await tx.get(targetRef);
       const previous = existingWork.exists ? existingWork.data() as ResearchWorkRecord : undefined;
+      if (input.rejectRestrictedWork && previous?.accessPolicy?.visibility === 'RESTRICTED') {
+        throw new ForbiddenError(input.rejectRestrictedWork.message, input.rejectRestrictedWork.code);
+      }
       const access = previous?.accessPolicy || { visibility: 'SYSTEM_WIDE' as const, allowedProjectIds: [] };
       const allowedProjectIds = [...new Set([...access.allowedProjectIds, ...(input.projectId ? [input.projectId] : [])])];
       const priority = input.source.priority ?? 50;

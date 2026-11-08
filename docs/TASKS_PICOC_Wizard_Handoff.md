@@ -14,7 +14,7 @@
 | ID | Câu trả lời | Nguồn |
 |---|---|---|
 | Q1 | BE: Node.js/Express + TypeScript, Firestore (firebase-admin). FE: React 19 + Vite + Tailwind + React Query. PICO cũ lưu dạng chuỗi trong `projects/{id}/aiSetup/details.picoc` và mảng trong `projects/{id}/protocol/main.pico`. Module mới lưu riêng ở `projects/{id}/picocWizard/state` (không sửa writer cũ). | Đọc từ code |
-| Q2 | Dùng cấu hình AI hiện có: `AI_PROVIDER` (gemini mặc định; openai/groq/openrouter qua API tương thích OpenAI), `AI_API_KEY`, `AI_MODEL`, timeout `AI_SUGGESTION_TIMEOUT_MS`. Chưa có giới hạn chi phí riêng cho LLM. | Người bàn giao |
+| Q2 | Dùng OpenRouter làm gateway duy nhất: `OPENROUTER_API_KEY`, `AI_MODEL`, timeout `AI_SUGGESTION_TIMEOUT_MS`. Backend yêu cầu endpoint hỗ trợ JSON và từ chối provider thu thập dữ liệu. | Người bàn giao |
 | Q3 | G1 thiếu chủ đề → Blocked; G2 thiếu P/I/O/Context → **Blocked**; G4, G6 → Needs Review; G7 luôn Not Run. Gate nào cũng vẫn cho lưu Draft. Chưa có luồng approve/override trong module này. | Người bàn giao |
 | Q4 | Cho phép bỏ qua PICOC: bước "PICOC Scope" không khoá các bước khác, làm sau và tiếp tục đúng bước cũ. | Người bàn giao |
 | Q5 | "Không chắc" chỉ đánh dấu (`status = unsure`), không tính là lựa chọn hợp lệ, hiện Needs Review ở G2. | Người bàn giao |

@@ -85,3 +85,41 @@ export function scopedResearchQuestion(context: GenerationContext): string | und
   if (requested) return questions.find((question) => question.rq_id === requested)?.question;
   return questions.length === 1 ? questions[0].question : undefined;
 }
+
+/** A3 is project-wide by default, but an explicit RQ scopes both themes and their cited studies. */
+export function scopedA3Claims(context: GenerationContext) {
+  const requested = context.options.researchQuestionId;
+  return requested
+    ? context.index.corpus.claims.filter((claim) => claim.research_question_id === requested)
+    : context.index.corpus.claims;
+}
+
+export function scopedA3Studies(context: GenerationContext) {
+  const studies = context.index.synthesizedStudies();
+  if (!context.options.researchQuestionId) return studies;
+  const citedStudyIds = new Set(scopedA3Claims(context).flatMap((claim) => context.index.supportingStudyIds(claim)));
+  return studies.filter((study) => citedStudyIds.has(study.study_id));
+}
+
+export function scopedA3SupportingItems(context: GenerationContext, claim: Parameters<GenerationContext['index']['supportingItems']>[0]) {
+  const items = context.index.supportingItems(claim);
+  if (!context.options.researchQuestionId) return items;
+  const studyIds = new Set(scopedA3Studies(context).map((study) => study.study_id));
+  return items.filter((item) => item.study_id !== null && studyIds.has(item.study_id));
+}
+
+/** Apply the same RQ boundary to A3 provenance validation as to its prompt and deterministic graph. */
+export function a3ValidationIndex(context: GenerationContext): CorpusIndex {
+  if (!context.options.researchQuestionId) return context.index;
+  const studies = scopedA3Studies(context);
+  const studyIds = new Set(studies.map((study) => study.study_id));
+  const corpus = context.index.corpus;
+  return new CorpusIndex({
+    ...corpus,
+    studies,
+    findings: corpus.findings.filter((finding) => studyIds.has(finding.study_id)),
+    evidence: corpus.evidence.filter((evidence) => studyIds.has(evidence.study_id)),
+    documents: corpus.documents.filter((document) => studyIds.has(document.study_id)),
+    claims: scopedA3Claims(context),
+  });
+}

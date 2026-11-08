@@ -103,7 +103,7 @@ const createReviewerTaskSchema = createTaskSchema.extend({
 const submitResultSchema = z.object({
   decision: z.string().trim().min(1).max(100),
   reasoning: z.string().trim().min(1).max(16000),
-  data: z.record(z.unknown()).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 
 function effectiveScreeningStage(task: Pick<AgentTask, 'stage' | 'taskKind'>): 'TITLE_ABSTRACT' | 'FULL_TEXT' {

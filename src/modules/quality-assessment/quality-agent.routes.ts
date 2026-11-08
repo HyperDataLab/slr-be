@@ -48,7 +48,7 @@ const resolutionDraftSchema = z.object({
   expectedVersion: z.number().int().min(0).optional(),
   finalDecision: z.union([z.literal(0), z.literal(1)]).optional(),
   resolutionNotes: z.string().trim().max(2000).nullish(),
-  analysis: z.record(z.unknown()).optional(),
+  analysis: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 const resolutionChallengeSchema = z.object({
   finalDecision: z.union([z.literal(0), z.literal(1)]),

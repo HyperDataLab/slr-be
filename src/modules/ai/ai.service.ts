@@ -1,7 +1,31 @@
 import { createLogger } from '../../config/logger.js';
 import { isProviderConfigured, ProviderLlmClient } from './provider-llm.client.js';
+import { z } from 'zod';
 
 const logger = createLogger('AI');
+
+const screeningRecommendationSchema = z.object({
+  decision: z.enum(['INCLUDE', 'EXCLUDE', 'UNCERTAIN']),
+  confidence: z.number().min(0).max(1),
+  reasoning: z.string().min(1),
+});
+
+const topicAnalysisSchema = z.object({
+  objectives: z.string().min(1),
+  domain: z.string().min(1),
+});
+
+const picocSchema = z.object({
+  population: z.string().min(1),
+  intervention: z.string().min(1),
+  comparator: z.string().min(1),
+  outcome: z.string().min(1),
+  context: z.string().min(1),
+});
+
+const researchQuestionsSchema = z.object({
+  suggestedQuestions: z.array(z.string().min(1)).min(3).max(5),
+});
 
 export interface AIScreeningRecommendation {
   decision: 'INCLUDE' | 'EXCLUDE' | 'UNCERTAIN';
@@ -50,7 +74,13 @@ Respond in JSON format with fields:
 `;
 
     try {
-      return await this.llm.generateJson(prompt) as AIScreeningRecommendation;
+      const result = await this.llm.generateJson(prompt);
+      const parsed = screeningRecommendationSchema.safeParse(result);
+      if (!parsed.success) {
+        logger.warn('AI screening recommendation did not match the expected schema.');
+        return { decision: 'UNCERTAIN', confidence: 0, reasoning: 'AI response did not match the expected format.' };
+      }
+      return parsed.data;
     } catch (error) {
       logger.error({ err: error }, 'AI screening recommendation failed');
       return {
@@ -61,14 +91,20 @@ Respond in JSON format with fields:
     }
   }
 
-  private async generateJson<T>(prompt: string, fallback: T): Promise<T> {
+  private async generateJson<T>(prompt: string, fallback: T, schema: z.ZodType<T>): Promise<T> {
     if (!this.isConfigured) {
       logger.warn('The active AI provider is not configured. Returning fallback.');
       return fallback;
     }
 
     try {
-      return await this.llm.generateJson(prompt) as T;
+      const result = await this.llm.generateJson(prompt);
+      const parsed = schema.safeParse(result);
+      if (!parsed.success) {
+        logger.warn('AI response did not match the expected schema.');
+        return fallback;
+      }
+      return parsed.data;
     } catch (error) {
       logger.error({ err: error }, 'AI generation failed');
       return fallback;
@@ -92,7 +128,7 @@ Respond in JSON format:
       domain: 'Computer Science / Software Engineering',
     };
 
-    return this.generateJson(prompt, fallback);
+    return this.generateJson(prompt, fallback, topicAnalysisSchema);
   }
 
   async generatePicoc(payload: {
@@ -131,7 +167,7 @@ Respond in JSON format:
       context: payload.domain || 'Software development and academic research environments',
     };
 
-    return this.generateJson(prompt, fallback);
+    return this.generateJson(prompt, fallback, picocSchema);
   }
 
   async generateRqs(payload: {
@@ -166,6 +202,6 @@ Respond in JSON format:
       ],
     };
 
-    return this.generateJson(prompt, fallback);
+    return this.generateJson(prompt, fallback, researchQuestionsSchema);
   }
 }

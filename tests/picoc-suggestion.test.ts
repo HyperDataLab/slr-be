@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AxiosError, AxiosHeaders } from 'axios';
 import express from 'express';
 import request from 'supertest';
+import { env } from '../src/config/env.js';
 
 vi.mock('../src/config/firebase.js', () => ({ db: {} }));
 vi.mock('../src/middleware/auth.middleware.js', () => ({
@@ -206,56 +207,66 @@ describe('POST /picoc-wizard/suggestions', () => {
 });
 
 describe('ProviderLlmClient', () => {
-  it('sends Gemini keys in a header (never the URL) and parses fenced JSON', async () => {
-    const post = vi.fn(async () => ({ data: { candidates: [{ content: { parts: [{ text: '```json\n{"suggestions":[]}\n```' }] } }] } }));
-    const client = new ProviderLlmClient({ provider: 'gemini', apiKey: 'secret-key', model: 'gemini-x', timeoutMs: 5000, post });
-    await expect(client.generateJson('prompt')).resolves.toEqual({ suggestions: [] });
-    const [url, , options] = post.mock.calls[0] as unknown as [string, unknown, { headers: Record<string, string>; timeout: number }];
-    expect(url).not.toContain('secret-key');
-    expect(options.headers['x-goog-api-key']).toBe('secret-key');
-    expect(options.timeout).toBe(5000);
-  });
-
-  it('uses OpenAI-compatible JSON mode for groq/openrouter/openai', async () => {
+  it('routes requests through OpenRouter with its dedicated key and privacy controls', async () => {
     const post = vi.fn(async () => ({ data: { choices: [{ message: { content: '{"suggestions":[]}' } }] } }));
-    const client = new ProviderLlmClient({ provider: 'groq', apiKey: 'k', model: 'llama', timeoutMs: 5000, post });
-    await client.generateJson('prompt');
-    expect(post.mock.calls[0][0]).toBe('https://api.groq.com/openai/v1/chat/completions');
-    expect(post.mock.calls[0][1]).toMatchObject({ model: 'llama', response_format: { type: 'json_object' } });
+    const previousKey = env.OPENROUTER_API_KEY;
+    env.OPENROUTER_API_KEY = 'router-test-key';
+    try {
+      const client = new ProviderLlmClient({ model: 'openai/gpt-5-mini', post });
+      await client.generateJson('prompt');
+      const [url, body, options] = post.mock.calls[0] as unknown as [string, Record<string, unknown>, { headers: Record<string, string>; timeout: number }];
+      expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
+      expect(body).toMatchObject({
+        model: 'openai/gpt-5-mini',
+        response_format: { type: 'json_object' },
+        provider: { require_parameters: true, data_collection: 'deny' },
+      });
+      expect(options.headers.Authorization).toBe('Bearer router-test-key');
+    } finally {
+      env.OPENROUTER_API_KEY = previousKey;
+    }
   });
 
-  it('retries overloaded providers (429/5xx) and reports the final HTTP status without the key', async () => {
+  it('retries overloaded OpenRouter requests (429/5xx) and reports the final HTTP status without the key', async () => {
     const overloaded = () => new AxiosError('fail', 'ERR_BAD_RESPONSE', undefined, undefined, {
-      status: 503, data: {}, statusText: '', headers: {}, config: { headers: new AxiosHeaders() },
+      status: 503, data: { error: { code: 503, message: 'Provider temporarily unavailable', metadata: { failed_routing_step: 'Filter by data policy', ineligibility_reasons: [{ reason: 'data_policy' }] } } }, statusText: '', headers: {}, config: { headers: new AxiosHeaders() },
     });
     const sleep = vi.fn(async () => {});
     const recovering = vi.fn()
       .mockRejectedValueOnce(overloaded())
-      .mockResolvedValueOnce({ data: { candidates: [{ content: { parts: [{ text: '{"suggestions":[]}' }] } }] } });
-    await expect(new ProviderLlmClient({ provider: 'gemini', apiKey: 'secret-key', model: 'g', post: recovering, sleep }).generateJson('p')).resolves.toEqual({ suggestions: [] });
+      .mockResolvedValueOnce({ data: { choices: [{ message: { content: '{"suggestions":[]}' } }] } });
+    await expect(new ProviderLlmClient({ apiKey: 'router-test-key', model: 'test-model', post: recovering, sleep }).generateJson('p')).resolves.toEqual({ suggestions: [] });
     expect(sleep).toHaveBeenCalledWith(1000);
 
     const alwaysDown = vi.fn(async () => { throw overloaded(); });
-    const failure = new ProviderLlmClient({ provider: 'gemini', apiKey: 'secret-key', model: 'g', post: alwaysDown, sleep }).generateJson('p');
-    await expect(failure).rejects.toMatchObject({ code: 'AI_UNAVAILABLE', message: 'AI provider request failed (HTTP 503)' });
+    const failure = new ProviderLlmClient({ apiKey: 'router-test-key', model: 'test-model', post: alwaysDown, sleep }).generateJson('p');
+    await expect(failure).rejects.toMatchObject({
+      code: 'AI_UNAVAILABLE',
+      message: 'OpenRouter request failed (HTTP 503)',
+      status: 503,
+      providerCode: '503',
+      transportCode: 'ERR_BAD_RESPONSE',
+      providerMessage: 'Provider temporarily unavailable',
+      routingFailureStep: 'Filter by data policy',
+      routingReasons: ['data_policy'],
+    });
     expect(alwaysDown).toHaveBeenCalledTimes(3);
   });
 
   it('reports missing configuration and invalid JSON as typed errors', async () => {
     await expect(new ProviderLlmClient({ apiKey: '', post: vi.fn() }).generateJson('p')).rejects.toMatchObject({ code: 'AI_NOT_CONFIGURED' });
     const post = vi.fn(async () => ({ data: { choices: [{ message: { content: 'not json' } }] } }));
-    await expect(new ProviderLlmClient({ provider: 'openai', apiKey: 'k', post }).generateJson('p')).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT' });
+    await expect(new ProviderLlmClient({ apiKey: 'router-test-key', post }).generateJson('p')).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT' });
   });
 });
-
 describe('PICOC suggestion fallback logging', () => {
   const SECRET = 'sk-test-secret-key-123';
 
   function axiosFailure(status?: number) {
     const config = {
-      headers: new AxiosHeaders({ 'x-goog-api-key': SECRET, Authorization: `Bearer ${SECRET}` }),
+      headers: new AxiosHeaders({ Authorization: `Bearer ${SECRET}` }),
       data: JSON.stringify({ prompt: baseBody.context.topic, description: baseBody.context.description }),
-      url: `https://provider.test/models/m:generateContent?key=${SECRET}`,
+      url: `https://openrouter.ai/api/v1/chat/completions?key=${SECRET}`,
     };
     return status
       ? new AxiosError('Request failed', 'ERR_BAD_REQUEST', config as never, undefined, {
@@ -274,7 +285,7 @@ describe('PICOC suggestion fallback logging', () => {
   }
 
   const providerClient = (failure: unknown) => new ProviderLlmClient({
-    provider: 'gemini', apiKey: SECRET, model: 'm', maxRetries: 0, post: async () => { throw failure; },
+    apiKey: SECRET, model: 'test-model', maxRetries: 0, post: async () => { throw failure; },
   });
 
   it('logs the fallback reason with the provider HTTP status (429) and still falls back to OpenAlex', async () => {
@@ -288,7 +299,7 @@ describe('PICOC suggestion fallback logging', () => {
       message: 'PICOC suggestions generated',
       fields: expect.objectContaining({
         fallbackReason: 'AI_UNAVAILABLE',
-        aiError: 'AI provider request failed (HTTP 429)',
+        aiError: 'OpenRouter request failed (HTTP 429)',
         providerStatus: 429,
       }),
     })]);
@@ -299,7 +310,7 @@ describe('PICOC suggestion fallback logging', () => {
     const response = await service.suggest('p1', 'owner-1', baseBody);
 
     expect(response.source).toBe('openalex_fallback');
-    expect(records[0].fields).toMatchObject({ fallbackReason: 'AI_UNAVAILABLE', aiError: 'AI provider request failed', providerStatus: null });
+    expect(records[0].fields).toMatchObject({ fallbackReason: 'AI_UNAVAILABLE', aiError: 'OpenRouter request failed', providerStatus: null });
   });
 
   it('describes unexpected client errors by name only and logs no AI error fields on success', async () => {

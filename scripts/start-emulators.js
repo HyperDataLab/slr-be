@@ -12,6 +12,7 @@ const firebaseConfig = JSON.parse(readFileSync(path.join(rootDir, 'firebase.json
 const projectId = runtimeEnvironment[['FIREBASE', 'PROJECT_ID'].join('_')]
   || 'slr-system-dev';
 const tsxCli = path.join(rootDir, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+const firebaseCli = path.join(rootDir, 'node_modules', 'firebase-tools', 'lib', 'bin', 'firebase.js');
 const jdkDir = path.join(rootDir, '.jdk21');
 const jdkBin = path.join(jdkDir, 'bin');
 const localHost = '127.0.0.1';
@@ -73,15 +74,14 @@ function configureChildEnvironment() {
 }
 
 function startFirebaseEmulators() {
-  const command = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-  return spawn(command, [
-    'firebase',
+  if (!existsSync(firebaseCli)) throw new Error('The local Firebase CLI is missing. Run npm install before starting emulators.');
+  return spawn(globalThis.process.execPath, [
+    firebaseCli,
     'emulators:start',
     '--project', projectId,
   ], {
     cwd: rootDir,
     stdio: 'inherit',
-    shell: process.platform === 'win32',
   });
 }
 
@@ -89,10 +89,8 @@ function runTsx(file) {
   if (!existsSync(tsxCli)) throw new Error('The local tsx executable is missing. Run npm install before starting emulators.');
   const childEnvironment = {
     ...runtimeEnvironment,
-    AI_PROVIDER: 'ollama',
-    AI_MODEL: 'gpt-oss:120b-cloud',
-    OLLAMA_BASE_URL: 'http://127.0.0.1:11434/v1',
-    OLLAMA_API_KEY: runtimeEnvironment.OLLAMA_API_KEY || 'local-ollama',
+    AI_PROVIDER: 'openrouter',
+    AI_MODEL: runtimeEnvironment.AI_MODEL || 'openai/gpt-5-mini',
   };
   return new Promise((resolve, reject) => {
     const child = spawn(globalThis.process.execPath, [tsxCli, path.join(rootDir, file)], {
@@ -175,11 +173,15 @@ async function main() {
 
   const removeSignalHandlers = firebaseChild ? stopChildOnSignal(firebaseChild) : undefined;
   try {
-    console.log('Seeding the Blockchain IoT corpus, full-text sources and AI argument graphs...');
-    await runTsx('src/scripts/seed-emulator-corpus.ts');
-    console.log('Seeding the four SLR phases...');
-    await runTsx('src/scripts/seed-quick-login-full.ts');
-    console.log('Firebase Emulator data is ready.');
+    if (runtimeEnvironment.SEED_EMULATOR_DATA === 'true') {
+      console.log('Seeding the Blockchain IoT corpus, full-text sources and AI argument graphs...');
+      await runTsx('src/scripts/seed-emulator-corpus.ts');
+      console.log('Seeding the four SLR phases...');
+      await runTsx('src/scripts/seed-quick-login-full.ts');
+      console.log('Firebase Emulator data is ready.');
+    } else {
+      console.log('Skipping demo data seeding. Set SEED_EMULATOR_DATA=true to load the Cloudinary-backed walkthrough corpus.');
+    }
   } catch (error) {
     if (firebaseChild && firebaseChild.exitCode === null) firebaseChild.kill('SIGTERM');
     throw error;

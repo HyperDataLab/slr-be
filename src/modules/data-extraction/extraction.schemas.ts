@@ -29,7 +29,7 @@ const matrixColumnSchema = z.object({
   orderIndex: z.number().int().min(1),
 });
 
-const fieldSchema: z.ZodType<ExtractionField, z.ZodTypeDef, unknown> = z.lazy(() => z.object({
+const fieldSchema: z.ZodType<ExtractionField> = z.lazy(() => z.object({
   fieldId: nullableIdSchema,
   templateId: nullableIdSchema,
   sectionId: nullableIdSchema,
@@ -43,7 +43,7 @@ const fieldSchema: z.ZodType<ExtractionField, z.ZodTypeDef, unknown> = z.lazy(()
   subFields: z.array(fieldSchema).default([]),
 }));
 
-const sectionSchema: z.ZodType<ExtractionSection, z.ZodTypeDef, unknown> = z.object({
+const sectionSchema: z.ZodType<ExtractionSection> = z.object({
   sectionId: nullableIdSchema,
   templateId: nullableIdSchema,
   name: z.string().trim().min(1),
@@ -75,7 +75,7 @@ function validateTemplateContent(
   }
 }
 
-export const extractionTemplateInputSchema: z.ZodType<ExtractionTemplateInput, z.ZodTypeDef, unknown> =
+export const extractionTemplateInputSchema: z.ZodType<ExtractionTemplateInput> =
   templateInputBaseSchema.superRefine(validateTemplateContent);
 
 const projectParamsSchema = z.object({
@@ -135,12 +135,12 @@ export const submitExtractionRecordSchema = z.object({
   params: projectParamsSchema.extend({ paperId: z.string().trim().min(1) }),
   body: z.object({
     templateId: z.string().optional(),
-    values: z.record(z.unknown()),
+    values: z.record(z.string(), z.unknown()),
   }),
 });
 
 const workflowPaperParamsSchema = projectParamsSchema.extend({ paperId: z.string().trim().min(1) });
-const extractionValueMapSchema = z.record(z.unknown());
+const extractionValueMapSchema = z.record(z.string(), z.unknown());
 
 const extractionEvidenceSchema = z.object({
   fieldId: z.string().trim().min(1),
@@ -180,7 +180,7 @@ export const extractionAiFieldDraftSchema = z.object({
 
 export const checkConsensusSchema = z.object({
   params: workflowPaperParamsSchema,
-  body: z.object({ submissionVersions: z.record(z.number().int().min(1)) }).strict(),
+  body: z.object({ submissionVersions: z.record(z.string(), z.number().int().min(1)) }).strict(),
 });
 
 const extractionFindingSchema = z.object({

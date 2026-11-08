@@ -1,9 +1,10 @@
 import { env } from '../../config/env.js';
+import { createLogger } from '../../config/logger.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { isProviderConfigured, LlmError, ProviderLlmClient } from '../ai/provider-llm.client.js';
 import { attachA3Metadata } from './slr-artifacts.a3.builder.js';
 import { A3_EDGE_CONVENTIONS, A3_SCHEMA, parseA3Json } from './slr-artifacts.a3.validation.js';
-import { scopedResearchQuestion, type GenerationContext } from './slr-artifacts.context.js';
+import { scopedA3Claims, scopedA3Studies, scopedA3SupportingItems, scopedResearchQuestion, type GenerationContext } from './slr-artifacts.context.js';
 import { SLR_ARTIFACT_SCHEMA_VERSION, type A3Artifact } from './slr-artifacts.types.js';
 import { COMPARABILITY_ROLES, isRecord } from './slr-artifacts.utils.js';
 
@@ -11,6 +12,9 @@ import { COMPARABILITY_ROLES, isRecord } from './slr-artifacts.utils.js';
 const MAX_PROMPT_CHARS = 600_000;
 /** Quotes are cut to a prefix, which is still verbatim source text, to keep the prompt bounded. */
 const MAX_QUOTE_CHARS = 1_200;
+/** Keep the completion budget below the OpenRouter key limit observed in local runs. */
+const MAX_A3_OUTPUT_TOKENS = 3_500;
+const logger = createLogger('A3_AI');
 
 export const A3_AI_LIMITATIONS = [
   'The graph was proposed by a language model from the extracted corpus. Every model-generated claim and inference must be reviewed by a researcher before use.',
@@ -35,7 +39,7 @@ const INSTRUCTIONS = [
 
 function promptInput(context: GenerationContext) {
   const { index } = context;
-  const studies = index.synthesizedStudies();
+  const studies = scopedA3Studies(context);
   return {
     research_question: scopedResearchQuestion(context) ?? null,
     studies: studies.map((study) => ({
@@ -57,12 +61,12 @@ function promptInput(context: GenerationContext) {
           quote: evidence.quote.slice(0, MAX_QUOTE_CHARS),
         })),
       }))),
-    synthesis_claims: index.corpus.claims.map((claim) => ({
+    synthesis_claims: scopedA3Claims(context).map((claim) => ({
       claim_id: claim.claim_id,
       title: claim.title,
       description: claim.description,
       // Only citations that resolved to a reported value; researcher notes are data, not source text.
-      cited_values: index.supportingItems(claim).map((item) => ({ finding_id: item.finding_id, study_id: item.study_id, researcher_notes: item.notes })),
+      cited_values: scopedA3SupportingItems(context, claim).map((item) => ({ finding_id: item.finding_id, study_id: item.study_id, researcher_notes: item.notes })),
     })),
   };
 }
@@ -92,9 +96,6 @@ export class A3AiGenerator {
     if (!isProviderConfigured()) {
       throw unavailable('AI argument-graph provider is not configured', 'AI_API_KEY_REQUIRED');
     }
-    if (env.AI_PROVIDER !== 'gemini' && env.AI_PROVIDER !== 'ollama') {
-      throw unavailable('The configured AI provider is not supported for argument-graph generation', 'AI_PROVIDER_UNSUPPORTED');
-    }
     const prompt = buildA3Prompt(context);
     if (prompt.length > MAX_PROMPT_CHARS) {
       throw new AppError('The extracted corpus is too large for AI argument-graph generation', 413, 'A3_AI_INPUT_TOO_LARGE');
@@ -102,11 +103,27 @@ export class A3AiGenerator {
 
     let generated: unknown;
     try {
-      generated = await new ProviderLlmClient({ timeoutMs: 120_000, maxRetries: 0 }).generateJson(prompt);
+      generated = await new ProviderLlmClient({ timeoutMs: 120_000, maxRetries: 0 }).generateJson(prompt, { maxOutputTokens: MAX_A3_OUTPUT_TOKENS });
     } catch (error) {
       if (error instanceof LlmError && error.code === 'AI_INVALID_OUTPUT') {
         throw new AppError('AI argument-graph response was not valid JSON', 502, 'A3_AI_INVALID_JSON');
       }
+      if (error instanceof LlmError && error.status === 402) {
+        throw new AppError(
+          'OpenRouter credits or key limit are insufficient for A3 generation. Increase the OpenRouter limit or reduce the synthesis corpus, then retry.',
+          402,
+          'A3_AI_CREDITS_INSUFFICIENT',
+        );
+      }
+      logger.error({
+        failureCode: error instanceof LlmError ? error.code : 'UNEXPECTED_ERROR',
+        providerStatus: error instanceof LlmError ? error.status : undefined,
+        providerCode: error instanceof LlmError ? error.providerCode : undefined,
+        transportCode: error instanceof LlmError ? error.transportCode : undefined,
+        providerMessage: error instanceof LlmError ? error.providerMessage : undefined,
+        routingFailureStep: error instanceof LlmError ? error.routingFailureStep : undefined,
+        routingReasons: error instanceof LlmError ? error.routingReasons : undefined,
+      }, 'OpenRouter A3 generation request failed');
       throw unavailable('AI argument-graph provider is temporarily unavailable', 'A3_AI_PROVIDER_FAILED');
     }
     if (generated === undefined) throw new AppError('AI argument-graph response was empty', 502, 'A3_AI_EMPTY_RESPONSE');

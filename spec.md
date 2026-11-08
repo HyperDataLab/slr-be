@@ -214,12 +214,12 @@ Scripts:
 Key dependencies (versions in package.json; installed versions verified in node_modules where noted):
 - Server: `express ^4.21.2` (installed 4.21.2), `cors ^2.8.5`, `helmet ^8.0.0` (imported in app.ts? NOTE: `helmet` is imported in `src/app.ts` but NOT applied via `app.use(helmet())` - see Gotchas), `multer ^2.4.0`, `multer-storage-cloudinary ^2.2.1`.
 - Firebase: `firebase-admin ^14.5.0` (installed 14.5.0). Firestore, Auth, Storage via firebase-admin subpaths.
-- Validation: `zod ^3.24.2` (installed 3.24.2). NOT zod v4.
+- Validation: `zod ^4.6.7`.
 - Logging: `pino ^9.6.0`, `pino-pretty ^13.0.0` (dev transport only).
-- Docs: `swagger-ui-express ^5.0.1`, `openapi-types ^12.1.3`, `swagger-autogen ^2.23.7` (dev, not used by the generator script which is hand-rolled).
+- Docs: `swagger-ui-express ^5.0.1`, `openapi-types ^12.1.3`. OpenAPI generation is hand-rolled in `scripts/generate-openapi.ts`.
 - Storage/media: `cloudinary ^2.11.0`, `axios ^1.7.9`.
 - Parsing/gen: `fast-xml-parser ^5.11.2` (GROBID TEI), `docx ^9.8.1` (document export).
-- Dev/test: `typescript ^5.7.3` (installed 5.9.3), `tsx ^4.19.3`, `vitest ^5.0.3` (installed 5.0.3), `supertest ^7.0.0`, `firebase-tools ^14.23.0` (dev dep, emulators), `@types/node ^22.13.4`.
+- Dev/test: `typescript ^5.7.3`, `tsx ^4.19.3`, `vitest ^5.0.3`, `supertest ^7.0.0`, `firebase-tools ^15.35.0` (dev dep, emulators), `@types/node ^22.13.4`.
 
 **File:** `tsconfig.json`
 - target/lib `ES2022`, module/moduleResolution `NodeNext`, `strict: true`, `esModuleInterop`, `resolveJsonModule`, `declaration` + `sourceMap`.
@@ -674,8 +674,8 @@ All statuses are "passing-unverified" (self-reported in "fast mode"); verificati
 #### 13. Quick "how to run" cheat sheet
 
 - Install: `npm ci` (or `npm install`).
-- Local backend with emulators: `npm run emulators` (terminal 1), then `npm run dev` (terminal 2). Set `.env` with `FIRESTORE_EMULATOR_HOST=127.0.0.1:18080`, `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`, `FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199`, `DEV_AUTH_ENABLED=true`, `NODE_ENV=development` for dev login.
-- Seed: set `SEED_ADMIN_PASSWORD` and `SEED_REVIEWER_PASSWORD` (>=12 chars), then `npm run seed`.
+- Local backend with emulators: `npm run emulators` (terminal 1), then `npm run dev` (terminal 2). Emulator startup does not seed Cloudinary-backed demo data by default. Set `SEED_EMULATOR_DATA=true` before `npm run emulators` to load the full walkthrough corpus; it requires matching PDF/full-text pairs in Cloudinary. Set `.env` with `FIRESTORE_EMULATOR_HOST=127.0.0.1:18080`, `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`, `FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199`, `DEV_AUTH_ENABLED=true`, `NODE_ENV=development` for dev login.
+- Seed: with the local Auth and Firestore emulators running, set `SEED_ADMIN_PASSWORD` and `SEED_REVIEWER_PASSWORD` (>=12 chars), then `npm run seed`. This seeds the base data, the rich UI demo source, Phase B Steps 3 and 4, and `proj_completed_slr_demo` with all workflow phases complete, synthetic quality/extraction/synthesis data, and no PDF requirement. The command defaults to the localhost emulator ports from `firebase.json` and refuses non-loopback emulator hosts. Use `npm run seed:base` to seed only the base fixtures.
 - Tests: `npm test` (emulators must be running with `FIRESTORE_EMULATOR_HOST` / `FIREBASE_AUTH_EMULATOR_HOST` set and `PUBLIC_UPLOAD_API_KEY` set; `CI=true` optional).
 - Typecheck: `npm run typecheck`. Build: `npm run build` then `npm start`.
 - Docs UI: `http://localhost:5000/api-docs` (or `/api-docs.json`).
@@ -1456,7 +1456,7 @@ Files (4): `users.controller.ts` (138), `users.routes.ts` (21), `users.service.t
 Endpoints (mount `/api/users`, router-level `requireAuth`):
 - `POST /api/users/sync` - body `{ email (email, required), displayName? (min 1), photoURL? (url) }`. Creates/updates `users/{uid}` from token uid. Extra keys like `globalRole` are stripped by zod, so clients cannot self-promote here.
 - `GET /api/users/me` - returns profile; creates doc if missing (`globalRole` derived from token: `ADMIN` if token has ADMIN else `USER`); 404 "User profile could not be created" if still absent.
-- `GET /api/users/search` - keyword search over users (`searchUsers(keyword)`). No role check.
+- `GET /api/users/search` - project member candidate search (`searchUsers(keyword)`); requires `projectId` query and project OWNER/global ADMIN authorization because results include user contact/profile fields.
 - `GET /api/users/export/excel` - CSV (`users_export.csv`) of ALL users: id, fullName, username, email, role, Active/Inactive, createdAt. No admin check.
 - `PUT /api/users/:userId/profile` - body `{ fullName?, email?, username? }`. No self/admin check.
 - `PATCH /api/users/:userId/status` - toggles `isActive`. No admin check.
@@ -1617,9 +1617,10 @@ Files (6): `paper-import.controller.ts` (136), `paper-import.routes.ts` (38), `p
 
 Endpoints:
 Project-level (mount `/api/papers` via `router.use('/papers', paperImportRoutes)`, router `requireAuth`; project from body `projectId`, role LECTURER):
-- `POST /api/papers/import/ris` - multipart `file` (10 MB), body `projectId`. Parses RIS, drops empty-title rows (skipped), drops duplicates against existing papers in project (`deduplicationService.findDuplicateInList`), imports rest. 201 with `{importBatchId, totalRecords, importedRecords, duplicateRecords, skippedRecords, updatedRecords, errors, importedPaperIds}`.
+- `POST /api/papers/import/ris` - multipart `file` (10 MB), `projectId` in query or `x-project-id` header for OWNER authorization before buffering, and matching `projectId` in multipart body. Parses RIS, drops empty-title rows (skipped), drops duplicates against existing papers in project (`deduplicationService.findDuplicateInList`), imports rest. 201 with `{importBatchId, totalRecords, importedRecords, duplicateRecords, skippedRecords, updatedRecords, errors, importedPaperIds}`.
 - `POST /api/papers/import/bibtex` - same flow for BibTeX.
-- `POST /api/papers/import/pdf` - multipart `file` (10 MB). `importPdf`: validates PDF (`assertUploadablePdf`), creates paper with PROVISIONAL title from file name (`provisionalTitle: true`), uploads PDF, enqueues GROBID (`tryEnqueuePdfProcessing`). Errors: `NO_IMPORTABLE_PAPERS`.
+- `POST /api/papers/import/pdf` - multipart `file` (10 MB), preauthorization `projectId` query/header and matching body value. `importPdf`: validates PDF (`assertUploadablePdf`), creates paper with PROVISIONAL title from file name (`provisionalTitle: true`), uploads PDF, enqueues GROBID (`tryEnqueuePdfProcessing`). Errors: `NO_IMPORTABLE_PAPERS`.
+- `POST /api/papers/import/pdf/batch` - multipart `files` and `projectId` use the same preauthorization and matching-body contract.
 - `POST /api/papers/import/doi` - body `{ doi (min 1), projectId, searchSourceId? }`. Crossref lookup (`getWorkByDoi`), maps to paper, `importBatch(source CROSSREF)`. NO duplicate check (importing the same DOI twice creates two papers). Errors: `INVALID_DOI`, `DOI_NOT_FOUND` (404), `CROSSREF_LOOKUP_FAILED`.
 - `POST /api/papers/import/cross-ref` - body `{ query: {query, queryAuthor, queryTitle, rows (1..100), offset, cursor, sort, order}, projectId, searchSourceId? }`. Runs Crossref search and imports ONLY the FIRST hit (`items.slice(0, 1)`). Returns 200 with zero counts when no hit.
 - `GET /api/works/` - `requireAuth`. Crossref search (`crossrefSearchSchema`: query, queryAuthor, queryTitle, rows, offset, cursor, sort, order, projectId?). When `projectId` is given, marks works already present in the project. Errors: `CROSSREF_SEARCH_FAILED`.

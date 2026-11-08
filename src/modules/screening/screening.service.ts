@@ -1,5 +1,5 @@
 import { db } from '../../config/firebase.js';
-import { NotFoundError, BadRequestError } from '../../shared/errors/app-error.js';
+import { NotFoundError, BadRequestError, ForbiddenError } from '../../shared/errors/app-error.js';
 import { ScreeningDecision, ScreeningStage, ScreeningDecisionValue } from './screening.types.js';
 import { Paper } from '../papers/papers.types.js';
 import type { QueryDocumentSnapshot, Transaction } from 'firebase-admin/firestore';
@@ -15,23 +15,37 @@ export class ScreeningService {
       decision: ScreeningDecisionValue;
       exclusionReasonId?: string;
       comment?: string;
-    }
+    },
+    allowUnassignedReviewer = false,
   ): Promise<ScreeningDecision> {
     if (data.decision === 'EXCLUDE' && !data.comment?.trim()) {
       throw new BadRequestError('A reason/comment is required when excluding a paper');
     }
 
     const paperRef = papersForProject(db.collection('projects').doc(projectId)).doc(paperId);
+    const assignmentRef = db.collection('projects').doc(projectId).collection('reviewProcessPapers').doc(paperId);
     const decisionsQuery = paperRef.collection('screeningDecisions')
       .where('stage', '==', data.stage);
     
     return db.runTransaction(async (transaction: Transaction) => {
-      const [paperDoc, decisionsSnapshot] = await Promise.all([
+      const [paperDoc, decisionsSnapshot, assignmentSnapshot] = await Promise.all([
         transaction.get(paperRef),
         transaction.get(decisionsQuery),
+        transaction.get(assignmentRef),
       ]);
       if (!paperDoc.exists) {
         throw new NotFoundError('Paper not found');
+      }
+      if (!allowUnassignedReviewer) {
+        const assignment = assignmentSnapshot.data() || {};
+        const reviewerIds = Array.isArray(assignment.reviewerIds)
+          ? assignment.reviewerIds
+          : Array.isArray(assignment.memberIds)
+            ? assignment.memberIds
+            : [];
+        if (!reviewerIds.map(String).includes(reviewerId)) {
+          throw new ForbiddenError('Reviewer is not assigned to this paper', 'REVIEWER_NOT_ASSIGNED');
+        }
       }
 
       const paper = paperDoc.data() as Paper;

@@ -95,6 +95,10 @@ router.post('/works/upload', upload.single('file'), async (req: AuthenticatedReq
       metadata,
       identifier: doi ? { doi } : undefined,
       internalIdentity: `upload:${checksum}`,
+      rejectRestrictedWork: {
+        message: 'This identifier belongs to a restricted Work and cannot be uploaded into the shared repository',
+        code: 'RESTRICTED_WORK_UPLOAD',
+      },
       source: { provider: 'SLR_USER_UPLOAD', externalId: checksum, originalMetadata: { fileName: file.originalname, contentType: file.mimetype } },
     });
     const workSnapshot = await db.collection('researchWorks').doc(work.workId).get();

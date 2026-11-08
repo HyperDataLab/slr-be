@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { env } from '../../config/env.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { isProviderConfigured, LlmError, ProviderLlmClient } from '../ai/provider-llm.client.js';
 import type { ExtractionField, ExtractionTemplate } from './extraction.types.js';
@@ -12,7 +11,7 @@ export interface ExtractionAiDraft {
 }
 
 const responseSchema = z.object({
-  values: z.record(z.unknown()),
+  values: z.record(z.string(), z.unknown()),
   evidenceRefs: z.array(z.object({ fieldId: z.string().min(1), quote: z.string().min(1) }).strict()),
 }).strict();
 
@@ -39,9 +38,6 @@ export class ExtractionAiService {
     const { template, paperText } = input;
     if (!isProviderConfigured()) {
       throw unavailable('AI extraction provider is not configured', 'AI_API_KEY_REQUIRED');
-    }
-    if (env.AI_PROVIDER !== 'gemini' && env.AI_PROVIDER !== 'ollama') {
-      throw unavailable('The configured AI provider is not supported for extraction', 'AI_PROVIDER_UNSUPPORTED');
     }
     if (typeof paperText !== 'string' || paperText.trim().length === 0) {
       throw unavailable('Full text is unavailable for extraction', 'FULLTEXT_UNAVAILABLE');
