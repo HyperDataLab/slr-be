@@ -25,7 +25,7 @@ import {
   type SlrArtifactType,
   type ValidationReport,
 } from './slr-artifacts.types.js';
-import { contentHash, isRecord, jsonSafe, text } from './slr-artifacts.utils.js';
+import { contentHash, isRecord, jsonSafe, splitStringAtCodePointBoundaries, text } from './slr-artifacts.utils.js';
 
 import { papersForProject } from '../papers/paper-collection.js';
 type Data = Record<string, unknown>;
@@ -221,9 +221,10 @@ export class SlrArtifactsService {
   private async writePayload(writer: BatchWriter, runRef: DocumentReference, key: StoredPayloadKey, payload: unknown): Promise<void> {
     const json = JSON.stringify(payload);
     const payloadRef = runRef.collection(PAYLOADS).doc(key);
-    const chunkCount = Math.max(1, Math.ceil(json.length / CHUNK_CHARS));
+    const chunks = splitStringAtCodePointBoundaries(json, CHUNK_CHARS);
+    const chunkCount = chunks.length;
     for (let index = 0; index < chunkCount; index += 1) {
-      const data = json.slice(index * CHUNK_CHARS, (index + 1) * CHUNK_CHARS);
+      const data = chunks[index];
       await writer.set(payloadRef.collection(CHUNKS).doc(String(index).padStart(4, '0')), { index, data }, data.length * 4);
     }
     await writer.set(payloadRef, { key, content_hash: contentHash(payload), chunk_count: chunkCount, length: json.length }, 200);

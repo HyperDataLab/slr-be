@@ -424,12 +424,10 @@ export class PicocSuggestionService {
     let failure: { aiError: string; providerStatus: number | null } | null = null;
     let fallbackReason: string | null = null;
     try {
-      const isGemini36 = this.llm.model?.toLocaleLowerCase() === 'gemini-3.6-flash';
       raw = await this.llm.generateJson(buildBatchSuggestionPrompt(context), {
         maxOutputTokens: 512,
         maxRetries: 0,
-        temperature: isGemini36 ? 1 : 0.4,
-        ...(isGemini36 ? { thinkingLevel: 'minimal' as const } : {}),
+        temperature: 0.4,
       });
     } catch (error) {
       fallbackReason = error instanceof LlmError ? error.code : 'AI_UNAVAILABLE';

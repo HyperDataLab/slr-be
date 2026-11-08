@@ -73,7 +73,14 @@ function pathValue(root: unknown, path: string): unknown {
   let current: unknown = root;
   for (const part of parts) {
     if (Array.isArray(current) && /^\d+$/.test(part)) current = current[Number(part)];
-    else if (isRecord(current)) current = current[part];
+    else if (isRecord(current)) {
+      // Evidence review paths use the concise `arguments[...]` API alias,
+      // while the persisted analysis contract stores this array as `toulmin_arguments`.
+      const key = current === root && part === 'arguments' && !(part in current)
+        ? 'toulmin_arguments'
+        : part;
+      current = current[key];
+    }
     else return undefined;
   }
   return current;
@@ -700,7 +707,9 @@ export class PaperAiAnalysisService {
     const papers = await hydratePapers(paperSnapshot.docs.map((document) => ({
       ...(document.data() as Paper), id: String(document.get('id') || document.id), projectId,
     })));
-    const projectPapers = papers.filter((paper) => paper.isDuplicate !== true && paper.status !== 'DUPLICATE');
+    // Cross-paper synthesis is a conclusion about the review corpus, so excluded and not-yet-screened
+    // papers must not contribute claims or inflate its coverage statistics.
+    const projectPapers = papers.filter((paper) => paper.isDuplicate !== true && paper.status === 'INCLUDED');
     const entries = await Promise.all(projectPapers.map(async (paper) => {
       const snapshot = await analysisRef(projectId, paper.id).get();
       const data = (snapshot.data() ?? {}) as Data;
@@ -878,14 +887,14 @@ export class PaperAiAnalysisService {
         ...parsed.data.limitations,
         ...(relations.length ? ['Cross-paper relation labels and directions are model-generated candidates. Exact quotations establish source traceability, not logical entailment; verify each relation before synthesis.'] : []),
         ...(reviewPaperCount ? [`${reviewPaperCount} of ${completed.length} included paper analyses still contain unverified output; only source-verified evidence was provided for cross-paper relations.`] : []),
-        ...(completed.length < projectPapers.length ? [`${projectPapers.length - completed.length} paper(s) were omitted because their current analysis is not complete.`] : []),
+        ...(completed.length < projectPapers.length ? [`${projectPapers.length - completed.length} included paper(s) were omitted because their current analysis is not complete.`] : []),
         ...(relations.length === 0 ? ['No defensible cross-paper argument relation was identified from the generated paper analyses.'] : []),
       ],
       validation: {
         status: issues.length || completed.length < projectPapers.length || reviewPaperCount > 0 ? 'NEEDS_REVIEW' : 'VALID',
         issues: [
           ...issues,
-          ...(completed.length < projectPapers.length ? [{ code: 'INCOMPLETE_PROJECT_COVERAGE', message: `${projectPapers.length - completed.length} project paper(s) were omitted from cross-paper analysis.` }] : []),
+          ...(completed.length < projectPapers.length ? [{ code: 'INCOMPLETE_PROJECT_COVERAGE', message: `${projectPapers.length - completed.length} included paper(s) were omitted from cross-paper analysis.` }] : []),
           ...(reviewPaperCount ? [{ code: 'PAPER_ANALYSES_NEED_REVIEW', message: `${reviewPaperCount} included paper analyses have unmatched quotations or ungrounded components.` }] : []),
         ],
       },

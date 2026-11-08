@@ -11465,6 +11465,66 @@
         }
       }
     },
+    "/projects/{projectId}/synthesis/artifacts/runs/jobs/{jobId}": {
+      "get": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "GET /projects/{projectId}/synthesis/artifacts/runs/jobs/{jobId}",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/synthesis/artifacts/runs/jobs/{jobId}/events": {
+      "get": {
+        "tags": [
+          "Synthesis"
+        ],
+        "summary": "GET /projects/{projectId}/synthesis/artifacts/runs/jobs/{jobId}/events",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/projects/{projectId}/synthesis/artifacts/schemas/a3": {
       "get": {
         "tags": [

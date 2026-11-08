@@ -1,5 +1,5 @@
 import { validateA3 } from './slr-artifacts.a3.validation.js';
-import { artifactMetadata, scopedResearchQuestion, type GenerationContext } from './slr-artifacts.context.js';
+import { a3ValidationIndex, artifactMetadata, scopedA3Claims, scopedA3Studies, scopedA3SupportingItems, scopedResearchQuestion, type GenerationContext } from './slr-artifacts.context.js';
 import {
   SLR_ARTIFACT_SCHEMA_VERSION,
   SLR_ARTIFACT_TITLES,
@@ -57,7 +57,7 @@ export function buildDeterministicA3(context: GenerationContext): A3Artifact {
   const connect = (source: string, target: string, role: A3Edge['role']) =>
     edges.push({ edge_id: `E${edges.length + 1}`, source, target, role });
 
-  const synthesized = index.synthesizedStudies();
+  const synthesized = scopedA3Studies(context);
   // finding_id -> node id: one node per extracted value, so a value cited by several themes is one premise.
   const valueNodes = new Map<string, string>();
   for (const study of synthesized) {
@@ -77,7 +77,7 @@ export function buildDeterministicA3(context: GenerationContext): A3Artifact {
 
   const omittedClaims: Array<{ claim_id: string; reason: string }> = [];
   const omittedItems: Array<{ claim_id: string; item_id: string; link_status: string; reason: string; finding_id: string | null }> = [];
-  for (const claim of index.corpus.claims) {
+  for (const claim of scopedA3Claims(context)) {
     for (const item of claim.items) {
       if (item.link_status === 'resolved') continue;
       omittedItems.push({
@@ -88,7 +88,7 @@ export function buildDeterministicA3(context: GenerationContext): A3Artifact {
         finding_id: item.finding_id,
       });
     }
-    const supporting = index.supportingItems(claim);
+    const supporting = scopedA3SupportingItems(context, claim);
     if (!supporting.length) {
       omittedClaims.push({ claim_id: claim.claim_id, reason: 'The theme cites no reported extracted value' });
       continue;
@@ -139,6 +139,9 @@ export function buildDeterministicA3(context: GenerationContext): A3Artifact {
   }
 
   const limitations = [...A3_DETERMINISTIC_LIMITATIONS];
+  if (context.options.researchQuestionId) {
+    limitations.push('This graph is scoped to the selected research question; only completed studies cited by themes assigned to that question are included.');
+  }
   if (!nodes.length) {
     limitations.push('Insufficient evidence: no reported findings or researcher themes are available, so the graph is empty.');
   }
@@ -171,7 +174,7 @@ export function attachA3Metadata(
   init: { name: string; limitations: string[]; kind?: 'deterministic' | 'ai'; provider?: string; model?: string; postProcessing?: string[] },
 ): A3Artifact {
   const { metadata: _ignored, ...content } = graph;
-  const validation = validateA3(content, context.index);
+  const validation = validateA3(content, a3ValidationIndex(context));
   return {
     ...content,
     metadata: {

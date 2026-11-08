@@ -49,10 +49,10 @@ vi.mock('../src/config/firebase.js', () => {
   return { db, auth: {}, storage: {} };
 });
 vi.mock('../src/modules/papers/paper-assets.js', () => ({ hydratePaper: async (paper: unknown) => paper }));
-vi.mock('../src/config/env.js', () => ({ env: { AI_API_KEY: '', AI_PROVIDER: 'gemini', AI_MODEL: 'test-model', NODE_ENV: 'test' } }));
+vi.mock('../src/config/env.js', () => ({ env: { OPENROUTER_API_KEY: '', AI_PROVIDER: 'openrouter', AI_MODEL: 'test-model', NODE_ENV: 'test' } }));
 
 const { SlrArtifactsService } = await import('../src/modules/slr-artifacts/slr-artifacts.service.js');
-const { contentHash } = await import('../src/modules/slr-artifacts/slr-artifacts.utils.js');
+const { contentHash, splitStringAtCodePointBoundaries } = await import('../src/modules/slr-artifacts/slr-artifacts.utils.js');
 const { attachA3Metadata } = await import('../src/modules/slr-artifacts/slr-artifacts.a3.builder.js');
 const { DEFAULT_GENERATION_OPTIONS } = await import('../src/modules/slr-artifacts/slr-artifacts.types.js');
 const { FIELDS, PROJECT_ID, fixtureSource } = await import('./fixtures/slr-artifacts/fixture-corpus.js');
@@ -98,6 +98,19 @@ const options = (extra = {}) => ({ ...DEFAULT_GENERATION_OPTIONS, ...extra });
 
 describe('SLR artifacts service', () => {
   beforeEach(() => seed());
+
+  it('keeps supplementary Unicode characters intact across payload chunk boundaries', () => {
+    const serialized = JSON.stringify({ text: 'a😀b' });
+    const chunks = splitStringAtCodePointBoundaries(serialized, 11);
+    const firestoreRoundTrip = (value: string) => Buffer.from(value, 'utf8').toString('utf8');
+    const unsafeRestored = [serialized.slice(0, 11), serialized.slice(11)].map(firestoreRoundTrip).join('');
+    const restored = chunks.map(firestoreRoundTrip).join('');
+
+    expect(unsafeRestored).not.toBe(serialized);
+    expect(chunks).toEqual(['{"text":"a😀', 'b"}']);
+    expect(restored).toBe(serialized);
+    expect(contentHash(JSON.parse(restored))).toBe(contentHash(JSON.parse(serialized)));
+  });
 
   it('stores a run whose artifacts read back exactly as generated', async () => {
     const service = new SlrArtifactsService(invalidAi);

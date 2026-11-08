@@ -167,9 +167,9 @@ vi.mock('axios', () => ({
       return { data: '# Extracted paper\n\nEvidence text from the study.' };
     },
     post: async () => state.provider === 'invalid'
-      ? { data: { candidates: [{ content: { parts: [{ text: 'not json' }] } }] } }
+      ? { data: { choices: [{ message: { content: 'not json' } }] } }
       : state.provider === 'invalid-value'
-        ? { data: { candidates: [{ content: { parts: [{ text: JSON.stringify({ values: { required: 42 }, evidenceRefs: [] }) }] } }] } }
+        ? { data: { choices: [{ message: { content: JSON.stringify({ values: { required: 42 }, evidenceRefs: [] }) } }] } }
         : Promise.reject(new Error('provider unavailable')),
   },
 }));
@@ -268,7 +268,7 @@ const seed = (): void => {
   state.records.set('projects/p/extractionAssignments/p1', {
     projectId: 'p', paperId: 'p1', reviewerIds: ['r1', 'r2'], templateId: 'tpl', templateVersion: 1, version: 1,
   });
-  env.AI_API_KEY = 'test-key';
+  env.OPENROUTER_API_KEY = 'router-test-key';
 };
 beforeEach(() => {
   state.records.clear();

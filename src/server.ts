@@ -7,6 +7,7 @@ import { createLogger } from './config/logger.js';
 import { pdfProcessingWorker } from './modules/pdf-processing/index.js';
 import { paperAiAnalysisWorker } from './modules/paper-ai-analysis/index.js';
 import { paperReferenceExtractionWorker } from './modules/papers/paper-reference-extraction.worker.js';
+import { slrArtifactGenerationWorker } from './modules/slr-artifacts/slr-artifact-generation.worker.js';
 import { cacheService } from './shared/cache/cache.service.js';
 // Reloaded with local Firebase Emulator
 
@@ -20,6 +21,7 @@ const server = app.listen(env.PORT, () => {
   pdfProcessingWorker.start();
   paperAiAnalysisWorker.start();
   paperReferenceExtractionWorker.start();
+  slrArtifactGenerationWorker.start();
 });
 
 // Graceful shutdown handling
@@ -30,6 +32,7 @@ const gracefulShutdown = () => {
     pdfProcessingWorker.stop(),
     paperAiAnalysisWorker.stop(),
     paperReferenceExtractionWorker.stop(),
+    slrArtifactGenerationWorker.stop(),
   ]).catch((error) => logger.error({ err: error }, 'Worker stop failed'));
   server.close(() => {
     logger.info('Closed out remaining connections');

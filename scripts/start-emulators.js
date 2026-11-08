@@ -89,10 +89,8 @@ function runTsx(file) {
   if (!existsSync(tsxCli)) throw new Error('The local tsx executable is missing. Run npm install before starting emulators.');
   const childEnvironment = {
     ...runtimeEnvironment,
-    AI_PROVIDER: 'ollama',
-    AI_MODEL: 'gpt-oss:120b-cloud',
-    OLLAMA_BASE_URL: 'http://127.0.0.1:11434/v1',
-    OLLAMA_API_KEY: runtimeEnvironment.OLLAMA_API_KEY || 'local-ollama',
+    AI_PROVIDER: 'openrouter',
+    AI_MODEL: runtimeEnvironment.AI_MODEL || 'openai/gpt-5-mini',
   };
   return new Promise((resolve, reject) => {
     const child = spawn(globalThis.process.execPath, [tsxCli, path.join(rootDir, file)], {

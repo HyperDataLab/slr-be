@@ -33,6 +33,25 @@ export const stableStringify = (value: unknown): string => JSON.stringify(sortKe
 
 export const contentHash = (value: unknown): string => sha256(stableStringify(value));
 
+/** Splits a string without separating a UTF-16 surrogate pair at a storage boundary. */
+export function splitStringAtCodePointBoundaries(value: string, maxChars: number): string[] {
+  if (!Number.isInteger(maxChars) || maxChars < 1) throw new RangeError('maxChars must be a positive integer');
+  const chunks: string[] = [];
+  let start = 0;
+  while (start < value.length) {
+    let end = Math.min(start + maxChars, value.length);
+    if (end < value.length) {
+      const previous = value.charCodeAt(end - 1);
+      const next = value.charCodeAt(end);
+      const splitsSurrogatePair = previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff;
+      if (splitsSurrogatePair) end += 1;
+    }
+    chunks.push(value.slice(start, end));
+    start = end;
+  }
+  return chunks.length ? chunks : [''];
+}
+
 /** Copies stored data into plain JSON: timestamps become ISO strings, functions and undefined are dropped. */
 export function jsonSafe(value: unknown): unknown {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;

@@ -335,6 +335,69 @@ export const openApiDocument: OpenAPIV3.Document = {
         },
       },
     },
+    '/projects/{projectId}/synthesis/artifacts/runs': {
+      post: {
+        tags: ['Synthesis'],
+        summary: 'Queue asynchronous A1–A10 generation',
+        description: 'Queues synthesis generation in a durable Firestore worker and returns immediately. Follow eventsUrl using authenticated fetch streaming; generation can take longer than a normal HTTP request.',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'projectId', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: false, content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } } },
+        responses: {
+          '202': {
+            description: 'Generation queued or an existing active job returned',
+            content: { 'application/json': { schema: { type: 'object', properties: {
+              isSuccess: { type: 'boolean' }, success: { type: 'boolean' }, message: { type: 'string' },
+              data: { type: 'object', properties: {
+                job: { type: 'object', properties: {
+                  jobId: { type: 'string' }, status: { type: 'string', enum: ['QUEUED', 'PROCESSING'] },
+                  projectId: { type: 'string' }, createdAt: { type: 'string', format: 'date-time' }, updatedAt: { type: 'string', format: 'date-time' },
+                } },
+                eventsUrl: { type: 'string' },
+              } },
+            } } } },
+          },
+          '400': { description: 'Invalid generation options' },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+          '403': { description: 'Only a project owner can generate artifacts' },
+        },
+      },
+    },
+    '/projects/{projectId}/synthesis/artifacts/runs/jobs/{jobId}': {
+      get: {
+        tags: ['Synthesis'],
+        summary: 'Get A1–A10 generation job status',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'projectId', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'jobId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: {
+          '200': { description: 'Current job state, including runId on completion' },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+          '403': { description: 'User is not a member of this project' },
+          '404': { description: 'Job not found' },
+        },
+      },
+    },
+    '/projects/{projectId}/synthesis/artifacts/runs/jobs/{jobId}/events': {
+      get: {
+        tags: ['Synthesis'],
+        summary: 'Stream A1–A10 generation status',
+        description: 'Authenticated Server-Sent Events stream. Status events carry QUEUED, PROCESSING, COMPLETED, or FAILED; heartbeat comments keep intermediary connections alive. The stream closes after a terminal status.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'projectId', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'jobId', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        responses: {
+          '200': { description: 'Generation status event stream', content: { 'text/event-stream': { schema: { type: 'string' } } } },
+          '401': { description: 'Missing or invalid Firebase bearer token' },
+          '403': { description: 'User is not a member of this project' },
+          '404': { description: 'Job not found' },
+        },
+      },
+    },
     '/projects/from-osf-file': {
       post: {
         tags: ['Projects & Members'],
