@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
+import { wakeQueue } from '../../shared/utils/queue-wakeup.js';
 import { PAPER_AI_ANALYSIS_COLLECTION, type PaperAiAnalysisStatus } from './paper-ai-analysis.types.js';
 
 import { papersForProject } from '../papers/paper-collection.js';
@@ -94,6 +95,7 @@ export async function enqueuePaperAiAnalysis(
   if (crossSnapshot.exists && ['COMPLETED', 'PROCESSING'].includes(String(crossSnapshot.get('status')))) {
     await crossRef.update({ status: 'STALE', updatedAt: now, generationLeaseUntilMs: Number.MAX_SAFE_INTEGER });
   }
+  wakeQueue('paper-ai-analysis');
   return { paper_id: paperId, status, queued: true };
 }
 

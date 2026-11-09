@@ -3,36 +3,44 @@ import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
 import { createLogger } from '../../config/logger.js';
 import { AppError } from '../../shared/errors/app-error.js';
+import { QueueScanBackoff } from '../../shared/utils/queue-scan-backoff.js';
+import { subscribeToQueueWakeup } from '../../shared/utils/queue-wakeup.js';
 import { enqueuePaperAiAnalysis, paperSourceRevision } from './paper-ai-analysis.queue.js';
 import { PaperAiAnalysisService, MAX_INACTIVE_LEASE } from './paper-ai-analysis.service.js';
 import { PAPER_AI_ANALYSIS_COLLECTION } from './paper-ai-analysis.types.js';
 
 import { PAPERS_COLLECTION, papersForProject } from '../papers/paper-collection.js';
 const logger = createLogger('PAPER_AI_ANALYSIS_WORKER');
-const POLL_INTERVAL_MS = 5_000;
 const LEASE_MS = 180_000;
 const SHUTDOWN_WAIT_MS = 10_000;
 
 export class PaperAiAnalysisWorker {
   private running = false;
   private active = new Map<string, Promise<void>>();
-  private scanTimer?: NodeJS.Timeout;
+  private retryTimer?: NodeJS.Timeout;
+  private unsubscribeWakeup?: () => void;
+  private scanning = false;
+  private scanRequested = false;
+  private readonly scanBackoff = new QueueScanBackoff();
   private readonly service = new PaperAiAnalysisService();
 
   start(): void {
     if (this.running) return;
     if (env.NODE_ENV === 'test') return;
     this.running = true;
+    this.scanBackoff.reset();
+    this.scanRequested = false;
+    this.unsubscribeWakeup = subscribeToQueueWakeup('paper-ai-analysis', () => void this.scan());
     void this.scan();
-    this.scanTimer = setInterval(() => void this.scan(), POLL_INTERVAL_MS);
-    this.scanTimer.unref();
-    logger.info({ pollIntervalMs: POLL_INTERVAL_MS, concurrency: 2 }, 'Paper AI analysis worker started');
+    logger.info({ concurrency: 2 }, 'Paper AI analysis worker started');
   }
 
   async stop(): Promise<void> {
     this.running = false;
-    if (this.scanTimer) clearInterval(this.scanTimer);
-    this.scanTimer = undefined;
+    this.unsubscribeWakeup?.();
+    this.unsubscribeWakeup = undefined;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
     if (!this.active.size) return;
     let timeout: NodeJS.Timeout | undefined;
     await Promise.race([
@@ -48,7 +56,12 @@ export class PaperAiAnalysisWorker {
   }
 
   private async scan(): Promise<void> {
-    if (!this.running) return;
+    if (!this.running || this.scanBackoff.shouldWait()) return;
+    if (this.scanning) {
+      this.scanRequested = true;
+      return;
+    }
+    this.scanning = true;
     try {
       const remainingSlots = Math.max(0, 2 - this.active.size);
       if (!remainingSlots) return;
@@ -56,6 +69,9 @@ export class PaperAiAnalysisWorker {
         .where('leaseUntilMs', '<=', Date.now())
         .limit(20)
         .get();
+      this.scanBackoff.reset();
+      if (this.retryTimer) clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
       const candidates = snapshot.docs.filter((document) => {
         const data = document.data();
         return data.status === 'QUEUED' || (data.status === 'PROCESSING' && Number(data.leaseUntilMs || 0) <= Date.now());
@@ -72,7 +88,19 @@ export class PaperAiAnalysisWorker {
         });
       }
     } catch (error) {
-      logger.warn({ err: error }, 'Paper AI analysis queue scan failed');
+      const retryInMs = this.scanBackoff.recordFailure();
+      logger.warn({ err: error, retryInMs }, 'Paper AI analysis queue scan failed');
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = undefined;
+        void this.scan();
+      }, retryInMs);
+      this.retryTimer.unref();
+    } finally {
+      this.scanning = false;
+      if (this.scanRequested && this.running) {
+        this.scanRequested = false;
+        void this.scan();
+      }
     }
   }
 

@@ -4,11 +4,12 @@ import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
 import { createLogger } from '../../config/logger.js';
 import { AppError } from '../../shared/errors/app-error.js';
+import { QueueScanBackoff } from '../../shared/utils/queue-scan-backoff.js';
+import { subscribeToQueueWakeup } from '../../shared/utils/queue-wakeup.js';
 import { CandidatePapersService } from './candidate-papers.service.js';
 import { PAPER_REFERENCE_EXTRACTION_JOBS, type PaperReferenceExtractionJob } from './paper-reference-extraction.jobs.js';
 
 const logger = createLogger('PAPER_REFERENCE_EXTRACTION_WORKER');
-const POLL_INTERVAL_MS = 5_000;
 const LEASE_MS = 60_000;
 const LEASE_RENEW_INTERVAL_MS = 20_000;
 const MAX_INACTIVE_LEASE = Number.MAX_SAFE_INTEGER;
@@ -18,22 +19,29 @@ const SHUTDOWN_WAIT_MS = 10_000;
 export class PaperReferenceExtractionWorker {
   private running = false;
   private active = new Map<string, Promise<void>>();
-  private scanTimer?: NodeJS.Timeout;
+  private retryTimer?: NodeJS.Timeout;
+  private unsubscribeWakeup?: () => void;
+  private scanning = false;
+  private scanRequested = false;
+  private readonly scanBackoff = new QueueScanBackoff();
   private readonly service = new CandidatePapersService();
 
   start(): void {
     if (this.running || env.NODE_ENV === 'test') return;
     this.running = true;
+    this.scanBackoff.reset();
+    this.scanRequested = false;
+    this.unsubscribeWakeup = subscribeToQueueWakeup('paper-reference-extraction', () => void this.scan());
     void this.scan();
-    this.scanTimer = setInterval(() => void this.scan(), POLL_INTERVAL_MS);
-    this.scanTimer.unref();
-    logger.info({ pollIntervalMs: POLL_INTERVAL_MS, concurrency: CONCURRENCY }, 'Paper reference extraction worker started');
+    logger.info({ concurrency: CONCURRENCY }, 'Paper reference extraction worker started');
   }
 
   async stop(): Promise<void> {
     this.running = false;
-    if (this.scanTimer) clearInterval(this.scanTimer);
-    this.scanTimer = undefined;
+    this.unsubscribeWakeup?.();
+    this.unsubscribeWakeup = undefined;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
     if (!this.active.size) return;
     let timeout: NodeJS.Timeout | undefined;
     await Promise.race([
@@ -44,7 +52,12 @@ export class PaperReferenceExtractionWorker {
   }
 
   private async scan(): Promise<void> {
-    if (!this.running) return;
+    if (!this.running || this.scanBackoff.shouldWait()) return;
+    if (this.scanning) {
+      this.scanRequested = true;
+      return;
+    }
+    this.scanning = true;
     try {
       const remainingSlots = Math.max(0, CONCURRENCY - this.active.size);
       if (!remainingSlots) return;
@@ -53,6 +66,9 @@ export class PaperReferenceExtractionWorker {
         .where('leaseUntilMs', '<=', nowMs)
         .limit(20)
         .get();
+      this.scanBackoff.reset();
+      if (this.retryTimer) clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
       const candidates = snapshot.docs.filter((document) => {
         const data = document.data();
         return data.status === 'QUEUED' || (data.status === 'PROCESSING' && Number(data.leaseUntilMs || 0) <= nowMs);
@@ -71,7 +87,19 @@ export class PaperReferenceExtractionWorker {
         });
       }
     } catch (error) {
-      logger.warn({ err: error }, 'Paper reference extraction queue scan failed');
+      const retryInMs = this.scanBackoff.recordFailure();
+      logger.warn({ err: error, retryInMs }, 'Paper reference extraction queue scan failed');
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = undefined;
+        void this.scan();
+      }, retryInMs);
+      this.retryTimer.unref();
+    } finally {
+      this.scanning = false;
+      if (this.scanRequested && this.running) {
+        this.scanRequested = false;
+        void this.scan();
+      }
     }
   }
 
