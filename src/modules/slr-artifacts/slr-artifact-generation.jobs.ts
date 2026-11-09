@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { db } from '../../config/firebase.js';
+import { wakeQueue } from '../../shared/utils/queue-wakeup.js';
 import type { ArtifactGenerationOptions } from './slr-artifacts.types.js';
 
 export const SLR_ARTIFACT_GENERATION_JOBS = 'slrArtifactGenerationJobs';
@@ -35,7 +36,7 @@ export async function enqueueSlrArtifactGeneration(
   options: ArtifactGenerationOptions,
 ): Promise<SlrArtifactGenerationJob> {
   const now = new Date().toISOString();
-  return db.runTransaction(async (transaction) => {
+  const job = await db.runTransaction(async (transaction) => {
     const pointer = await transaction.get(activeRef(projectId));
     const activeJobId = pointer.get('jobId');
     if (typeof activeJobId === 'string') {
@@ -61,6 +62,8 @@ export async function enqueueSlrArtifactGeneration(
     transaction.set(activeRef(projectId), { jobId, updatedAt: now });
     return job;
   });
+  if (job.status === 'QUEUED') wakeQueue('slr-artifact-generation');
+  return job;
 }
 
 export async function getSlrArtifactGenerationJob(projectId: string, jobId: string): Promise<SlrArtifactGenerationJob | null> {

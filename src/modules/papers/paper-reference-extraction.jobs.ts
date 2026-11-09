@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { db } from '../../config/firebase.js';
+import { wakeQueue } from '../../shared/utils/queue-wakeup.js';
 
 export const PAPER_REFERENCE_EXTRACTION_JOBS = 'paperReferenceExtractionJobs';
 
@@ -34,7 +35,7 @@ export async function enqueuePaperReferenceExtraction(
   const now = new Date().toISOString();
   const jobId = randomUUID();
 
-  return db.runTransaction(async (transaction) => {
+  const job = await db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(ref);
     const existing = snapshot.data() as PaperReferenceExtractionJob | undefined;
     if (existing && (existing.status === 'QUEUED' || existing.status === 'PROCESSING')) return existing;
@@ -55,6 +56,8 @@ export async function enqueuePaperReferenceExtraction(
     transaction.set(ref, job);
     return job;
   });
+  if (job.status === 'QUEUED') wakeQueue('paper-reference-extraction');
+  return job;
 }
 
 export function referenceExtractionJobRef(paperId: string) {
