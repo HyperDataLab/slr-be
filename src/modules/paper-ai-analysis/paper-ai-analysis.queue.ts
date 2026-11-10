@@ -95,7 +95,7 @@ export async function enqueuePaperAiAnalysis(
   if (crossSnapshot.exists && ['COMPLETED', 'PROCESSING'].includes(String(crossSnapshot.get('status')))) {
     await crossRef.update({ status: 'STALE', updatedAt: now, generationLeaseUntilMs: Number.MAX_SAFE_INTEGER });
   }
-  wakeQueue('paper-ai-analysis');
+  wakeQueue('paper-ai-analysis', currentRef.path);
   return { paper_id: paperId, status, queued: true };
 }
 

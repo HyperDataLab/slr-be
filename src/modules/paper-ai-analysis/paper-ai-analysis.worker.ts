@@ -13,14 +13,19 @@ import { PAPERS_COLLECTION, papersForProject } from '../papers/paper-collection.
 const logger = createLogger('PAPER_AI_ANALYSIS_WORKER');
 const LEASE_MS = 180_000;
 const SHUTDOWN_WAIT_MS = 10_000;
+const SCAN_LIMIT = 20;
 
 export class PaperAiAnalysisWorker {
   private running = false;
   private active = new Map<string, Promise<void>>();
+  private pending: string[] = [];
+  private pendingIds = new Set<string>();
+  private retryAfterActive = new Set<string>();
+  private jobRetryTimers = new Map<string, NodeJS.Timeout>();
   private retryTimer?: NodeJS.Timeout;
   private unsubscribeWakeup?: () => void;
   private scanning = false;
-  private scanRequested = false;
+  private recoveryHasMore = false;
   private readonly scanBackoff = new QueueScanBackoff();
   private readonly service = new PaperAiAnalysisService();
 
@@ -29,8 +34,8 @@ export class PaperAiAnalysisWorker {
     if (env.NODE_ENV === 'test') return;
     this.running = true;
     this.scanBackoff.reset();
-    this.scanRequested = false;
-    this.unsubscribeWakeup = subscribeToQueueWakeup('paper-ai-analysis', () => void this.scan());
+    this.recoveryHasMore = false;
+    this.unsubscribeWakeup = subscribeToQueueWakeup('paper-ai-analysis', ({ key }) => this.enqueue(key));
     void this.scan();
     logger.info({ concurrency: 2 }, 'Paper AI analysis worker started');
   }
@@ -41,6 +46,11 @@ export class PaperAiAnalysisWorker {
     this.unsubscribeWakeup = undefined;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
+    for (const timer of this.jobRetryTimers.values()) clearTimeout(timer);
+    this.jobRetryTimers.clear();
+    this.pending = [];
+    this.pendingIds.clear();
+    this.retryAfterActive.clear();
     if (!this.active.size) return;
     let timeout: NodeJS.Timeout | undefined;
     await Promise.race([
@@ -57,17 +67,12 @@ export class PaperAiAnalysisWorker {
 
   private async scan(): Promise<void> {
     if (!this.running || this.scanBackoff.shouldWait()) return;
-    if (this.scanning) {
-      this.scanRequested = true;
-      return;
-    }
+    if (this.scanning) return;
     this.scanning = true;
     try {
-      const remainingSlots = Math.max(0, 2 - this.active.size);
-      if (!remainingSlots) return;
       const snapshot = await db.collectionGroup(PAPER_AI_ANALYSIS_COLLECTION)
         .where('leaseUntilMs', '<=', Date.now())
-        .limit(20)
+        .limit(SCAN_LIMIT)
         .get();
       this.scanBackoff.reset();
       if (this.retryTimer) clearTimeout(this.retryTimer);
@@ -75,18 +80,9 @@ export class PaperAiAnalysisWorker {
       const candidates = snapshot.docs.filter((document) => {
         const data = document.data();
         return data.status === 'QUEUED' || (data.status === 'PROCESSING' && Number(data.leaseUntilMs || 0) <= Date.now());
-      }).slice(0, remainingSlots);
-      for (const document of candidates) {
-        if (this.active.has(document.ref.path)) continue;
-        const job = this.processDocument(document.ref.path).catch((error) => {
-          logger.error({ err: error, path: document.ref.path }, 'Paper AI analysis job crashed');
-        });
-        this.active.set(document.ref.path, job);
-        void job.finally(() => {
-          this.active.delete(document.ref.path);
-          if (this.running) void this.scan();
-        });
-      }
+      });
+      this.recoveryHasMore = snapshot.size === SCAN_LIMIT && candidates.length > 0;
+      for (const document of candidates) this.enqueue(document.ref.path);
     } catch (error) {
       const retryInMs = this.scanBackoff.recordFailure();
       logger.warn({ err: error, retryInMs }, 'Paper AI analysis queue scan failed');
@@ -97,11 +93,59 @@ export class PaperAiAnalysisWorker {
       this.retryTimer.unref();
     } finally {
       this.scanning = false;
-      if (this.scanRequested && this.running) {
-        this.scanRequested = false;
-        void this.scan();
-      }
+      this.continueRecoveryIfDrained();
     }
+  }
+
+  private enqueue(path: string): void {
+    if (!this.running) return;
+    const retryTimer = this.jobRetryTimers.get(path);
+    if (retryTimer) clearTimeout(retryTimer);
+    this.jobRetryTimers.delete(path);
+    if (this.active.has(path)) {
+      this.retryAfterActive.add(path);
+      return;
+    }
+    if (this.pendingIds.has(path)) return;
+    this.pendingIds.add(path);
+    this.pending.push(path);
+    this.pump();
+  }
+
+  private pump(): void {
+    while (this.running && this.active.size < 2 && this.pending.length) {
+      const path = this.pending.shift()!;
+      this.pendingIds.delete(path);
+      if (this.active.has(path)) continue;
+      const promise = this.processDocument(path).catch((error) => {
+        logger.error({ err: error, path }, 'Paper AI analysis job crashed');
+        this.scheduleJobRetry(path);
+      }).finally(() => {
+        this.active.delete(path);
+        if (this.retryAfterActive.delete(path)) this.enqueue(path);
+        this.pump();
+        this.continueRecoveryIfDrained();
+      });
+      this.active.set(path, promise);
+    }
+  }
+
+  private scheduleJobRetry(path: string): void {
+    const retryInMs = Math.max(LEASE_MS, this.scanBackoff.recordFailure());
+    const previous = this.jobRetryTimers.get(path);
+    if (previous) clearTimeout(previous);
+    const timer = setTimeout(() => {
+      this.jobRetryTimers.delete(path);
+      this.enqueue(path);
+    }, retryInMs);
+    timer.unref();
+    this.jobRetryTimers.set(path, timer);
+  }
+
+  private continueRecoveryIfDrained(): void {
+    if (!this.running || this.scanning || this.active.size || this.pending.length || this.jobRetryTimers.size || !this.recoveryHasMore) return;
+    this.recoveryHasMore = false;
+    void this.scan();
   }
 
   private async processDocument(path: string, knownProjectId?: string): Promise<void> {

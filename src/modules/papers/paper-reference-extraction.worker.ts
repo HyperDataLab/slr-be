@@ -15,14 +15,18 @@ const LEASE_RENEW_INTERVAL_MS = 20_000;
 const MAX_INACTIVE_LEASE = Number.MAX_SAFE_INTEGER;
 const CONCURRENCY = 2;
 const SHUTDOWN_WAIT_MS = 10_000;
+const SCAN_LIMIT = 20;
 
 export class PaperReferenceExtractionWorker {
   private running = false;
   private active = new Map<string, Promise<void>>();
+  private pending: Array<{ paperId: string; jobId: string; key: string }> = [];
+  private pendingIds = new Set<string>();
+  private jobRetryTimers = new Map<string, NodeJS.Timeout>();
   private retryTimer?: NodeJS.Timeout;
   private unsubscribeWakeup?: () => void;
   private scanning = false;
-  private scanRequested = false;
+  private recoveryHasMore = false;
   private readonly scanBackoff = new QueueScanBackoff();
   private readonly service = new CandidatePapersService();
 
@@ -30,8 +34,10 @@ export class PaperReferenceExtractionWorker {
     if (this.running || env.NODE_ENV === 'test') return;
     this.running = true;
     this.scanBackoff.reset();
-    this.scanRequested = false;
-    this.unsubscribeWakeup = subscribeToQueueWakeup('paper-reference-extraction', () => void this.scan());
+    this.recoveryHasMore = false;
+    this.unsubscribeWakeup = subscribeToQueueWakeup('paper-reference-extraction', ({ key, token }) => {
+      if (token) this.enqueue(key, token);
+    });
     void this.scan();
     logger.info({ concurrency: CONCURRENCY }, 'Paper reference extraction worker started');
   }
@@ -42,6 +48,10 @@ export class PaperReferenceExtractionWorker {
     this.unsubscribeWakeup = undefined;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
+    for (const timer of this.jobRetryTimers.values()) clearTimeout(timer);
+    this.jobRetryTimers.clear();
+    this.pending = [];
+    this.pendingIds.clear();
     if (!this.active.size) return;
     let timeout: NodeJS.Timeout | undefined;
     await Promise.race([
@@ -53,18 +63,13 @@ export class PaperReferenceExtractionWorker {
 
   private async scan(): Promise<void> {
     if (!this.running || this.scanBackoff.shouldWait()) return;
-    if (this.scanning) {
-      this.scanRequested = true;
-      return;
-    }
+    if (this.scanning) return;
     this.scanning = true;
     try {
-      const remainingSlots = Math.max(0, CONCURRENCY - this.active.size);
-      if (!remainingSlots) return;
       const nowMs = Date.now();
       const snapshot = await db.collection(PAPER_REFERENCE_EXTRACTION_JOBS)
         .where('leaseUntilMs', '<=', nowMs)
-        .limit(20)
+        .limit(SCAN_LIMIT)
         .get();
       this.scanBackoff.reset();
       if (this.retryTimer) clearTimeout(this.retryTimer);
@@ -72,19 +77,12 @@ export class PaperReferenceExtractionWorker {
       const candidates = snapshot.docs.filter((document) => {
         const data = document.data();
         return data.status === 'QUEUED' || (data.status === 'PROCESSING' && Number(data.leaseUntilMs || 0) <= nowMs);
-      }).slice(0, remainingSlots);
+      });
+      this.recoveryHasMore = snapshot.size === SCAN_LIMIT && candidates.length > 0;
 
       for (const document of candidates) {
-        if (this.active.has(document.id)) continue;
         const jobId = String(document.get('jobId') || '');
-        const job = this.processDocument(document.id, jobId).catch((error) => {
-          logger.error({ err: error, paperId: document.id, jobId }, 'Paper reference extraction job crashed');
-        });
-        this.active.set(document.id, job);
-        void job.finally(() => {
-          this.active.delete(document.id);
-          if (this.running) void this.scan();
-        });
+        if (jobId) this.enqueue(document.id, jobId);
       }
     } catch (error) {
       const retryInMs = this.scanBackoff.recordFailure();
@@ -96,11 +94,55 @@ export class PaperReferenceExtractionWorker {
       this.retryTimer.unref();
     } finally {
       this.scanning = false;
-      if (this.scanRequested && this.running) {
-        this.scanRequested = false;
-        void this.scan();
-      }
+      this.continueRecoveryIfDrained();
     }
+  }
+
+  private enqueue(paperId: string, jobId: string): void {
+    if (!this.running) return;
+    const key = `${paperId}:${jobId}`;
+    const retryTimer = this.jobRetryTimers.get(key);
+    if (retryTimer) clearTimeout(retryTimer);
+    this.jobRetryTimers.delete(key);
+    if (this.active.has(key) || this.pendingIds.has(key)) return;
+    this.pendingIds.add(key);
+    this.pending.push({ paperId, jobId, key });
+    this.pump();
+  }
+
+  private pump(): void {
+    while (this.running && this.active.size < CONCURRENCY && this.pending.length) {
+      const queued = this.pending.shift()!;
+      this.pendingIds.delete(queued.key);
+      if (this.active.has(queued.key)) continue;
+      const promise = this.processDocument(queued.paperId, queued.jobId).catch((error) => {
+        logger.error({ err: error, paperId: queued.paperId, jobId: queued.jobId }, 'Paper reference extraction job crashed');
+        this.scheduleJobRetry(queued.paperId, queued.jobId, queued.key);
+      }).finally(() => {
+        this.active.delete(queued.key);
+        this.pump();
+        this.continueRecoveryIfDrained();
+      });
+      this.active.set(queued.key, promise);
+    }
+  }
+
+  private scheduleJobRetry(paperId: string, jobId: string, key: string): void {
+    const retryInMs = Math.max(LEASE_MS, this.scanBackoff.recordFailure());
+    const previous = this.jobRetryTimers.get(key);
+    if (previous) clearTimeout(previous);
+    const timer = setTimeout(() => {
+      this.jobRetryTimers.delete(key);
+      this.enqueue(paperId, jobId);
+    }, retryInMs);
+    timer.unref();
+    this.jobRetryTimers.set(key, timer);
+  }
+
+  private continueRecoveryIfDrained(): void {
+    if (!this.running || this.scanning || this.active.size || this.pending.length || this.jobRetryTimers.size || !this.recoveryHasMore) return;
+    this.recoveryHasMore = false;
+    void this.scan();
   }
 
   private async processDocument(paperId: string, jobId: string): Promise<void> {

@@ -62,7 +62,7 @@ export async function enqueueSlrArtifactGeneration(
     transaction.set(activeRef(projectId), { jobId, updatedAt: now });
     return job;
   });
-  if (job.status === 'QUEUED') wakeQueue('slr-artifact-generation');
+  if (job.status === 'QUEUED') wakeQueue('slr-artifact-generation', job.jobId);
   return job;
 }
 

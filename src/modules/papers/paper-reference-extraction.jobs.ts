@@ -56,7 +56,7 @@ export async function enqueuePaperReferenceExtraction(
     transaction.set(ref, job);
     return job;
   });
-  if (job.status === 'QUEUED') wakeQueue('paper-reference-extraction');
+  if (job.status === 'QUEUED') wakeQueue('paper-reference-extraction', paperId, job.jobId);
   return job;
 }
 
