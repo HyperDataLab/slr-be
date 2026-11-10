@@ -4,6 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
 import { createLogger } from '../../config/logger.js';
+import { QueueScanBackoff } from '../../shared/utils/queue-scan-backoff.js';
 import { DeduplicationService } from '../deduplication/deduplication.service.js';
 import { PdfProcessingError } from '../grobid/grobid.errors.js';
 import { GrobidService } from '../grobid/grobid.service.js';
@@ -31,8 +32,8 @@ import { papersForProject } from '../papers/paper-collection.js';
 const logger = createLogger('PDF_WORKER');
 
 const RETRY_BASE_DELAY_MS = 30_000;
+const GROBID_RETRY_DELAY_MS = 60_000;
 const LEASE_GRACE_MS = 180_000;
-const POLL_INTERVAL_MS = 60_000;
 const SHUTDOWN_WAIT_MS = 10_000;
 
 const deduplicationService = new DeduplicationService();
@@ -106,8 +107,9 @@ export class PdfProcessingWorker {
   private queue: string[] = [];
   private queued = new Set<string>();
   private active = new Map<string, Promise<void>>();
-  private timers = new Set<NodeJS.Timeout>();
-  private pollTimer?: NodeJS.Timeout;
+  private timers = new Map<string, NodeJS.Timeout>();
+  private recoveryTimer?: NodeJS.Timeout;
+  private readonly scanBackoff = new QueueScanBackoff();
   private grobid = new GrobidService();
 
   start(): void {
@@ -117,20 +119,19 @@ export class PdfProcessingWorker {
       return;
     }
     this.running = true;
+    this.scanBackoff.reset();
     this.grobid.isAlive()
       .then((alive) => logger.info({ alive, url: env.GROBID_URL }, 'GROBID health check'))
       .catch(() => undefined);
     void this.scan();
-    this.pollTimer = setInterval(() => void this.scan(), POLL_INTERVAL_MS);
-    this.pollTimer.unref();
     logger.info({ concurrency: env.PDF_PROCESSING_CONCURRENCY }, 'PDF processing worker started');
   }
 
   async stop(): Promise<void> {
     this.running = false;
-    if (this.pollTimer) clearInterval(this.pollTimer);
-    this.pollTimer = undefined;
-    for (const timer of this.timers) clearTimeout(timer);
+    if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = undefined;
+    for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
     this.queue = [];
     this.queued.clear();
@@ -146,18 +147,23 @@ export class PdfProcessingWorker {
   /** Never awaited by HTTP handlers. */
   kick(jobId: string): void {
     if (!this.running || this.queued.has(jobId) || this.active.has(jobId)) return;
+    const timer = this.timers.get(jobId);
+    if (timer) clearTimeout(timer);
+    this.timers.delete(jobId);
     this.queued.add(jobId);
     this.queue.push(jobId);
     this.pump();
   }
 
   private scheduleKick(jobId: string, delayMs: number): void {
+    const previous = this.timers.get(jobId);
+    if (previous) clearTimeout(previous);
     const timer = setTimeout(() => {
-      this.timers.delete(timer);
+      this.timers.delete(jobId);
       this.kick(jobId);
     }, delayMs);
     timer.unref();
-    this.timers.add(timer);
+    this.timers.set(jobId, timer);
   }
 
   private pump(): void {
@@ -165,7 +171,10 @@ export class PdfProcessingWorker {
       const jobId = this.queue.shift()!;
       this.queued.delete(jobId);
       const promise = this.processJob(jobId)
-        .catch((error) => logger.error({ err: error, jobId }, 'PDF processing job crashed'))
+        .catch((error) => {
+          logger.error({ err: error, jobId }, 'PDF processing job crashed');
+          void this.scan();
+        })
         .finally(() => {
           this.active.delete(jobId);
           this.pump();
@@ -176,17 +185,33 @@ export class PdfProcessingWorker {
 
   /** Recovers jobs left behind by a restart and picks up due retries. */
   async scan(): Promise<void> {
+    if (!this.running || this.scanBackoff.shouldWait()) return;
     try {
       const snapshot = await jobsCollection().where('status', 'in', ['PENDING', 'PROCESSING']).get();
       const now = Date.now();
+      this.scanBackoff.reset();
       for (const doc of snapshot.docs) {
         const job = doc.data() as PdfProcessingJob;
         const due = job.status === 'PENDING' && Date.parse(job.nextAttemptAt) <= now;
         const expired = job.status === 'PROCESSING' && (!job.leaseUntil || Date.parse(job.leaseUntil) < now);
-        if (due || expired) this.kick(doc.id);
+        if (due || expired) {
+          this.kick(doc.id);
+        } else if (job.status === 'PENDING') {
+          const retryAt = Date.parse(job.nextAttemptAt);
+          if (Number.isFinite(retryAt)) this.scheduleKick(doc.id, Math.max(1_000, retryAt - now));
+        } else if (job.leaseUntil) {
+          const leaseAt = Date.parse(job.leaseUntil);
+          if (Number.isFinite(leaseAt)) this.scheduleKick(doc.id, Math.max(1_000, leaseAt - now));
+        }
       }
     } catch (error) {
-      logger.error({ err: error }, 'PDF processing job scan failed');
+      const retryInMs = this.scanBackoff.recordFailure();
+      logger.error({ err: error, retryInMs }, 'PDF processing job scan failed');
+      this.recoveryTimer = setTimeout(() => {
+        this.recoveryTimer = undefined;
+        void this.scan();
+      }, retryInMs);
+      this.recoveryTimer.unref();
     }
   }
 
@@ -457,7 +482,7 @@ export class PdfProcessingWorker {
       const grobidUnavailable = error.code === 'GROBID_UNAVAILABLE';
       if (error.retryable && (grobidUnavailable || job.attempts < job.maxAttempts)) {
         const delay = grobidUnavailable
-          ? POLL_INTERVAL_MS
+          ? GROBID_RETRY_DELAY_MS
           : RETRY_BASE_DELAY_MS * 2 ** (job.attempts - 1);
         await this.updateJob(job, {
           status: 'PENDING',

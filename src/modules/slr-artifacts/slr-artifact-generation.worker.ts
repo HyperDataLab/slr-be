@@ -15,14 +15,18 @@ const LEASE_RENEW_INTERVAL_MS = 20_000;
 const MAX_INACTIVE_LEASE = Number.MAX_SAFE_INTEGER;
 const CONCURRENCY = 2;
 const SHUTDOWN_WAIT_MS = 10_000;
+const SCAN_LIMIT = 20;
 
 export class SlrArtifactGenerationWorker {
   private running = false;
   private active = new Map<string, Promise<void>>();
+  private pending: string[] = [];
+  private pendingIds = new Set<string>();
+  private jobRetryTimers = new Map<string, NodeJS.Timeout>();
   private retryTimer?: NodeJS.Timeout;
   private unsubscribeWakeup?: () => void;
   private scanning = false;
-  private scanRequested = false;
+  private recoveryHasMore = false;
   private readonly scanBackoff = new QueueScanBackoff();
   private readonly service = new SlrArtifactsService();
 
@@ -30,8 +34,8 @@ export class SlrArtifactGenerationWorker {
     if (this.running || env.NODE_ENV === 'test') return;
     this.running = true;
     this.scanBackoff.reset();
-    this.scanRequested = false;
-    this.unsubscribeWakeup = subscribeToQueueWakeup('slr-artifact-generation', () => void this.scan());
+    this.recoveryHasMore = false;
+    this.unsubscribeWakeup = subscribeToQueueWakeup('slr-artifact-generation', ({ key }) => this.enqueue(key));
     void this.scan();
     logger.info({ concurrency: CONCURRENCY }, 'SLR artifact generation worker started');
   }
@@ -42,6 +46,10 @@ export class SlrArtifactGenerationWorker {
     this.unsubscribeWakeup = undefined;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
+    for (const timer of this.jobRetryTimers.values()) clearTimeout(timer);
+    this.jobRetryTimers.clear();
+    this.pending = [];
+    this.pendingIds.clear();
     if (!this.active.size) return;
     let timeout: NodeJS.Timeout | undefined;
     await Promise.race([
@@ -53,18 +61,13 @@ export class SlrArtifactGenerationWorker {
 
   private async scan(): Promise<void> {
     if (!this.running || this.scanBackoff.shouldWait()) return;
-    if (this.scanning) {
-      this.scanRequested = true;
-      return;
-    }
+    if (this.scanning) return;
     this.scanning = true;
     try {
-      const remainingSlots = Math.max(0, CONCURRENCY - this.active.size);
-      if (!remainingSlots) return;
       const nowMs = Date.now();
       const snapshot = await db.collection(SLR_ARTIFACT_GENERATION_JOBS)
         .where('leaseUntilMs', '<=', nowMs)
-        .limit(20)
+        .limit(SCAN_LIMIT)
         .get();
       this.scanBackoff.reset();
       if (this.retryTimer) clearTimeout(this.retryTimer);
@@ -72,19 +75,9 @@ export class SlrArtifactGenerationWorker {
       const candidates = snapshot.docs.filter((document) => {
         const job = document.data();
         return job.status === 'QUEUED' || (job.status === 'PROCESSING' && Number(job.leaseUntilMs || 0) <= nowMs);
-      }).slice(0, remainingSlots);
-
-      for (const document of candidates) {
-        if (this.active.has(document.id)) continue;
-        const promise = this.processJob(document.id).catch((error) => {
-          logger.error({ err: error, jobId: document.id }, 'SLR artifact generation job crashed');
-        });
-        this.active.set(document.id, promise);
-        void promise.finally(() => {
-          this.active.delete(document.id);
-          if (this.running) void this.scan();
-        });
-      }
+      });
+      this.recoveryHasMore = snapshot.size === SCAN_LIMIT && candidates.length > 0;
+      for (const document of candidates) this.enqueue(document.id);
     } catch (error) {
       const retryInMs = this.scanBackoff.recordFailure();
       logger.warn({ err: error, retryInMs }, 'SLR artifact generation queue scan failed');
@@ -95,11 +88,55 @@ export class SlrArtifactGenerationWorker {
       this.retryTimer.unref();
     } finally {
       this.scanning = false;
-      if (this.scanRequested && this.running) {
-        this.scanRequested = false;
-        void this.scan();
-      }
+      this.continueRecoveryIfDrained();
     }
+  }
+
+  private enqueue(jobId: string): void {
+    if (!this.running) return;
+    const retryTimer = this.jobRetryTimers.get(jobId);
+    if (retryTimer) clearTimeout(retryTimer);
+    this.jobRetryTimers.delete(jobId);
+    if (this.active.has(jobId)) return;
+    if (this.pendingIds.has(jobId)) return;
+    this.pendingIds.add(jobId);
+    this.pending.push(jobId);
+    this.pump();
+  }
+
+  private pump(): void {
+    while (this.running && this.active.size < CONCURRENCY && this.pending.length) {
+      const jobId = this.pending.shift()!;
+      this.pendingIds.delete(jobId);
+      if (this.active.has(jobId)) continue;
+      const promise = this.processJob(jobId).catch((error) => {
+        logger.error({ err: error, jobId }, 'SLR artifact generation job crashed');
+        this.scheduleJobRetry(jobId);
+      }).finally(() => {
+        this.active.delete(jobId);
+        this.pump();
+        this.continueRecoveryIfDrained();
+      });
+      this.active.set(jobId, promise);
+    }
+  }
+
+  private scheduleJobRetry(jobId: string): void {
+    const retryInMs = Math.max(LEASE_MS, this.scanBackoff.recordFailure());
+    const previous = this.jobRetryTimers.get(jobId);
+    if (previous) clearTimeout(previous);
+    const timer = setTimeout(() => {
+      this.jobRetryTimers.delete(jobId);
+      this.enqueue(jobId);
+    }, retryInMs);
+    timer.unref();
+    this.jobRetryTimers.set(jobId, timer);
+  }
+
+  private continueRecoveryIfDrained(): void {
+    if (!this.running || this.scanning || this.active.size || this.pending.length || this.jobRetryTimers.size || !this.recoveryHasMore) return;
+    this.recoveryHasMore = false;
+    void this.scan();
   }
 
   private async processJob(jobId: string): Promise<void> {
