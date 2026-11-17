@@ -8,6 +8,82 @@ const logger = createLogger('AUTH');
 import { findDevAuthAccountByLogin, findDevAuthAccountByUid } from './dev-auth.js';
 
 export class AuthService {
+  async ssoLogin(accessToken: string) {
+    if (typeof accessToken !== 'string' || !accessToken.trim()) {
+      throw new UnauthorizedError('SSO access token is required');
+    }
+
+    let profileResponse: globalThis.Response;
+    try {
+      profileResponse = await fetch(new URL('/oauth/userinfo', env.HYPERDATALAB_SSO_BASE_URL), {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (err) {
+      logger.warn({ err }, 'HyperDataLab SSO userinfo request failed');
+      throw new UnauthorizedError('Could not verify the SSO session');
+    }
+
+    if (!profileResponse.ok) {
+      throw new UnauthorizedError('The SSO session is invalid or expired');
+    }
+
+    const profile: unknown = await profileResponse.json().catch(() => null);
+    if (!profile || typeof profile !== 'object') {
+      throw new UnauthorizedError('The SSO profile response is invalid');
+    }
+
+    const claims = profile as {
+      sub?: unknown;
+      email?: unknown;
+      email_verified?: unknown;
+      name?: unknown;
+      picture?: unknown;
+    };
+    const subject = typeof claims.sub === 'string' ? claims.sub.trim() : '';
+    const email = typeof claims.email === 'string' ? claims.email.trim().toLowerCase() : '';
+    if (!subject || !email || claims.email_verified !== true) {
+      throw new UnauthorizedError('The SSO profile is missing a verified Workspace email');
+    }
+
+    // Link the stable ResearchPulse subject to an existing SLR account where possible,
+    // preserving project membership and existing SLR roles during the migration.
+    const linked = await db.collection('users').where('ssoSubject', '==', subject).limit(1).get();
+    let uid = linked.docs[0]?.id;
+    if (!uid) {
+      const byEmail = await db.collection('users').where('email', '==', email).limit(1).get();
+      uid = byEmail.docs[0]?.id;
+    }
+    if (!uid) {
+      try {
+        uid = (await auth.getUserByEmail(email)).uid;
+      } catch (err: any) {
+        if (err?.code !== 'auth/user-not-found') throw err;
+      }
+    }
+    uid ||= subject;
+
+    const userRef = db.collection('users').doc(uid);
+    const snapshot = await userRef.get();
+    const existingUser = snapshot.data() || {};
+    const now = new Date().toISOString();
+    const name = typeof claims.name === 'string' && claims.name.trim()
+      ? claims.name.trim()
+      : String(existingUser.displayName || email.split('@')[0]);
+    await userRef.set({
+      email,
+      displayName: name,
+      photoURL: typeof claims.picture === 'string' ? claims.picture : existingUser.photoURL || '',
+      username: existingUser.username || email.split('@')[0] || uid,
+      ssoSubject: subject,
+      createdAt: existingUser.createdAt || now,
+      updatedAt: now,
+    }, { merge: true });
+    await invalidateStoredGlobalRole(uid);
+
+    return { customToken: await auth.createCustomToken(uid) };
+  }
+
   async register(data: { fullName: string; email: string; username?: string; password?: string }) {
     let uid = `user_${Date.now()}`;
 
@@ -108,16 +184,18 @@ export class AuthService {
 
     const roles = Array.isArray(decoded.roles) ? decoded.roles : [];
     const claimRole = roles.includes('ADMIN') || decoded.globalRole === 'ADMIN' ? 'ADMIN' : 'USER';
-    const email = decoded.email || '';
-    const displayName = decoded.name || email.split('@')[0] || decoded.uid;
     const userRef = db.collection('users').doc(decoded.uid);
-    let existingUser: Record<string, unknown> = {};
+    const userSnapshot = await userRef.get();
+    const existingUser: Record<string, unknown> = userSnapshot.data() || {};
+    if (typeof existingUser.ssoSubject !== 'string' || !existingUser.ssoSubject.trim()) {
+      throw new UnauthorizedError('Start sign-in through Google Workspace SSO');
+    }
+    const email = decoded.email || String(existingUser.email || '');
+    const displayName = decoded.name || String(existingUser.displayName || email.split('@')[0] || decoded.uid);
     let role = claimRole;
     const now = new Date().toISOString();
 
     try {
-      const userSnapshot = await userRef.get();
-      existingUser = userSnapshot.data() || {};
       const storedRole = String(existingUser.globalRole || existingUser.role || '').toUpperCase();
       // Firestore profile is the source of truth; an ADMIN claim can still elevate.
       role = claimRole === 'ADMIN' || storedRole === 'ADMIN' ? 'ADMIN' : 'USER';
