@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-  workflow_dispatch:
 
 env:
   REGISTRY: ghcr.io
@@ -71,9 +70,6 @@ jobs:
         id: firestore-indexes
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" != "push" ]; then
-            exit 0
-          fi
           if ! git diff --quiet "${{ github.event.before }}" "${{ github.sha }}" -- firebase.json firestore.indexes.json; then
             if [ "${{ vars.FIREBASE_INDEX_DEPLOY_ENABLED }}" = "true" ]; then
               echo "deploy-indexes=true" >> "$GITHUB_OUTPUT"
