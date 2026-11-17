@@ -8,6 +8,7 @@ router.post('/login', controller.login);
 router.post('/dev/quick-login', controller.quickLogin);
 router.post('/register', controller.register);
 router.post('/google/login', controller.googleLogin);
+router.post('/sso/login', controller.ssoLogin);
 router.post('/refresh', controller.refresh);
 
 export default router;

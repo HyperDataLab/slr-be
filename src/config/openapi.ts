@@ -142,6 +142,47 @@ export const openApiDocument: OpenAPIV3.Document = {
   },
   paths: {
     ...generatedDocument.paths,
+    '/auth/sso/login': {
+      post: {
+        tags: ['Accounts & Access'],
+        summary: 'Verify a HyperDataLab SSO session',
+        description: 'Validates the supplied SSO bearer token against the ResearchPulse Worker userinfo endpoint, links the verified profile to an existing SLR account when possible, and returns a Firebase custom token for the SLR project. SSO role claims do not grant SLR privileges.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['accessToken'],
+                properties: { accessToken: { type: 'string', description: 'Short-lived SSO bearer token; do not log or persist it' } },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Verified profile linked; use the custom token with Firebase signInWithCustomToken',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['isSuccess', 'data'],
+                  properties: {
+                    isSuccess: { type: 'boolean', example: true },
+                    data: {
+                      type: 'object',
+                      required: ['customToken'],
+                      properties: { customToken: { type: 'string', description: 'Short-lived Firebase custom token for the SLR project' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '401': { description: 'The SSO token cannot be verified, is expired, or has no verified Workspace email' },
+        },
+      },
+    },
     '/papers/{paperId}/abstract': {
       get: {
         tags: ['Papers & Full Text'],

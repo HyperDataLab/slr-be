@@ -69,6 +69,22 @@ export class AuthController {
     }
   };
 
+  ssoLogin = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const accessToken = req.body?.accessToken;
+      const data = await this.authService.ssoLogin(accessToken);
+      res.status(200).json({
+        isSuccess: true,
+        success: true,
+        message: 'SSO identity verified',
+        errors: [],
+        data,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   refresh = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await this.authService.refresh();

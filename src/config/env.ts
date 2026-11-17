@@ -27,6 +27,7 @@ const envSchema = z.object({
   DEV_AUTH_REVIEWER_EMAIL: z.string().email().default('reviewer@slr.local'),
   DEV_AUTH_REVIEWER_DISPLAY_NAME: z.string().default('Jane Doe (Reviewer)'),
   DEV_AUTH_EXTRA_USERS_JSON: z.string().optional(),
+  HYPERDATALAB_SSO_BASE_URL: z.string().url().default('https://rpr-grobid-gateway.hpl-storage.workers.dev'),
   PUBLIC_UPLOAD_API_KEY: z.string().min(16).optional(),
   // Project IDs allowed to use the Paper Fetcher analysis API with the shared public API key.
   PUBLIC_ANALYSIS_PROJECT_IDS: z.string().default(''),
