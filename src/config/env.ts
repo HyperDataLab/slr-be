@@ -43,6 +43,9 @@ const envSchema = z.object({
   FIREBASE_STORAGE_BUCKET: z.string().optional(),
 
   // External APIs
+  LAB_RESEARCH_URL: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
+  LAB_RESEARCH_API_KEY: z.preprocess((value) => value === '' ? undefined : value, z.string().trim().min(1).optional()),
+  LAB_RESEARCH_TIMEOUT_MS: z.preprocess((value) => value === '' ? undefined : value, z.coerce.number().int().min(1000).max(60000).default(20000)),
   GROBID_URL: z.string().url().default('http://localhost:8070'),
   GROBID_TIMEOUT_MS: z.coerce.number().default(8000),
   GROBID_FULLTEXT_TIMEOUT_MS: z.coerce.number().default(180000),
